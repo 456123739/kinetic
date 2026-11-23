@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,14 +70,20 @@ public final class TaczGunMeshRenderer {
             }
             var matrix = pose.last().pose();
             renderType.setupRenderState();
-            for (var chunk : meshes.buffers) {
-                chunk.buffer.bind();
-                var local = new Matrix4f(matrix).mul(chunk.matrix);
-                chunk.buffer.drawWithShader(local, RenderSystem.getProjectionMatrix(),
-                        RenderSystem.getShader());
+            try {
+                for (var chunk : meshes.buffers) {
+                    chunk.buffer.bind();
+                    var local = new Matrix4f(matrix).mul(chunk.matrix);
+                    chunk.buffer.drawWithShader(local, RenderSystem.getProjectionMatrix(),
+                            RenderSystem.getShader());
+                }
+                VertexBuffer.unbind();
+            } finally {
+                // setupRenderState/clearRenderState 必须成对：中途抛异常而没清理，会把
+                // RenderType 的缓冲留在 building 状态，之后渲染区块时抛 "Already building!"，
+                // 表现为"拿枪瞬间卡一下然后整个客户端崩掉"。
+                renderType.clearRenderState();
             }
-            VertexBuffer.unbind();
-            renderType.clearRenderState();
             return true;
         } catch (RuntimeException failure) {
             Kinetic.LOGGER.warn("[TaCZ] failed to draw baked gun meshes", failure);
@@ -166,10 +171,19 @@ public final class TaczGunMeshRenderer {
             return matrix;
         }
 
+        /** 每个顶点 8 个 float（位置 3 + 颜色 4 + uv 2 → 打包后远小于原始 float 数），留足余量。 */
+        private static int capacityFor(int floats) {
+            return Math.max(1024, floats / 4);
+        }
+
         private static void uploadChunk(VertexBuffer buffer, float[] vertices) {
-            var builder = Tesselator.getInstance().getBuilder();
-            builder.begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
+            // 绝不能用 Tesselator.getInstance().getBuilder()：那是全局共享的缓冲，绘制期间它
+            // 往往正处于 building 状态，begin() 会抛 "Already building!"，而且一旦抛出，
+            // 全局缓冲就永远停在 building，之后 LevelRenderer 渲染区块时直接崩掉整个客户端。
+            // 用自建缓冲，和任何人的批次状态都不相干。
+            var builder = new BufferBuilder(capacityFor(vertices.length));
             int stride = TaczBakedGunMesh.FLOATS_PER_VERTEX;
+            builder.begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
             for (int i = 0; i + stride <= vertices.length; i += stride) {
                 builder.vertex(vertices[i], vertices[i + 1], vertices[i + 2])
                         .color(vertices[i + 3], vertices[i + 4], vertices[i + 5], vertices[i + 6])

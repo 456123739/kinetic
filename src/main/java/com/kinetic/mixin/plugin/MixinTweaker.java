@@ -45,17 +45,29 @@ public class MixinTweaker implements IMixinConfigPlugin {
         } catch (Throwable failure) {
             // 整份配置失效会让客户端在启动阶段直接崩（"kinetic.mixins.json was invalid"）。
             // 任何一个联动模组的判定出问题，都只能丢掉它自己的 mixin，不能牵连全部。
+            // 注意：这里绝不能 return null —— 那会把趴下/滑铲、TaCZ 静态网格、布娃娃接管
+            // 的 mixin 一起丢掉，而玩家看到的只是"动画坏了/没提升"，不会想到是这个。
             org.apache.logging.log4j.LogManager.getLogger("kinetic")
-                    .error("Failed to collect conditional mixins; continuing with the static list only", failure);
-            return null;
+                    .error("Failed to collect conditional mixins", failure);
+            return Lists.newArrayList();
         }
+    }
+
+    /**
+     * 这个阶段 {@code ModList} 还没建立，只有 {@link LoadingModList} 可用。
+     * 历史上这里误用了 {@code ModList.get()}，返回 null 后抛 NPE，被外层 catch 吞掉 →
+     * 所有条件 mixin 全部丢失（ParCool 的趴下/滑铲访问器、TaCZ 的静态网格、Ragdollified 的渲染接管）。
+     */
+    private static boolean isLoaded(String modId) {
+        var modList = LoadingModList.get();
+        return modList != null && modList.getModFileById(modId) != null;
     }
 
     private List<String> collectMixins() {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             List<String> list = Lists.newArrayList();
 
-            if (net.minecraftforge.fml.ModList.get().isLoaded("parcool")) {
+            if (isLoaded("parcool")) {
                 com.kinetic.client.compat.parcool.ParCoolCompat.init();
                 list.add("client.parcool.AnimationAccessor");
                 list.add("client.parcool.DodgeAnimatorAccessor");
@@ -69,16 +81,16 @@ public class MixinTweaker implements IMixinConfigPlugin {
 
             // Embeddium 是可选的渲染联动。它的 mixin 目标类只在该模组存在时才加载得进来，
             // 静态写在配置里会让"没装 Embeddium"的客户端在启动阶段就崩在 Mixin 初始化。
-            if (LoadingModList.get().getModFileById("embeddium") != null) {
+            if (isLoaded("embeddium")) {
                 list.add("client.embeddium.SodiumBufferBuilderMixin");
             }
 
             // TaCZ 是可选联动：它的类不存在时这条 mixin 连加载都不该尝试。
-            if (net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {
+            if (isLoaded("tacz")) {
                 list.add("client.tacz.BedrockGunModelMixin");
             }
 
-            if (net.minecraftforge.fml.ModList.get().isLoaded("create")) {
+            if (isLoaded("create")) {
                 com.kinetic.client.compat.create.CreateCompat.init();
                 list.add("client.create.PlayerSkyhookRendererAccessor");
             }
@@ -86,7 +98,7 @@ public class MixinTweaker implements IMixinConfigPlugin {
             // 只查 FML 的模组列表：这里加载任何引用 vanilla 实体类型的 KINETIC 类，都会让
             // net.minecraft.world.entity.Entity 在本阶段被提前加载，从而使其它模组针对
             // Entity 的 Mixin 在 prepare 阶段直接失败（MixinTargetAlreadyLoadedException）。
-            if (LoadingModList.get().getModFileById(RAGDOLLIFIED_MOD_ID) != null) {
+            if (isLoaded(RAGDOLLIFIED_MOD_ID)) {
                 list.add("client.ragdollified.ClientRagdollRendererMixin");
             }
 

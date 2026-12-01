@@ -1,0 +1,377 @@
+package com.kinetic.hitbox;
+
+/**
+ * 某一时刻的命中形状：一组已按骨骼姿态变换好的盒，坐标在**实体局部空间**。
+ *
+ * <p>原点在脚底，Y 向上，-Z 为正面朝向（与模型静止空间一致；运行时整体按身体朝向旋转一次）。
+ * 单位是格，与 Minecraft 的 {@code Vec3} 及射线同一尺度。
+ *
+ * <p>这个类刻意不分配内存：{@link HitRigBuilder#build()} 复用同一份数组重写所有盒，
+ * 查询只写回三个标量字段。命中检测因此可以按"纯算术"估算开销，不会给服务端 GC 添压力。
+ */
+public final class HitRig {
+
+    /** 每个盒在数组里的跨度：中心 3 + 旋转 9 + 半长 3。 */
+    public static final int STRIDE = 15;
+
+    private final double[] data;
+    private final byte[] parts;
+    private final RigTemplate template;
+    private final double[] bounds = new double[6];
+
+    private double hitT;
+    private int hitBox;
+    private HitPart hitPart;
+
+    HitRig(RigTemplate template) {
+        this.template = template;
+        int boxCount = template.boxCount();
+        this.data = new double[boxCount * STRIDE];
+        this.parts = new byte[boxCount];
+    }
+
+    /** 命中盒所属的骨骼名，诊断与测试用。 */
+    public String boxBoneName(int index) {
+        return template.bones()[template.boxes()[index].bone()].name();
+    }
+
+    public int boxCount() {
+        return parts.length;
+    }
+
+    double[] data() {
+        return data;
+    }
+
+    byte[] parts() {
+        return parts;
+    }
+
+    void setBounds(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        bounds[0] = minX;
+        bounds[1] = minY;
+        bounds[2] = minZ;
+        bounds[3] = maxX;
+        bounds[4] = maxY;
+        bounds[5] = maxZ;
+    }
+
+    public double minX() {
+        return bounds[0];
+    }
+
+    public double minY() {
+        return bounds[1];
+    }
+
+    public double minZ() {
+        return bounds[2];
+    }
+
+    public double maxX() {
+        return bounds[3];
+    }
+
+    public double maxY() {
+        return bounds[4];
+    }
+
+    public double maxZ() {
+        return bounds[5];
+    }
+
+    /**
+     * 最近一次求交的命中距离；**没有命中时是 {@link Double#NaN}**。
+     *
+     * @see #hitPart()
+     */
+    public double hitT() {
+        return hitT;
+    }
+
+    /** 最近一次命中的分区；没有命中时是 {@code null}。 */
+    public HitPart hitPart() {
+        return hitPart;
+    }
+
+    /** 最近一次命中的盒下标；没有命中时是 {@code -1}。 */
+    public int hitBox() {
+        return hitBox;
+    }
+
+    /** 某个盒的中心（格，实体局部空间），供诊断与校验使用。 */
+    public double boxCenterX(int index) {
+        return data[index * STRIDE];
+    }
+
+    public double boxCenterY(int index) {
+        return data[index * STRIDE + 1];
+    }
+
+    public double boxCenterZ(int index) {
+        return data[index * STRIDE + 2];
+    }
+
+    /** 某个盒在该轴上的半长（格，实体局部空间）。 */
+    public double boxHalfX(int index) {
+        return boxHalf(index, 0);
+    }
+
+    public double boxHalfY(int index) {
+        return boxHalf(index, 1);
+    }
+
+    public double boxHalfZ(int index) {
+        return boxHalf(index, 2);
+    }
+
+    private double boxHalf(int index, int axis) {
+        // 世界轴上的半投影 = |R 的第 axis 行| · h；矩阵按行存放，行起点是 3 + 3*axis。
+        int b = index * STRIDE;
+        int row = b + 3 + 3 * axis;
+        return Math.abs(data[row]) * data[b + 12]
+                + Math.abs(data[row + 1]) * data[b + 13]
+                + Math.abs(data[row + 2]) * data[b + 14];
+    }
+
+    /** 某个盒的分区。 */
+    public HitPart boxPart(int index) {
+        return HitPart.of(parts[index]);
+    }
+
+    /**
+     * 射线与整副命中形状求交。
+     *
+     * @param ox 起点（实体局部空间）
+     * @param dx 方向，必须已归一化
+     * @param maxT 最大距离
+     * @return 是否命中；命中量在 {@link #hitT()} / {@link #hitPart()}
+     */
+    public boolean raycast(double ox, double oy, double oz,
+                           double dx, double dy, double dz, double maxT) {
+        double lengthSqr = dx * dx + dy * dy + dz * dz;
+        if (!(lengthSqr > 1e-12) || !(maxT > 0)) {
+            // 方向必须已归一化；零方向或非正射程直接判空，不猜调用方意图。
+            clearHit();
+            return false;
+        }
+        if (!overlapsSweep(ox, oy, oz, dx, dy, dz, maxT)) {
+            clearHit();
+            return false;
+        }
+        double best = maxT;
+        int bestBox = -1;
+        for (int i = 0; i < parts.length; i++) {
+            double t = rayBox(ox, oy, oz, dx, dy, dz, i, best);
+            // 相等时保留先命中的那个盒：命中点在盒面上时不该因遍历顺序换分区。
+            if (t >= 0 && (bestBox < 0 || t < best)) {
+                best = t;
+                bestBox = i;
+            }
+        }
+        if (bestBox < 0) {
+            clearHit();
+            return false;
+        }
+        hitT = best;
+        hitBox = bestBox;
+        hitPart = HitPart.of(parts[bestBox]);
+        return true;
+    }
+
+    /**
+     * 线段求交：子弹/箭在一步里从起点走到终点，用它比手算方向与长度更不容易出错。
+     *
+     * <p>射线求交本身不会"穿过"盒子：{@code maxT} 就是线段长度，所以高速弹丸也不会在两个
+     * tick 之间漏掉命中，不需要额外做保守扩张。
+     */
+    public boolean raycastSegment(double ox, double oy, double oz,
+                                  double ex, double ey, double ez) {
+        double dx = ex - ox;
+        double dy = ey - oy;
+        double dz = ez - oz;
+        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (length < 1e-9) {
+            // 起点终点重合：退化成"点是否在形状里"，命中距离为 0。
+            int index = firstBoxContaining(ox, oy, oz);
+            if (index < 0) {
+                clearHit();
+                return false;
+            }
+            hitT = 0;
+            hitBox = index;
+            hitPart = HitPart.of(parts[index]);
+            return true;
+        }
+        return raycast(ox, oy, oz, dx / length, dy / length, dz / length, length);
+    }
+
+    /** 第一个包含该点的盒；没有返回 -1。 */
+    private int firstBoxContaining(double x, double y, double z) {
+        for (int i = 0; i < parts.length; i++) {
+            if (containsBox(x, y, z, i)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 清空上一次命中的结果。
+     *
+     * <p>没命中时三个字段必须失效：同一副骨架会被连续查询多次（逐实体、穿透多目标），
+     * 留着上一次的距离和分区，调用方就会把上一发的数据当成这一发的。
+     */
+    private void clearHit() {
+        hitT = Double.NaN;
+        hitBox = -1;
+        hitPart = null;
+    }
+
+    /** 点是否落在某个分区的命中形状内。 */
+    public boolean containsPart(HitPart part, double x, double y, double z) {
+        for (int i = 0; i < parts.length; i++) {
+            if (HitPart.of(parts[i]) == part && containsBox(x, y, z, i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 点是否落在命中形状内（贴合度校验用）。 */
+    public boolean contains(double x, double y, double z) {
+        for (int i = 0; i < parts.length; i++) {
+            if (containsBox(x, y, z, i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 形状是否与射线扫过的线段有包围盒交集：整条射线擦过去时直接跳过所有盒。 */
+    private boolean overlapsSweep(double ox, double oy, double oz,
+                                  double dx, double dy, double dz, double maxT) {
+        double ex = ox + dx * maxT;
+        double ey = oy + dy * maxT;
+        double ez = oz + dz * maxT;
+        return Math.max(ox, ex) >= bounds[0] && Math.min(ox, ex) <= bounds[3]
+                && Math.max(oy, ey) >= bounds[1] && Math.min(oy, ey) <= bounds[4]
+                && Math.max(oz, ez) >= bounds[2] && Math.min(oz, ez) <= bounds[5];
+    }
+
+    /** 方向分量小于这个值就当作与轴平行。 */
+    private static final double PARALLEL_EPS = 1e-12;
+
+    private double rayBox(double ox, double oy, double oz,
+                          double dx, double dy, double dz, int i, double maxT) {
+        int b = i * STRIDE;
+        double cx = data[b], cy = data[b + 1], cz = data[b + 2];
+        double r00 = data[b + 3], r01 = data[b + 4], r02 = data[b + 5];
+        double r10 = data[b + 6], r11 = data[b + 7], r12 = data[b + 8];
+        double r20 = data[b + 9], r21 = data[b + 10], r22 = data[b + 11];
+        double hx = data[b + 12], hy = data[b + 13], hz = data[b + 14];
+
+        // 把射线搬进盒自己的坐标系：Rᵀ·(o−c) 与 Rᵀ·d，长度不变，因此 t 仍是世界距离。
+        double mx = ox - cx;
+        double my = oy - cy;
+        double mz = oz - cz;
+        double lox = r00 * mx + r10 * my + r20 * mz;
+        double loy = r01 * mx + r11 * my + r21 * mz;
+        double loz = r02 * mx + r12 * my + r22 * mz;
+        double ldx = r00 * dx + r10 * dy + r20 * dz;
+        double ldy = r01 * dx + r11 * dy + r21 * dz;
+        double ldz = r02 * dx + r12 * dy + r22 * dz;
+        // 每个轴只做一次除法：两个平面共用同一个除数。
+        double ilx = Math.abs(ldx) < PARALLEL_EPS ? 0 : 1.0 / ldx;
+        double ily = Math.abs(ldy) < PARALLEL_EPS ? 0 : 1.0 / ldy;
+        double ilz = Math.abs(ldz) < PARALLEL_EPS ? 0 : 1.0 / ldz;
+
+        double tmin = 0;
+        double tmax = maxT;
+        double t1;
+        double t2;
+
+        if (ilx == 0) {
+            if (lox < -hx || lox > hx) {
+                return -1;
+            }
+        } else {
+            t1 = (-hx - lox) * ilx;
+            t2 = (hx - lox) * ilx;
+            if (t1 > t2) {
+                double tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+            }
+            if (t1 > tmin) {
+                tmin = t1;
+            }
+            if (t2 < tmax) {
+                tmax = t2;
+            }
+            if (tmin > tmax) {
+                return -1;
+            }
+        }
+
+        if (ily == 0) {
+            if (loy < -hy || loy > hy) {
+                return -1;
+            }
+        } else {
+            t1 = (-hy - loy) * ily;
+            t2 = (hy - loy) * ily;
+            if (t1 > t2) {
+                double tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+            }
+            if (t1 > tmin) {
+                tmin = t1;
+            }
+            if (t2 < tmax) {
+                tmax = t2;
+            }
+            if (tmin > tmax) {
+                return -1;
+            }
+        }
+
+        if (ilz == 0) {
+            if (loz < -hz || loz > hz) {
+                return -1;
+            }
+        } else {
+            t1 = (-hz - loz) * ilz;
+            t2 = (hz - loz) * ilz;
+            if (t1 > t2) {
+                double tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+            }
+            if (t1 > tmin) {
+                tmin = t1;
+            }
+            if (t2 < tmax) {
+                tmax = t2;
+            }
+            if (tmin > tmax) {
+                return -1;
+            }
+        }
+        return tmin;
+    }
+
+    private boolean containsBox(double x, double y, double z, int i) {
+        int b = i * STRIDE;
+        double mx = x - data[b];
+        double my = y - data[b + 1];
+        double mz = z - data[b + 2];
+        double lx = data[b + 3] * mx + data[b + 6] * my + data[b + 9] * mz;
+        double ly = data[b + 4] * mx + data[b + 7] * my + data[b + 10] * mz;
+        double lz = data[b + 5] * mx + data[b + 8] * my + data[b + 11] * mz;
+        return Math.abs(lx) <= data[b + 12]
+                && Math.abs(ly) <= data[b + 13]
+                && Math.abs(lz) <= data[b + 14];
+    }
+}

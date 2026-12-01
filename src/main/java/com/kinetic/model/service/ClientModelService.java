@@ -18,7 +18,6 @@ import com.kinetic.model.resource.client.ModelRenderTarget;
 import com.kinetic.model.resource.client.ResourceLease;
 import com.kinetic.model.resource.client.ResourceRequest;
 import com.kinetic.model.resource.client.SoundSource;
-import com.kinetic.model.resource.client.asset.ClientAssetBatch;
 import com.kinetic.model.resource.client.asset.ClientAssetRepository;
 import com.kinetic.model.resource.client.audio.ClientAudioRuntime;
 import com.kinetic.model.resource.client.preview.ClientPreviewGenerator;
@@ -92,7 +91,9 @@ public final class ClientModelService implements AutoCloseable {
     }
 
     private static BootstrapCandidate createCandidate() {
-        var threadCount = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
+        // 模型 bake/解码同时会占用 native heap、文件 I/O 和少量 host handoff。
+        // 不把宿主高核数直接放大成常驻线程，避免启动峰值和运行期 GC/调度竞争。
+        var threadCount = clientWorkerCount(Runtime.getRuntime().availableProcessors());
         var candidateWorkers = new ScheduledThreadPoolExecutor(threadCount, runnable -> {
             var thread = new Thread(runnable, "KINETIC Client Model Worker");
             thread.setDaemon(true);
@@ -303,6 +304,10 @@ public final class ClientModelService implements AutoCloseable {
                 || modelHash.equals(resolvePath(BuiltinModelIndex.SLIM_PLAYER_PATH.value()).orElse(null));
     }
 
+    public Hash256 slimPlayerModelHash() {
+        return resolvePath(BuiltinModelIndex.SLIM_PLAYER_PATH.value()).orElse(null);
+    }
+
     public String displayPath(Hash256 hash) {
         return catalogManager.displayPath(hash);
     }
@@ -351,10 +356,6 @@ public final class ClientModelService implements AutoCloseable {
 
     public void reportActiveModelUse(ResourceRequest request) {
         renderTargetManager.reportActiveUse(request);
-    }
-
-    public ClientAssetBatch createAssetBatch() {
-        return new ClientAssetBatch(assetRepository.openBatch());
     }
 
     public CustomTexture createTexture(ImageSource source) {
@@ -447,6 +448,13 @@ public final class ClientModelService implements AutoCloseable {
         var store = remoteStore;
         remoteStore = null;
         return store;
+    }
+
+    static int clientWorkerCount(int availableProcessors) {
+        if (availableProcessors < 1) {
+            throw new IllegalArgumentException("availableProcessors must be positive");
+        }
+        return Math.min(4, Math.max(2, availableProcessors / 2));
     }
 
     private static void awaitTermination(ScheduledThreadPoolExecutor workers) {

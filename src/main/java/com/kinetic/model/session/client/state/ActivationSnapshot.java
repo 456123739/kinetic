@@ -51,6 +51,20 @@ public final class ActivationSnapshot {
         return new ActivationSnapshot(publication, states);
     }
 
+    /** Keeps every entry except {@code activateNow} deferred until an explicit demand. */
+    public static ActivationSnapshot deferred(RemotePublicationSnapshot publication,
+                                              java.util.Set<Hash256> activateNow) {
+        Objects.requireNonNull(publication, "publication");
+        Objects.requireNonNull(activateNow, "activateNow");
+        if (!publication.entries().keySet().containsAll(activateNow)) {
+            throw new IllegalArgumentException("Activation set references an unknown entry");
+        }
+        var states = new LinkedHashMap<Hash256, State>();
+        publication.entries().forEach((modelId, entry) -> states.put(modelId,
+                activateNow.contains(modelId) ? new Pending(entry) : new Deferred(entry)));
+        return new ActivationSnapshot(publication, states);
+    }
+
     public RemotePublicationSnapshot publication() {
         return publication;
     }
@@ -78,12 +92,19 @@ public final class ActivationSnapshot {
                 .map(Failed.class::cast).toList();
     }
 
-    public sealed interface State permits Pending, Ready, Failed {
+    public sealed interface State permits Pending, Deferred, Ready, Failed {
         PublicationEntry publication();
     }
 
     public record Pending(PublicationEntry publication) implements State {
         public Pending {
+            Objects.requireNonNull(publication, "publication");
+        }
+    }
+
+    /** Known to the server catalog, but no local/remote activation has been requested yet. */
+    public record Deferred(PublicationEntry publication) implements State {
+        public Deferred {
             Objects.requireNonNull(publication, "publication");
         }
     }

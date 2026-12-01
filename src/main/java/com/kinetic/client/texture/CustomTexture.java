@@ -44,7 +44,7 @@ public class CustomTexture extends AbstractTexture {
 
     private static NativeImage decode(ImageSource source) throws Exception {
         try (var image = source.open()) {
-            return image.decode();
+            return ClientImageCodec.decode(image);
         }
     }
 

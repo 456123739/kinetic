@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,764,080 |
-| sha256 | `0e60fa015d3e08e946558207f0599c8963bed96626649d71f44d0c970cbe553a` |
-| 测试 | 833 tests / 0 failures / 0 errors / 11 skipped |
+| 字节数 | 17,739,264 |
+| sha256 | `b9f1375bc9d9233b3ee86be3fa38eedaff5c0020e5c7b42d468531041d02039c` |
+| 测试 | 880 tests / 0 failures / 0 errors / 11 skipped |
 | 构建 | JDK 17：`./gradlew build --offline`（含全量测试）pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
@@ -127,9 +127,9 @@ find todo/gun-lod/src -name "*.java" -exec cat {} + | wc -l                     
 - `PronePredicate.idLooksLike` 原先把注册名 `toLowerCase()` **每次调用都新建字符串**，而它每帧、每个可见玩家都会被问一次。改为按 `Item` 缓存小写 path（表项上限即物品注册表，常驻对象，不会泄漏），热路径上不再产生该分配。
 - `PlayerAnimatableCapability` 的皮肤变体判定已从"每帧轮询"改为"事件 + 失效集合驱动"（提交 `987d98e` 之前的工作）。
 - `LocalPlayerStateReporter` 原先每次 tick 都先复制、转换整份 roaming 变量，再由 `PlayerStateReportPlanner` 判断这一刻能不能发。改为传供给器：只有通过会话/权威/最小间隔/是否需要该 section 的判断后才采样；无变化的 DELTA 也不再构造 `RoamingState`。
-- `ModelRenderTargetLoader` 原先在判断烘焙缓存命中**之前**就 `geoModel(...)` 解析整份源几何，热启动与热切换白付一次 protobuf 解析。改为传几何供给器后，命中路径与 cache-only 探测都不再解析。计数回归见 `BakedModelCacheTest`：冷缺失解析 1 次、热命中 0 次、损坏重建 1 次。
+- `ModelRenderTargetLoader` 原先在判断烘焙缓存命中**之前**就 `geoModel(...)` 解析整份源几何，热启动与热切换白付一次 protobuf 解析。改为传几何供给器后，命中路径与 cache-only 探测都不再解析。Geometry bake key 同时包含 raw-UV version 与 culling/translucency/PBR 选项，避免语义变化静默复用旧 native payload。计数回归见 `BakedModelCacheTest`：冷缺失解析 1 次、热命中 0 次、损坏重建 1 次。Intrinsic default 仍绕过磁盘 baked cache，保持 required resident bake 契约。
 - 枪械 LOD 移除后遗留的 `BakedModelCache.shared/installShared/bakeOnly/profileRoot/resolveCachePath/isCached` 没有调用方，其中静态入口还会在启动失败后继续持有烘焙根引用，整组删除。
-- 内置默认模型的 352 个动画原先只做到"按需解析"，proto 原文仍被 `AnimationSource` 捕获并常驻整轮会话。现在绑定并完成契约校验后立即 `release` 该条（落盘来源为空实现，绑定失败仍保留原文），回归见 `AnimationStoreTest#releasedSourceDropsBoundProtosAndKeepsTheRestLoadable`。
+- 内置默认模型的动画原先只做到"按需解析"，proto 原文仍被 `AnimationSource` 捕获并可能常驻整轮会话。现在启动阶段建立完整名称索引并将每条 payload 序列化为独立 bytes；首次取用才 parse、绑定和契约校验，绑定成功后立即 `release` 该条 bytes。362 条真实内置 payload 的 serialize/parse hash round-trip 与 contract 校验已回归；required publication 后后台预绑定有限常用热集，按名称隔离加载并由 close 等待已开始的绑定。渲染路径的首次请求使用受限单航班后台绑定，存在性探针不触发 payload 解析；关闭时活动绑定不会阻塞 render owner，source release 失败按关闭模式分别同步报告或后台重试。即时 release 异常不污染已绑定动画的 READY 状态；未请求或绑定失败的条目也在 close 时释放，且已成功释放项不重复处理、失败项可由后续 close 重试（落盘来源为空实现），回归见 `AnimationStoreTest`、`BakedAnimationCacheTest` 与 `ClientModelBootstrapTest#serializedDefaultAnimationsPreserveAllContractHashes`；`ModelRenderTarget.destroy()` 负责沿资源 owner 生命周期关闭各动画 store。
 - 新增 TaCZ 整棵骨骼树的逐帧 CPU 基线（`TaczModelRenderBenchmarkTest`）：57 cube / 1368 顶点 = 19.8 µs/帧、4,816 B/帧，折算 0.347 µs/cube。三个"少建临时对象"的候选实测为负优化（374→486/389/478 ns），已淘汰并记录。
 
 ### 本次 CPU 基线
@@ -173,7 +173,10 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 | 布娃娃没生成 | Ragdollified 1.2.2 由服务端权威生成；客户端死亡入口仅注入姿态并等待 6 tick，未收到服务端布娃娃才兜底 spawn。排队后验证 20 tick，仍不存在就登记回退、恢复死亡动画和尸体可见性 | — | `RagdollDeathYieldTest`、`RagdollTuningTest` 定向测试通过（禁止立即客户端 spawn、独立探测待处理状态） |
 | 跨姿态接力 | 趴着挥到一半站起来（或反向）时，新动画从**同一进度**继续（`seekTo` + `playAnimationSeeked`），不再回到第 0 帧 | — | `AnimationSeekTest`、`ProneSwingHandoverTest` |
 | 侧躺时头的侧倾 | `Head` 的 Y（绕身体长轴）从默认 +20（实测侧倾 **84°**，像整个头侧躺在耳朵上）收到目标 **45°**；X/Z 由 `prone_head_tilt.py` 联立反解，视线俯仰与横偏都不变 | — | `PronePoseDataTest`（只钉通道存在）；数值见 `prone-actions.md` §2.1 |
+| 2026-11 实机性能归因 | spark 全线程 300s（59 线程 / 99,324 节点）+ 启动内存采样 + GraalVM 25 参数：KINETIC 代码占全部线程采样 **0.67%**、存活集 **819.8 KiB / 3.0 GiB（0.03%）**；可归因最大常驻项为 TaCZ 依赖的 GeckoLib 动画烘焙（`software.bernie...Keyframe` 1055 万个 ≈ 483 MiB，连同 mclib 常量约 1 GiB）；启动平台期 68.8s 与 4.3s 级 MSPT 尖刺对应 `AlwaysPreTouch` + ZGC/JVMCI 与 17 GiB 换页 | — | `build/verification/performance/2026-11-attribution.md`；结论只对这份采样成立 |
+| 趴下侧躺蓄力循环 | `prone:action:grenade` 是 1.2s 的**单向抬臂**（首末帧不同，资产声明 HOLD_ON_LAST_FRAME），但运行时把非 THROW 的动作一律强制 `LOOP`，于是每 1.2 秒把手臂弹回起点。改为按动作分型：THROW=PLAY_ONCE、GRENADE=HOLD_ON_LAST_FRAME（举到位后停住）、打药/换弹=LOOP | — | `ProneGrenadeHoldTest`（分型映射 + 两套骨骼资产的首末帧必须不同）、`ProneWiringTest` |
 | 支撑侧手臂入地 | 落地按动作真实支撑关系计算：左臂静止支撑时参与，换弹/拔销/投掷操作物品时退出；头与动作侧右臂始终不参与 | — | `PronePoseDataTest`、65 帧接地检查 |
+| 行进/疾跑跳跃与滞空 | 两段跳跃曾是"同一姿态的两档幅度"，且整段循环、手臂外甩、落地跳帧。现在：跳跃为一次性弧线（0.60s），第 12 tick 交给 1.0s 循环 `fall`；首帧精确等于 `walk@0.50` / `run@0.29` 步态帧（接缝 ≤3°），末帧逐通道等于 `fall` 首帧（0°）；`fall` 循环闭合；时间曲线用 PCHIP 烘焙成 0.03s 密集关键帧（快起—短促顶点—加速释放，无过冲脉动），根部走真实抛物线；滞空手臂独立、贴身屈肘、不前后摆动（≤32°），左手 Z 负方向才是外展 | — | `MovementAnimationAssetTest`（一次性/循环、首末接缝、烘焙关键帧数、手臂幅度、两段差异）、`MovementAnimationStateTest`（airTicks 与 12 tick 边界）、`walking_jump-angles.png`、`sprint_jump-angles.png`、`fall-angles.png`、`jump-seam.png`、`jump-walking-vs-sprint.png` |
 
 ## 5. 已知限制（明确未做）
 
@@ -184,10 +187,28 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 | Curios worker 路径 | 已加线程门，但 worker 上"条件为 false"的观感没有实机验证 |
 | 动画求值的事务性 | 控制器级已隔离，但被跳过的那一帧仍是"部分更新"（同帧更早的控制器写入不回滚） |
 
-## 6. 本轮执行记录（2026-11-15）
+## 6. 本轮执行记录（2026-11-28）
 
 - 聚焦验证通过：`NativeExtractCostBenchmarkTest`、`NativeModelStateIntegrationTest`（3 tests）、Molang benchmark/语义测试（2 tests）和 `ProneActionThroughputTest`（2 tests）。`processorTest --offline` 通过。
 - 本轮动画定向验证通过：`ProneActionTest`、`PronePoseDataTest`、`PronePredicateMappingTest`、`ProneSwingAlternationTest`、`ProneSwingHandoverTest`、`ProneWiringTest`、`SwingPredicateStopRuleTest`。
-- 本轮 JDK 17 构建 `./gradlew build -x test --offline` 通过，产物字节数和 SHA-256 见 §0；Javadoc 生成过程报告了生成源码与注释警告，但任务未失败。
-- 全量 `test` 的最近记录为动画测试增加前的 799 tests、22 failures、11 skipped，本轮未重跑全量。已知失败中，20 项音频 contract 测试因未设置 `KINETIC_AUDIO_FIXTURE_DIR` 且当前工作区找不到 `opus-under.ogg` / `vorbis-under.ogg` / `opus-input-rate.ogg` fixtures 而失败；`FinalClosureSupervisorTest.successfulGitStderrIsRetainedButExcludedFromStdoutPaths` 在 Windows 上实际得到带换行的 `guide.md\n`；`ModelExporterTest.currentContainerWrittenWithExportSuffixIsRediscoveredAsDirectArtifact` 可在隔离运行中复现，但诊断确认导出文件存在且已出现在 inventory，失败来自测试直接比较 8.3 短路径与 `toRealPath()` 长路径，属于路径规范化测试问题，不是生产发现遗漏。该测试未在本任务范围内修改。
-- `git diff --check` 通过。`docs/tools/check_docs.py` 与 `check_complexity_relationships.py` 未能运行：没有可用 Python 解释器，`python` 不存在，`python3` 的 WindowsApps 别名以错误码 9009 退出。
+- 本轮 JDK 17 toolchain 构建 `./gradlew build -x test --offline` 通过，最终 JAR 字节数和 SHA-256 见 §0；Javadoc 生成过程有 generated source/comment warning，但任务未失败。`processorTest` 与 shaded schema check 也随构建通过。
+- 全量 `./gradlew test --offline --console=plain` 通过：884 tests、0 failures、0 errors、11 skipped；本轮网络回归包含 `QuantizedMovementStateTest`、`ModelInfoCapabilityDedupTest`、`MinecraftStateHandlerTest`。
+- `git diff --check`、`docs/tools/check_docs.py` 与 `check_complexity_relationships.py` 均通过。本轮改进没有启动真实 Minecraft 客户端或 dedicated server；Java 25 仅保留源码/构建兼容性边界，未声称 Java 25 实机验证。
+- 工具：新增 `scripts/profile-java-memory.py`（启动前挂着、OS+JVM 采样、结束时类直方图与包归因；已支持 ZGC 的 `ZHeap used …M` 与 K/M/G 单位，并输出“运行环境与 JVM 体检”段；支持 `--manual` 手选 java.exe/javaw.exe 进程、回车开始/结束，并从目标进程自身的 java 旁边找 GraalVM 的 jcmd）与 `scripts/analyze-spark.py`（离线解码 spark bytebin protobuf，输出 self-time 热点与线程/聚合器告警），分别带 `scripts/test_profile_java_memory.py`（12 项，含真实子进程冒烟）。
+- 动画/侧躺修复（2026-12-01）：ParCool 四种翻滚的 `AllBody.position` Y 从 -16/-10 收到 -5/-3，保留小幅贴地并消除整格下压；侧躺换弹 `MAllBody` 侧滚 70°→45°、横向位移 0.96→0.65；换弹改 `PLAY_ONCE`，医疗/换弹仅在新动作沿 `indicateReload()`，TaCZ 换弹提示 8→40 tick 且开火清除，`ProneUseIntent` 不再要求按下瞬间已趴下。新增 `ParCoolRollGroundingTest`、`ProneSidePoseTest`、`PronePredicateMappingTest` 重播边界；全量 `880 / 0 / 0 / 11`。
+- 真实相机/TaCZ 准星（2026-12-01）：自动绑定回退不再要求贴图前缀匹配（默认头部 UV 找不到面仍让位）；不动真实相机相机位姿；新增 `CrosshairMath`/`TacCrosshairCalibration` 与条件式 `TacCrosshairMixin`，仅在 True Camera 接管且 TaCZ 画准星时按玩家弹道方向投影平移准星；绑定增加默认头部目标自动回退与 150 ms、同相机实体的短暂保持。回归：`CrosshairMathTest`（上下/左右符号、背后目标、NaN 边界）；全量 `877 / 0 / 0 / 11`。真实 GPU/TaCZ 腰射与快速转头仍需实机验收。
+- 审查修复（2026-11-30）：`RemoteCatalogActivation` 在本地激活汇总及 metadata 网络边界重新校验 owner，取消/替换/关闭不再继续发起请求，也不把取消记为可重试模型失败；`ClientSessionRuntime` 对迟到完成同时校验 connection 与 activation，避免旧连接取消回调踢掉新连接。补 4 项回归：替换 Deferred 不联网、取消不产失败、迟到回调 superseded、显式错误动画契约/假 slim 标志拒绝。全量 `873 / 0 / 0 / 11`。
+- P4d 安全清理（2026-11-30）：删除零调用的 `ClientAssetBatch` 与 `ClientModelService.createAssetBatch()`；`ClientAssetRepository`/`ClientPreviewGenerator`/导出服务仍被客户端 bootstrap 引用，未改启动路径。全量 `869 / 0 / 0 / 11`，JAR 缩小 1.2 KB。
+- 网络预算门禁（2026-11-30）：`SessionCollectionPublicationPackingTest.builtinJoinPayloadFitsThreePacketsAndOneKilobyte` 断言 catalog+空 grants+空 packs 三个 operation 的序列化载荷 ≤1 KiB；结合 P2 receiver 测试固定 3 包上限。全量 `869 / 0 / 0 / 11`。
+- 网络稳态门禁（2026-11-30）：`PlayerStateReportPlannerTest.unchangedIdleAndWalkingTicksProduceNoReportsAfterTheBaseline` 断言初始 FULL 后 200 个不变机会 0 报告；与“步行不改变 animation/roaming 输入”的代码路径一致。全量 `868 / 0 / 0 / 11`。
+- 网络 P5（2026-11-30）：`ModelReference` 新增 `builtin_slim` 标志；服务端按内置 `misc/1_alex` 路径发 2 B 标志，客户端映射到本地 slim 模型。alex 玩家 FULL 从 55 B 降到 23 B。回归：`ModelReferenceCodecTest.slimFlagIsCompactAndDistinctFromHashes`、`PlayerStateHandlerDeltaTest.slimReferenceResolvesToTheLocalSlimModel`；全量 `867 / 0 / 0 / 11`。
+- 网络 P3（2026-11-30）：`ActivationSnapshot.Deferred` + `ClientModelSession.ensureActivated`；join 只激活本地可解析条目，客户端选择/皮肤适配与服务端强制/远端 state update 触发按需 metadata；未就绪继续默认模型。回归：`RemoteCatalogActivationTest.deferredPublicationDoesNotFetchUntilExplicitlyActivated`、`ModelSessionContractTest`（delta 新条目 Deferred、ensure 转 Pending）。全量 `865 / 0 / 0 / 11`。独立 32 格可见触发未接入。
+- 网络 P4c（2026-11-30）：删除恒失败的 `/kinetic export` 命令与 `RootCommand` 注册；内部 `ModelExportService` 因仍被 `ClientPreviewGenerator` 引用而保留，待预览链清理。全量 `863 / 0 / 0 / 11`。
+- 网络 P4b（2026-11-30）：preview/icon/cover 四个消息从注册表注销（ID 6/13/14/15 保留不复用），删除客户端/服务端入口、`ServerModelService.acceptPresentationPageRequest` 与对应测试；`FrameCodec` 对未注册 ID 失败关闭。全量 `863 / 0 / 0 / 11`。内部 `ServerAssetTransfers` presentation 代码、`PreviewStore`、`ClientPreviewGenerator` 与导出服务仍待清理。
+- 网络 P4a（2026-11-30）：删除已禁用的模型列表/贴图/下载/配置/女仆界面、卡片/按钮/页面 owner 与 IMC 下载入口；更新 selection 产品决策为“自动皮肤适配 + 服务端裁决”，标记相关 complexity 机制退休。全量 `882 / 0 / 0 / 11`（删除 14 项 GUI 测试），JAR 缩小 115 KB。P4b（预览/导出协议）待做。
+- 网络 P2（2026-11-30）：协议提升到 `0.4.0-unstable`；`default_animations` 改为可选，缺席时接收端以本地内置契约补齐，显式携带仍要求完全一致；`fullFragments` 不再发送该集合。内置服务器加入从 4 包/≈18.6 KB 降到 **3 包/194 B 载荷**。回归：`SessionCollectionPublicationPackingTest`（含 receiver 补齐）、`PublicUnstableVersionTest`；全量 `896 / 0 / 0 / 11`。
+- 网络 P0/P1（2026-11-30）：`NetworkTrafficStats` 按 message id 计数并接入 `NetworkHandler` 收发，`/kinetic netstats` 输出快照（`NetworkTrafficStatsTest` 6 项）；`SessionCollectionPublication.fullFragments` 改为按集合、24 KiB 预算批处理（`SessionCollectionPublicationPackingTest` 5 项）。内置服务器加入分片 366 → 4；363 条动画契约仍待 P2。全量 `895 / 0 / 0 / 11`；构建环境因清理 `build/tmp/.cache` 丢失 `intermediateToNamed.zip`，已从仓库 `gradle/mcp` 恢复，mixinextras 经本地 Maven 种子解析（未改构建配置）。
+- 网络带宽审计（2026-11-30）：确认 KINETIC 不改服务端玩家 AABB/碰撞箱，原版位置/姿态/潜行/趴下事实仍由 Minecraft 网络负责；玩家表现同步仍是 tracking-scoped。新增 Q7 量化轴比较，抑制同一 wire 桶内的原始浮点抖动（实测该输入包只在骑乘时发送，步行时服务端轴不变，故收益仅限骑乘+模拟输入的窄场景）；删除客户端 roaming 对空 `reportRoamingChanges` 的无效字符串转换；投射物/载具重复 model+Molang state 更新去重，`StartTracking` 仍发送当前快照。回归：`QuantizedMovementStateTest`、`MinecraftStateHandlerTest`；真实 Forge/LAN 包数/字节/fan-out 仍未验收，详见 `docs/status/known-issues/network.md`。
+- 第三轮（滞空与接缝）：把"长滞空循环跳跃、手臂外甩、起落跳帧"作为缺陷处理，改为一次性弧线 + 循环 `fall`，首帧复刻步态帧、末帧等于 `fall` 首帧；改用 PCHIP 烘焙曲线并量化每帧姿态变化（疾跑起跳 33°/帧 → 顶点 2.4 → 落地前 6）。证据：`jump-seam.png`（sha256 `b6ffe5645b6ccb93f795ff53ba07b27339cae65f056453e75f199df214ca247e`）、`fall-angles.png`（`f4bf52e1912bf3def612a86da29ba4aabd5f43e531c019d7f159e7dc0a806a24`）。
+- 第二轮（分型打磨）：把"两段像同一个动作"作为缺陷处理，按 FA 的组织思路（普通跳/疾跑跳独立状态、按脚起跳计时、速度平方缩放、疾跑抑制平衡摆臂）重写为双足跳 vs 跃出，并修掉 `UpBody`+`UpperBody` 累加导致的双倍前倾。对照图 `jump-walking-vs-sprint.png`（sha256 `c31fe504fe7bf6fd2adf8dee1d8795fdab78de6e3ecc8e58c914e3e07a3905e3`）、`walking_jump-angles.png`（`0c59fa2eba1222244e98fb47b80591518a81e65a637af4a2f2da393477ce13e4`）、`sprint_jump-angles.png`（`dac5020ffd58fbb42d256e7dc9187c2259462fca880d70a51933a1e3f49d66fe`）。
+- 第一轮多角度实渲染审查：侧视放大发现旧稿躯干后仰、双腿角度接近导致侧视重合成一条腿、小臂未参与、0.82 秒尾段超出滞空窗口。修正符号与错腿收腿后重渲染，`analysis/anim_render.py` 新增 `--fixed-frame`（逐帧自动取景会把腾空高度归一化掉），`analysis/jump_review.py` 输出五角度固定取景图。证据：`build/verification/animation/walking_jump-angles.png`（sha256 `7d4028d5b7e99818e735299c8d7a273ef4231dfb6f90e41e2b386b88a2594e82`）、`sprint_jump-angles.png`（`87dabf33651a1049f01852ee3fd5eeceacde5f63b47d5ac7adb36a2f8211e22b`）；守护 `MovementAnimationAssetTest`。默认动画契约仍是 362 条，modelHash 随动画内容更新为 `d61ecaf47313e1fb99fec7584b9d89fe15da2e1dde2d5c7788849eaa2f3edb16`。

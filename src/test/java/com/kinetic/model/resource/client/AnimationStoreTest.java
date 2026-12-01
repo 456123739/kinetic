@@ -7,6 +7,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnimationStoreTest {
@@ -55,8 +59,8 @@ class AnimationStoreTest {
 
     @Test
     void releasedSourceDropsBoundProtosAndKeepsTheRestLoadable() {
-        // 默认模型的 352 个动画以 proto 常驻；绑定成功后必须能把原文丢掉，
-        // 否则"惰性绑定"省下的内存会以另一份形式继续占着。
+        // 默认动画以 proto 常驻；绑定成功后必须能把对应原文丢掉，
+        // 否则"惰性绑定"省下的内存会以另一份形式继续占着。未请求条目由 close() 清理。
         var protos = new java.util.LinkedHashMap<String,
                 com.kinetic.proto.mixel.asset.model.data.Animation>();
         for (var name : List.of("walk", "idle")) {
@@ -84,6 +88,268 @@ class AnimationStoreTest {
         assertTrue(protos.isEmpty(), "全部绑定后不应再保留任何 proto");
         assertEquals(AnimationStore.State.READY, store.state("walk"));
         assertSame(store.get("walk"), store.get("walk"), "释放原文不影响已绑定结果");
+    }
+
+    @Test
+    void closeReleasesUnrequestedProtosAndIsIdempotent() {
+        var protos = new java.util.LinkedHashMap<String,
+                com.kinetic.proto.mixel.asset.model.data.Animation>();
+        for (var name : List.of("walk", "idle")) {
+            protos.put(name, com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                    .setName(name).setLength(0)
+                    .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                    .build());
+        }
+        var releases = new java.util.ArrayList<String>();
+        var store = AnimationStore.lazy(protos.keySet(), new AnimationStore.AnimationSource() {
+            @Override
+            public com.kinetic.proto.mixel.asset.model.data.Animation load(String name) {
+                return protos.get(name);
+            }
+
+            @Override
+            public void release(String name) {
+                releases.add(name);
+                protos.remove(name);
+            }
+        }, source -> animation(source.name()));
+
+        store.get("walk");
+        store.close();
+        store.close();
+
+        assertTrue(protos.isEmpty(), "关闭 store 必须释放未请求的 proto");
+        assertEquals(Set.of("walk", "idle"), Set.copyOf(releases),
+                "已绑定和未请求条目各释放一次");
+        assertEquals(2, releases.size(), "close 必须幂等，不得重复释放");
+        assertThrows(IllegalStateException.class, () -> store.get("idle"));
+    }
+
+    @Test
+    void sourceReleaseFailureKeepsBoundAnimationReadyAndCloseRetriesIt() {
+        var proto = com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                .setName("walk").setLength(0)
+                .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                .build();
+        var releases = new AtomicInteger();
+        var source = new AnimationStore.AnimationSource() {
+            @Override
+            public com.kinetic.proto.mixel.asset.model.data.Animation load(String name) {
+                return proto;
+            }
+
+            @Override
+            public void release(String name) {
+                if (releases.incrementAndGet() == 1) {
+                    throw new IllegalStateException("temporary release failure");
+                }
+            }
+        };
+        var store = AnimationStore.lazy(List.of("walk"), source,
+                value -> animation(value.name()));
+
+        var bound = store.get("walk");
+        assertSame(bound, store.get("walk"));
+        assertEquals(AnimationStore.State.READY, store.state("walk"));
+        assertEquals(1, releases.get());
+
+        store.close();
+        assertEquals(2, releases.get(), "close 应重试未确认释放的 source entry");
+    }
+
+    @Test
+    void closeAttemptsEveryReleaseAndClearsStoreWhenOneReleaseFails() {
+        var releases = new java.util.ArrayList<String>();
+        var brokenReleaseAttempts = new AtomicInteger();
+        var source = new AnimationStore.AnimationSource() {
+            @Override
+            public com.kinetic.proto.mixel.asset.model.data.Animation load(String name) {
+                return com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                        .setName(name).setLength(0)
+                        .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                        .build();
+            }
+
+            @Override
+            public void release(String name) {
+                releases.add(name);
+                if (name.equals("broken") && brokenReleaseAttempts.incrementAndGet() == 1) {
+                    throw new IllegalStateException("release failed");
+                }
+            }
+        };
+        var store = AnimationStore.lazy(List.of("broken", "idle"), source,
+                value -> animation(value.name()));
+
+        var error = assertThrows(IllegalStateException.class, store::close);
+        assertEquals("Failed to release animation source entries", error.getMessage());
+        assertEquals(Set.of("broken", "idle"), Set.copyOf(releases));
+        assertThrows(IllegalStateException.class, () -> store.get("idle"));
+        store.close();
+        assertEquals(3, releases.size(), "第二次 close 只重试未释放项");
+    }
+
+    @Test
+    void repeatedCloseRetriesOnlyPendingReleaseUntilItSucceeds() {
+        var releases = new java.util.ArrayList<String>();
+        var attempts = new AtomicInteger();
+        var tracked = AnimationStore.lazy(List.of("broken", "healthy"),
+                new AnimationStore.AnimationSource() {
+                    @Override
+                    public com.kinetic.proto.mixel.asset.model.data.Animation load(String name) {
+                        return com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                                .setName(name).setLength(0)
+                                .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                                .build();
+                    }
+
+                    @Override
+                    public void release(String name) {
+                        releases.add(name);
+                        if (name.equals("broken") && attempts.incrementAndGet() < 3) {
+                            throw new IllegalStateException("transient release failure");
+                        }
+                    }
+                }, source -> animation(source.name()));
+
+        assertThrows(IllegalStateException.class, tracked::close);
+        assertThrows(IllegalStateException.class, tracked::close);
+        tracked.close();
+
+        assertEquals(4, releases.size());
+        assertEquals(3, releases.stream().filter("broken"::equals).count());
+        assertEquals(1, releases.stream().filter("healthy"::equals).count());
+    }
+
+    @Test
+    void prewarmDeduplicatesNamesAndDoesNotExpandBeyondRequestedSet() {
+        var binds = new HashMap<String, Integer>();
+        var store = AnimationStore.lazy(List.of("walk", "idle", "run"),
+                name -> com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                        .setName(name).setLength(0)
+                        .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                        .build(),
+                source -> {
+                    binds.merge(source.name(), 1, Integer::sum);
+                    return animation(source.name());
+                });
+        var tasks = new java.util.ArrayList<Runnable>();
+        store.prewarm(List.of("walk", "walk", "idle", "unknown"), tasks::add);
+
+        assertEquals(2, tasks.size(), "Prewarm should schedule known names once and skip unknown names");
+        tasks.forEach(Runnable::run);
+        assertEquals(Map.of("walk", 1, "idle", 1), binds);
+        assertEquals(AnimationStore.State.UNLOADED, store.state("run"));
+        store.close();
+    }
+
+    @Test
+    void asyncRequestIsSingleFlightAndDoesNotBindTheCaller() {
+        var binds = new AtomicInteger();
+        var store = AnimationStore.lazy(List.of("walk"),
+                name -> com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                        .setName(name).setLength(0)
+                        .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                        .build(),
+                source -> {
+                    binds.incrementAndGet();
+                    return animation(source.name());
+                });
+        var tasks = new java.util.ArrayList<Runnable>();
+
+        assertNull(store.request("walk", tasks::add));
+        assertTrue(store.isRequestPending("walk"));
+        assertEquals(1, tasks.size());
+        assertNull(store.request("walk", tasks::add));
+        assertEquals(1, tasks.size(), "same animation must have one in-flight bind");
+
+        tasks.remove(0).run();
+        assertEquals(AnimationStore.State.READY, store.state("walk"));
+        assertFalse(store.isRequestPending("walk"));
+        assertSame(store.get("walk"), store.request("walk", tasks::add));
+        assertEquals(1, binds.get());
+        store.close();
+    }
+
+    @Test
+    void failedLocalNameIsNotReportedAsPlayableWithoutFallback() {
+        var store = AnimationStore.lazy(List.of("broken"),
+                name -> com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                        .setName(name).setLength(0)
+                        .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                        .build(),
+                ignored -> {
+                    throw new IOException("bind failed");
+                });
+
+        assertNull(store.get("broken"));
+        assertEquals(AnimationStore.State.FAILED, store.state("broken"));
+        assertFalse(store.hasName("broken"));
+        assertFalse(store.containsKey("broken"));
+        store.close();
+    }
+
+    @Test
+    void renderThreadCloseRetriesAReleaseFailureAsynchronously() throws Exception {
+        var attempts = new AtomicInteger();
+        var retryCompleted = new CountDownLatch(1);
+        var source = new AnimationStore.AnimationSource() {
+            @Override
+            public com.kinetic.proto.mixel.asset.model.data.Animation load(String name) {
+                return com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                        .setName(name).setLength(0)
+                        .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                        .build();
+            }
+
+            @Override
+            public void release(String name) {
+                if (attempts.incrementAndGet() == 1) {
+                    throw new IllegalStateException("temporary release failure");
+                }
+                retryCompleted.countDown();
+            }
+        };
+        var store = AnimationStore.lazy(List.of("walk"), source, ignored -> animation("walk"));
+
+        assertThrows(IllegalStateException.class, store::closeForRenderThread);
+        assertTrue(retryCompleted.await(2, TimeUnit.SECONDS));
+        assertEquals(2, attempts.get());
+    }
+
+    @Test
+    void synchronousCloseWaitsForActiveAsyncLoadWithoutDeadlocking() throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var store = AnimationStore.lazy(List.of("walk"), name -> {
+            started.countDown();
+            try {
+                if (!release.await(5, TimeUnit.SECONDS)) {
+                    throw new IOException("test timed out waiting for close");
+                }
+            } catch (InterruptedException interruption) {
+                Thread.currentThread().interrupt();
+                throw new IOException("test load interrupted", interruption);
+            }
+            return com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                    .setName(name).setLength(0)
+                    .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                    .build();
+        }, source -> animation(source.name()));
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            assertNull(store.request("walk", executor));
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            var closing = java.util.concurrent.CompletableFuture.runAsync(store::close);
+            Thread.sleep(50L);
+            assertFalse(closing.isDone(), "close must wait while the source load is active");
+            release.countDown();
+            closing.get(5, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            store.closeAsync();
+        }
     }
 
     @Test
@@ -116,6 +382,40 @@ class AnimationStoreTest {
         for (var entry : binds.entrySet()) {
             assertEquals(1, entry.getValue().get(),
                     entry.getKey() + " 只能绑定一次");
+        }
+    }
+
+    @Test
+    void loadingOneAnimationDoesNotBlockAnUnrelatedName() throws Exception {
+        var blocked = new CountDownLatch(1);
+        var continueBlocked = new CountDownLatch(1);
+        var store = AnimationStore.lazy(List.of("slow", "fast"), name ->
+                com.kinetic.proto.mixel.asset.model.data.Animation.newBuilder()
+                        .setName(name).setLength(0)
+                        .setLoop(com.kinetic.proto.mixel.asset.model.data.LoopType.LOOP_TYPE_LOOP)
+                        .build(), source -> {
+                    if (source.name().equals("slow")) {
+                        blocked.countDown();
+                        if (!continueBlocked.await(5, TimeUnit.SECONDS)) {
+                            throw new IOException("test timed out waiting to release slow animation");
+                        }
+                    }
+                    return animation(source.name());
+                });
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var slow = pool.submit(() -> store.get("slow"));
+            assertTrue(blocked.await(5, TimeUnit.SECONDS));
+
+            var fast = pool.submit(() -> store.get("fast"));
+            assertNotNull(fast.get(1, TimeUnit.SECONDS),
+                    "Unrelated first-use binding must not wait behind another animation");
+            continueBlocked.countDown();
+            assertNotNull(slow.get(5, TimeUnit.SECONDS));
+        } finally {
+            continueBlocked.countDown();
+            pool.shutdownNow();
+            store.close();
         }
     }
 

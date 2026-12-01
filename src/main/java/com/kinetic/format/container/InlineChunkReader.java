@@ -19,7 +19,7 @@ public final class InlineChunkReader {
         if (!ChunkDecoding.isZstd(chunk)) {
             return readStoredVerified(channel, chunk, bufferType);
         }
-        try (var stored = readStored(channel, chunk, BufferType.NATIVE)) {
+        try (var stored = readStored(channel, chunk, BufferType.ARRAY)) {
             return ChunkDecoding.decodeZstd(stored, chunk, bufferType);
         }
     }
@@ -34,7 +34,7 @@ public final class InlineChunkReader {
     public static UniBuffer readStoredVerified(SeekableByteChannel channel,
                                                AssetContainerView.ChunkInfo chunk,
                                                BufferType bufferType) throws IOException {
-        var readType = ChunkDecoding.isZstd(chunk) ? BufferType.NATIVE : bufferType;
+        var readType = ChunkDecoding.isZstd(chunk) ? BufferType.ARRAY : bufferType;
         try (var stored = readStored(channel, chunk, readType)) {
             ChunkDecoding.validateStored(stored, chunk);
             return bufferType == BufferType.NATIVE

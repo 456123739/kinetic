@@ -143,6 +143,12 @@ final class KineticRagdollState {
     private final Vector3f[] builtPosition = new Vector3f[KineticRagdollRig.PART_COUNT];
     private final Quaternionf[] builtRotation = new Quaternionf[KineticRagdollRig.PART_COUNT];
     private boolean poseBuilt;
+    private final Quaternionf capturedTorsoInverse = new Quaternionf();
+
+    /** Provider torso already includes the captured root tilt; remove it before applying captured FK. */
+    Quaternionf renderRotation(Quaternionf destination) {
+        return destination.set(partRotation[RagdollPart.TORSO.index]).mul(capturedTorsoInverse);
+    }
 
     /**
      * 本帧从提供方读到的刚体位姿。由状态自己持有，而不是渲染器里的一份共享静态缓冲。
@@ -166,6 +172,19 @@ final class KineticRagdollState {
         this.texture = texture;
         this.modelId = modelId;
         this.base = capturedPose.clone();
+        try (var evaluated = com.kinetic.natives.render.NativeModelState.create();
+             var restState = com.kinetic.natives.render.NativeModelState.create()) {
+            var restModel = new AnimatedGeoModel(source);
+            if (evaluated.extract(source.bakedModel(), base)
+                    && restState.extract(source.bakedModel(), restModel.getBoneAttributes())) {
+                int torsoBone = rig.partBone(RagdollPart.TORSO.index);
+                var current = evaluated.getBonePoses().getPose(torsoBone, new Matrix4f())
+                        .getUnnormalizedRotation(new Quaternionf()).normalize();
+                var rest = restState.getBonePoses().getPose(torsoBone, new Matrix4f())
+                        .getUnnormalizedRotation(new Quaternionf()).normalize();
+                capturedTorsoInverse.set(current).mul(rest.invert()).invert();
+            }
+        }
         this.model = new AnimatedGeoModel(source);
         this.attributes = model.getBoneAttributes();
         System.arraycopy(base, 0, attributes, 0, Math.min(base.length, attributes.length));

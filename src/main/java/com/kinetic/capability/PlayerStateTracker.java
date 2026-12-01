@@ -1,5 +1,6 @@
 package com.kinetic.capability;
 
+import com.kinetic.client.animation.MovementAnimationState;
 import com.kinetic.client.entity.HumanoidStateTracker;
 import com.kinetic.proto.network.EffectStateSet;
 import com.kinetic.proto.network.GameplayState;
@@ -10,6 +11,7 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.player.Player;
 
 public class PlayerStateTracker extends HumanoidStateTracker<Player> {
+    private final MovementAnimationState movementAnimationState = new MovementAnimationState();
     private final boolean localPlayer;
     private final Object2ByteOpenHashMap<MobEffect> effects;
 
@@ -37,6 +39,7 @@ public class PlayerStateTracker extends HumanoidStateTracker<Player> {
     @Override
     public void reset() {
         super.reset();
+        movementAnimationState.reset();
 
         effects.clear();
 
@@ -51,6 +54,10 @@ public class PlayerStateTracker extends HumanoidStateTracker<Player> {
         zza = 0;
 
         inShieldBlockCooldown = false;
+    }
+
+    public MovementAnimationState movementAnimationState() {
+        return movementAnimationState;
     }
 
     public void updateProtocolState(GameplayState gameplay,
@@ -131,6 +138,7 @@ public class PlayerStateTracker extends HumanoidStateTracker<Player> {
 
     @Override
     protected void updateEntityTickData(int currentRenderTick, int lastRenderTick) {
+        movementAnimationState.update(entity);
         if (localPlayer) {
             updateLocalPlayerYawSpeed(entity, currentRenderTick, lastRenderTick);
         }

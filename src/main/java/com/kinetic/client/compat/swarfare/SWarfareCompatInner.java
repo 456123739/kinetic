@@ -122,8 +122,7 @@ public class SWarfareCompatInner {
             return null;
         }
         String tacName = "tac:" + animationName;
-        var playerAnimation = event.getAnimatableEntity().getAnimation(tacName);
-        if (playerAnimation != null) {
+        if (event.getAnimatableEntity().hasAnimation(tacName)) {
             return playAnimation(event, tacName, loopType);
         }
         return playAnimation(event, animationName, loopType);

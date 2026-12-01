@@ -1,5 +1,6 @@
 package com.kinetic.model.resource.client;
 
+import com.kinetic.Kinetic;
 import com.kinetic.client.lang.LanguageManager;
 import com.kinetic.geckolib3.geo.render.built.GeoModel;
 import com.kinetic.format.schema.model.views.ModelInfoView;
@@ -76,8 +77,10 @@ public final class ModelRenderTarget implements AutoCloseable {
 
     public void adoptTexture(ResourceLocation textureId, AutoCloseable binding) {
         Objects.requireNonNull(textureId, "textureId");
-        cleanupState.adopt(binding);
-        this.textureId = textureId;
+        synchronized (cleanupState) {
+            cleanupState.adopt(binding);
+            this.textureId = textureId;
+        }
     }
 
     public String getDisplayName(String defaultName) {
@@ -90,7 +93,9 @@ public final class ModelRenderTarget implements AutoCloseable {
 
     @Override
     public void close() {
-        cleanable.clean();
+        // Invoke the state directly so a rejected Minecraft executor remains retryable. The
+        // Cleaner callback still observes the same state and becomes a no-op after success.
+        cleanupState.clean();
     }
 
     private static final class CleanupState {
@@ -102,44 +107,85 @@ public final class ModelRenderTarget implements AutoCloseable {
             this.targetResources = targetResources;
         }
 
-        private void adopt(AutoCloseable binding) {
+        private synchronized void adopt(AutoCloseable binding) {
             Objects.requireNonNull(binding, "binding");
             if (cleaned.get() || !textureBinding.compareAndSet(null, binding)) {
+                try {
+                    binding.close();
+                } catch (Exception closeError) {
+                    Kinetic.LOGGER.debug("Failed to close rejected model texture binding", closeError);
+                }
                 throw new IllegalStateException("Model render target cannot adopt a texture binding");
             }
         }
 
-        private void clean() {
+        private synchronized void clean() {
             if (!cleaned.compareAndSet(false, true)) {
                 return;
             }
             var minecraft = Minecraft.getInstance();
             if (minecraft != null && !minecraft.isSameThread()) {
-                minecraft.execute(this::destroy);
+                try {
+                    minecraft.execute(this::destroyAndResetOnFailure);
+                } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                    // Keep the state retryable. Cleaner.clean() is one-shot, so the owner must
+                    // call close again after the client executor is available.
+                    cleaned.set(false);
+                    Kinetic.LOGGER.warn("Minecraft rejected model render-target cleanup", rejected);
+                }
             } else {
-                destroy();
+                destroyAndResetOnFailure();
             }
         }
 
-        private void destroy() {
+        private void destroyAndResetOnFailure() {
+            try {
+                destroy();
+            } catch (RuntimeException failure) {
+                cleaned.set(false);
+                throw failure;
+            }
+        }
+
+        private static RuntimeException releaseAnimations(AnimationStore store,
+                                                          RuntimeException failure) {
+            try {
+                store.closeForRenderThread();
+            } catch (RuntimeException error) {
+                failure = mergeFailure(failure, error);
+            }
+            return failure;
+        }
+
+        private static RuntimeException mergeFailure(RuntimeException current,
+                                                     RuntimeException next) {
+            if (current == null) {
+                return next;
+            }
+            current.addSuppressed(next);
+            return current;
+        }
+
+        private synchronized void destroy() {
             RenderSystem.assertOnRenderThread();
             RuntimeException releaseFailure = null;
-            var binding = textureBinding.getAndSet(null);
+            var binding = textureBinding.get();
             if (binding != null) {
                 try {
                     binding.close();
+                    textureBinding.compareAndSet(binding, null);
                 } catch (Exception error) {
                     releaseFailure = new IllegalStateException(
                             "Failed to release model texture binding", error);
                 }
             }
             if (targetResources instanceof PlayerModelResources player) {
-                player.animations().close();
-                player.fpArmAnimations().close();
+                releaseFailure = releaseAnimations(player.animations(), releaseFailure);
+                releaseFailure = releaseAnimations(player.fpArmAnimations(), releaseFailure);
             } else if (targetResources instanceof ProjectileModelResources projectile) {
-                projectile.animations().close();
+                releaseFailure = releaseAnimations(projectile.animations(), releaseFailure);
             } else if (targetResources instanceof VehicleModelResources vehicle) {
-                vehicle.animations().close();
+                releaseFailure = releaseAnimations(vehicle.animations(), releaseFailure);
             }
             var models = Collections.newSetFromMap(new IdentityHashMap<GeoModel, Boolean>());
             if (targetResources instanceof PlayerModelResources player) {

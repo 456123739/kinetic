@@ -29,12 +29,20 @@ class MixinTweakerEarlyLoadTest {
         byte[] bytecode = readClassBytes(MixinTweaker.class);
         String constants = new String(bytecode, StandardCharsets.ISO_8859_1);
 
+        assertFalse(constants.contains("net/minecraftforge/fml/ModList"),
+                "ModList is unavailable while mixin plugins collect targets; use LoadingModList");
+
         assertTrue(constants.contains(REQUIRED_LOADING_LIST),
                 "检查样本本身应包含 FML 的 LoadingModList 引用，否则说明读错了类文件");
 
         assertFalse(constants.contains(FORBIDDEN_ENTITY),
                 "Mixin 配置插件不得引用 vanilla Entity：一旦在装载阶段加载它，"
                         + "其它模组针对 Entity 的 Mixin 会在 prepare 阶段失败并中断启动");
+
+        assertFalse(constants.contains("com/kinetic/client/compat/parcool/ParCoolCompat"),
+                "Runtime ParCool initialization must wait for client setup");
+        assertFalse(constants.contains("com/kinetic/client/compat/create/CreateCompat"),
+                "Runtime Create initialization must wait for client setup");
 
         assertFalse(constants.contains(FORBIDDEN_RAGDOLL_COMPAT),
                 "Mixin 配置插件不得引用布娃娃联动层：该类的方法描述符带有 "

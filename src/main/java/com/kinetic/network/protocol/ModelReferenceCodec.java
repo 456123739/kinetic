@@ -12,8 +12,16 @@ public final class ModelReferenceCodec {
 
     public static ModelReference create(
             @Nullable Hash256 hash, @Nullable Hash256 builtinDefaultHash) {
+        return create(hash, builtinDefaultHash, false);
+    }
+
+    public static ModelReference create(
+            @Nullable Hash256 hash, @Nullable Hash256 builtinDefaultHash,
+            boolean builtinSlim) {
         var builder = ModelReference.newBuilder();
-        if (hash == null || hash.equals(builtinDefaultHash)) {
+        if (builtinSlim) {
+            builder.setBuiltinSlim(true);
+        } else if (hash == null || hash.equals(builtinDefaultHash)) {
             builder.setBuiltinDefault(true);
         } else {
             builder.setModelHash(ByteBuffer.wrap(hash.bytes()));
@@ -26,7 +34,8 @@ public final class ModelReferenceCodec {
         if (value == null) {
             throw new IllegalArgumentException("Missing model reference");
         }
-        if (value.hasBuiltinDefault() && value.builtinDefault()) {
+        if (value.hasBuiltinDefault() && value.builtinDefault()
+                || value.hasBuiltinSlim() && value.builtinSlim()) {
             return null;
         }
         if (!value.hasModelHash() || value.modelHash().remaining() != Hash256.SIZE) {
@@ -35,8 +44,14 @@ public final class ModelReferenceCodec {
         return new Hash256(ProtoBytes.copy(value.modelHash()));
     }
 
+    /** True for the slim builtin player flag; callers that need the local hash resolve it themselves. */
+    public static boolean readBuiltinSlim(ModelReference value) {
+        return value != null && value.hasBuiltinSlim() && value.builtinSlim();
+    }
+
     public static boolean valid(ModelReference value) {
         return value != null && (value.hasBuiltinDefault() && value.builtinDefault()
+                || value.hasBuiltinSlim() && value.builtinSlim()
                 || value.hasModelHash() && value.modelHash().remaining() == Hash256.SIZE);
     }
 }

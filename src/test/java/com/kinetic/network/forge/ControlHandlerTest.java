@@ -4,6 +4,7 @@ import com.kinetic.model.domain.Hash256;
 import com.kinetic.network.protocol.StarredModelSnapshots;
 import com.kinetic.proto.network.StarredModelsSnapshot;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,33 @@ class ControlHandlerTest {
         var snapshot = StarredModelSnapshots.create(Set.of(hash));
 
         assertEquals(Set.of(hash), ControlHandler.readHashSet(snapshot.modelHashes()));
+    }
+
+    @Test
+    void duplicateModelHashesRejectTheWholeSnapshot() {
+        var bytes = new byte[Hash256.SIZE];
+        bytes[0] = 2;
+        var snapshot = StarredModelsSnapshot.newBuilder()
+                .addModelHashes(ByteBuffer.wrap(bytes))
+                .addModelHashes(ByteBuffer.wrap(bytes.clone()))
+                .build();
+
+        assertNull(ControlHandler.readHashSet(snapshot.modelHashes()));
+    }
+
+    @Test
+    void modelHashCountAboveLimitRejectsTheWholeSnapshot() {
+        var values = new ArrayList<ByteBuffer>(StarredModelSnapshots.MAX_MODEL_SET_SIZE + 1);
+        for (var i = 0; i <= StarredModelSnapshots.MAX_MODEL_SET_SIZE; i++) {
+            var bytes = new byte[Hash256.SIZE];
+            bytes[0] = (byte) (i >>> 24);
+            bytes[1] = (byte) (i >>> 16);
+            bytes[2] = (byte) (i >>> 8);
+            bytes[3] = (byte) i;
+            values.add(ByteBuffer.wrap(bytes));
+        }
+
+        assertNull(ControlHandler.readHashSet(values));
     }
 
     @Test

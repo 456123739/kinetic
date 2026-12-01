@@ -6,10 +6,12 @@ import com.kinetic.model.session.client.state.RemotePublicationSnapshot;
 import com.kinetic.network.protocol.ProtocolVersion;
 import com.kinetic.network.session.SessionMode;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -88,6 +90,28 @@ class ClientSessionRuntimeConnectionTest {
         assertEquals(1, actions.get());
         assertTrue(ClientSessionRuntime.runIfCurrent(connectionB, actions::incrementAndGet));
         assertEquals(2, actions.get());
+    }
+
+    @Test
+    void lateCancellationFromAnOldActivationIsSuperseded() throws Exception {
+        var oldOwner = connectionState(new Connection(PacketFlow.CLIENTBOUND), session(),
+                ignored -> { });
+        var newOwner = connectionState(new Connection(PacketFlow.CLIENTBOUND), session(),
+                ignored -> { });
+        Object activation = null;
+        setActivation(oldOwner, null);
+        currentField().set(null, oldOwner);
+        assertFalse(superseded(oldOwner, activation,
+                new IllegalStateException("active owner failure")));
+
+        currentField().set(null, newOwner);
+        ((AutoCloseable) oldOwner).close();
+        assertTrue(superseded(oldOwner, activation,
+                new CancellationException("old owner cancelled")));
+        assertTrue(superseded(oldOwner, activation,
+                new IllegalStateException("late old owner failure")));
+        assertEquals(ClientModelSession.State.NEGOTIATING,
+                ((ClientModelSession) getSession(newOwner)).state());
     }
 
     @Test
@@ -177,6 +201,30 @@ class ClientSessionRuntimeConnectionTest {
                 ClientModelSession.class, Consumer.class, Object.class);
         constructor.setAccessible(true);
         return constructor.newInstance(connection, session, notice, new Object());
+    }
+
+    private static boolean superseded(Object owner, Object activation,
+                                      Throwable failure) throws Exception {
+        var connectionState = Class.forName(
+                ClientSessionRuntime.class.getName() + "$ConnectionState");
+        var activationType = Class.forName(
+                "com.kinetic.model.session.client.RemoteCatalogActivation");
+        Method method = ClientSessionRuntime.class.getDeclaredMethod("superseded",
+                connectionState, activationType, Throwable.class);
+        method.setAccessible(true);
+        return (boolean) method.invoke(null, owner, activation, failure);
+    }
+
+    private static void setActivation(Object owner, Object activation) throws Exception {
+        var field = owner.getClass().getDeclaredField("activation");
+        field.setAccessible(true);
+        field.set(owner, activation);
+    }
+
+    private static Object getSession(Object owner) throws Exception {
+        var field = owner.getClass().getDeclaredField("session");
+        field.setAccessible(true);
+        return field.get(owner);
     }
 
     private static Field currentField() throws Exception {

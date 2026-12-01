@@ -17,10 +17,10 @@ public class RootCommand {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(ROOT_NAME);
         root.then(ModelCommand.get());
         root.then(AuthCommand.get());
-        root.then(ExportCommand.get());
         root.then(PlayAnimationCommand.get());
         root.then(MolangCommand.get());
         root.then(PingCommand.get());
+        root.then(NetStatsCommand.get());
         dispatcher.register(root);
     }
 

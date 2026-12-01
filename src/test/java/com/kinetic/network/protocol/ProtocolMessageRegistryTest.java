@@ -5,16 +5,12 @@ import com.kinetic.proto.network.ChunkFragment;
 import com.kinetic.proto.network.EmitMolangSync;
 import com.kinetic.proto.network.EntityAnimationActionRequest;
 import com.kinetic.proto.network.ExecuteMolangEvent;
-import com.kinetic.proto.network.IconFragment;
 import com.kinetic.proto.network.MetadataPrefixFragment;
 import com.kinetic.proto.network.MetadataPrefixRequest;
 import com.kinetic.proto.network.ModelChunkRequest;
 import com.kinetic.proto.network.MolangSyncEvent;
-import com.kinetic.proto.network.PackCoverFragment;
 import com.kinetic.proto.network.PlayerStateReport;
 import com.kinetic.proto.network.PlayerStateUpdate;
-import com.kinetic.proto.network.PresentationPageRequest;
-import com.kinetic.proto.network.PreviewFragment;
 import com.kinetic.proto.network.ProjectileModelState;
 import com.kinetic.proto.network.ResourceTransferCancel;
 import com.kinetic.proto.network.ResourceTransferFailure;
@@ -71,9 +67,6 @@ class ProtocolMessageRegistryTest {
                 row(5, MessageDirection.CLIENT_TO_SERVER,
                         ModelChunkRequest.class,
                         ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN),
-                row(6, MessageDirection.CLIENT_TO_SERVER,
-                        PresentationPageRequest.class,
-                        ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN),
                 row(7, MessageDirection.CLIENT_TO_SERVER,
                         ResourceTransferCancel.class,
                         ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN),
@@ -92,15 +85,6 @@ class ProtocolMessageRegistryTest {
                 row(12, MessageDirection.SERVER_TO_CLIENT,
                         ChunkFragment.class,
                         ProtocolMessageSpec.AttachmentPolicy.REQUIRED),
-                row(13, MessageDirection.SERVER_TO_CLIENT,
-                        PreviewFragment.class,
-                        ProtocolMessageSpec.AttachmentPolicy.CONDITIONAL),
-                row(14, MessageDirection.SERVER_TO_CLIENT,
-                        IconFragment.class,
-                        ProtocolMessageSpec.AttachmentPolicy.CONDITIONAL),
-                row(15, MessageDirection.SERVER_TO_CLIENT,
-                        PackCoverFragment.class,
-                        ProtocolMessageSpec.AttachmentPolicy.CONDITIONAL),
                 row(16, MessageDirection.CLIENT_TO_SERVER,
                         PlayerStateReport.class,
                         ProtocolLimits.MAX_PLAYER_STATE_BYTES),
@@ -145,7 +129,7 @@ class ProtocolMessageRegistryTest {
             assertEquals(row.maxEncodedBytes, actual.maxEncodedBytes());
             assertEquals(row.attachmentPolicy, actual.attachmentPolicy());
         }
-        assertEquals(28, ProtocolMessages.REGISTRY.messages().size());
+        assertEquals(24, ProtocolMessages.REGISTRY.messages().size());
     }
 
     @Test

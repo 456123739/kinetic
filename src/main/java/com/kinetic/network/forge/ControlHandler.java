@@ -1,17 +1,12 @@
 package com.kinetic.network.forge;
 
-import com.kinetic.Kinetic;
 import com.kinetic.capability.ModelInfoCapabilityProvider;
 import com.kinetic.capability.ModelSelectionService;
-import com.kinetic.capability.PlayerAnimatableCapabilityProvider;
 import com.kinetic.capability.StarModelsCapabilityProvider;
-import com.kinetic.client.animation.molang.CustomMolangParser;
-import com.kinetic.client.compat.touhoulittlemaid.TlmCommonCompat;
+import com.kinetic.network.compat.TlmServerHooks;
 import com.kinetic.event.CapabilityEvent;
-import com.kinetic.geckolib3.core.molang.value.IValue;
 import com.kinetic.model.domain.Hash256;
 import com.kinetic.model.service.ServerModelService;
-import com.kinetic.molang.parser.ParseException;
 import com.kinetic.network.NetworkHandler;
 import com.kinetic.network.protocol.StarredModelSnapshots;
 import com.kinetic.proto.network.*;
@@ -27,13 +22,11 @@ import com.kinetic.proto.network.SubmitRouletteExpressionRequest;
 import com.kinetic.proto.network.SwingHandRequest;
 import com.kinetic.proto.network.UpdateStarredModelRequest;
 import com.kinetic.util.ProtoBytes;
-import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.floats.FloatList;
 import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Supplier;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -43,7 +36,6 @@ import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -53,22 +45,6 @@ public final class ControlHandler {
     private static final int MAX_EXPRESSION_LENGTH = 4096;
 
     private ControlHandler() {
-    }
-
-    public static void handleStarredModels(StarredModelsSnapshot message,
-                                           Supplier<NetworkEvent.Context> contextSupplier) {
-        var context = contextSupplier.get();
-        var hashes = readHashSet(message.modelHashes());
-        var connection = context.getNetworkManager();
-        if (hashes != null) context.enqueueWork(() ->
-                ClientSessionRuntime.runIfCurrent(connection, () -> {
-                    var player = Minecraft.getInstance().player;
-                    if (player != null) {
-                        player.getCapability(StarModelsCapabilityProvider.STAR_MODELS_CAP)
-                                .ifPresent(capability -> capability.setStarModels(hashes));
-                    }
-                }));
-        context.setPacketHandled(true);
     }
 
     public static void handleUpdateStar(UpdateStarredModelRequest message,
@@ -97,26 +73,14 @@ public final class ControlHandler {
         if (sender != null && validNonPlayerTarget(message.target())) {
             enqueueServer(context, sender, () -> {
                 var entity = sender.serverLevel().getEntity(message.target().entityId());
-                if (!TlmCommonCompat.canControlMaid(entity, sender)) return;
+                if (!TlmServerHooks.canControlMaid(entity, sender)) return;
                 if (message.hasStop() && message.stop()) {
-                    TlmCommonCompat.setRouletteAnim(entity, "", -1);
+                    TlmServerHooks.setRouletteAnim(entity, "", -1);
                 } else if (message.hasPlay() && message.play().classificationId().length() <= 128) {
-                    TlmCommonCompat.setRouletteAnim(entity, message.play().classificationId(),
+                    TlmServerHooks.setRouletteAnim(entity, message.play().classificationId(),
                             message.play().animationIndex());
                 }
             });
-        }
-        context.setPacketHandled(true);
-    }
-
-    public static void handleExecuteMolang(ExecuteMolangEvent message,
-                                           Supplier<NetworkEvent.Context> contextSupplier) {
-        var context = contextSupplier.get();
-        if (message.targets().size() <= MAX_MOLANG_TARGETS
-                && message.expression().length() <= MAX_EXPRESSION_LENGTH) {
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(
-                    connection, () -> executeMolang(message)));
         }
         context.setPacketHandled(true);
     }
@@ -129,7 +93,7 @@ public final class ControlHandler {
                 && message.expression().length() <= MAX_EXPRESSION_LENGTH) {
             enqueueServer(context, sender, () -> {
                 var entity = sender.serverLevel().getEntity(message.target().orElseThrow().entityId());
-                if (entity != sender && !TlmCommonCompat.canControlMaid(entity, sender)) return;
+                if (entity != sender && !TlmServerHooks.canControlMaid(entity, sender)) return;
                 var event = ExecuteMolangEvent.newBuilder()
                         .addTargets(EntityRef.newBuilder()
                                 .setEntityId(entity.getId()).build())
@@ -153,25 +117,6 @@ public final class ControlHandler {
                 message.arguments().forEach(event::addArguments);
                 NetworkHandler.broadcastToVisiblePlayersAndSelf(event.build(), sender);
             });
-        }
-        context.setPacketHandled(true);
-    }
-
-    public static void handleMolangSync(MolangSyncEvent message,
-                                        Supplier<NetworkEvent.Context> contextSupplier) {
-        var context = contextSupplier.get();
-        if (message.hasSubject() && !message.subject().orElseThrow().hasPlayerId()
-                && validArguments(message.arguments())) {
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(connection, () -> {
-                var level = Minecraft.getInstance().level;
-                Entity entity = level == null ? null : level.getEntity(message.subject().orElseThrow().entityId());
-                if (entity != null) entity.getCapability(PlayerAnimatableCapabilityProvider.CAP).ifPresent(capability -> {
-                    var args = new FloatArrayList(message.arguments().size());
-                    message.arguments().forEach(args::add);
-                    capability.molangSync(args);
-                });
-            }));
         }
         context.setPacketHandled(true);
     }
@@ -245,31 +190,10 @@ public final class ControlHandler {
         return target != null && !target.hasPlayerId();
     }
 
-    private static boolean validArguments(FloatList values) {
+    static boolean validArguments(FloatList values) {
         if (values.size() > MAX_MOLANG_ARGUMENTS) return false;
         for (var i = 0; i < values.size(); i++) if (!Float.isFinite(values.getFloat(i))) return false;
         return true;
-    }
-
-    private static void executeMolang(ExecuteMolangEvent message) {
-        var level = Minecraft.getInstance().level;
-        if (level == null) return;
-        for (var target : message.targets()) {
-            if (target.hasPlayerId()) continue;
-            Entity entity = level.getEntity(target.entityId());
-            if (entity instanceof Player player) {
-                player.getCapability(PlayerAnimatableCapabilityProvider.CAP).ifPresent(capability -> {
-                    try {
-                        IValue value = CustomMolangParser.parseSingleExpressionUnsafe(message.expression());
-                        capability.executeMolangExp(value, true, false, null);
-                    } catch (ParseException error) {
-                        Kinetic.LOGGER.error("Failed to execute molang " + message.expression(), error);
-                    }
-                });
-            } else if (TlmCommonCompat.isMaid(entity)) {
-                TlmCommonCompat.handleExecuteMolang(entity, message.expression());
-            }
-        }
     }
 
     private static void swing(ServerPlayer player, InteractionHand hand) {

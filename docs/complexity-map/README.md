@@ -30,7 +30,7 @@
 | 派生物复用与存储边界 | Exact 表示 → 原子 cache；文件 sink → 物理路径约束；converted 活跃消费者 → 保守 prune；baked 模型与 baked 动画跨进程共享 → 同 key writer 协调；能力布局再引入独立 baked identity/失效 | [MN-05、22–24](java-models-and-network/README.md)，NR-04/05 |
 | 动画状态与执行权限 | 原地异步状态 → 汇合；多 pass 共用历史 → 姿态恢复/动作门禁；共享解析产物 → 每实体 processor/Molang memory 与 roaming struct；求值窗口 → 动作能力；defer → 参数快照与逆序排空 | [AN-01–06、08–13、19](java-animation-and-integration/README.md) |
 | Native 输出与借用 | JNI → 绑定/地址/失败协议；固定并行区间 → 容量空洞清理、透明暂存；全局 scratch → 串行调用前提；原地 frame view 与 schedule cache 各有失效条件 | [NR-01/02、04–10、15/16](native-capabilities/README.md)，AN-11/12 |
-| 展示、接入与未明补偿 | 当前意图寿命短 → 页面/hover/实体分别设置门槛和迟到处置；preview-first 与 cache-only 3D → 独立图片 cache 和离线 miss；direct 来源准入与 schema 分层；可选扩展 → 加载前隔离及生成 checker；混合补丁、额外 fence、allocator 补偿的必要性仍未闭合 | [AP-03–05、07/08](java-assets-and-presentation/README.md)，[MN-10](java-models-and-network/README.md)，[AN-08–10/13](java-animation-and-integration/README.md)，[NR-03](native-capabilities/README.md) |
+| 展示、接入与未明补偿 | 当前意图寿命短 → 页面/hover/实体分别设置门槛和迟到处置；preview-first 与 cache-only 3D → 独立图片 cache 和离线 miss；direct 来源准入与 schema 分层；可选扩展 → 加载前隔离及生成 checker；TaCZ 静态网格性能实验已隔离到独立 addon，仍需真实 Mixin/GPU 验收；混合补丁、额外 fence、allocator 补偿的必要性仍未闭合 | [AP-03–05、07/08](java-assets-and-presentation/README.md)，[MN-10](java-models-and-network/README.md)，[AN-08–10/13](java-animation-and-integration/README.md)，[NR-03](native-capabilities/README.md)，`tacz-kinetic-addon/README.md` |
 
 ## 共享口径与维护
 

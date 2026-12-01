@@ -1,7 +1,6 @@
 package com.kinetic.model.storage;
 
 import com.kinetic.buffer.ArrayBuffer;
-import com.kinetic.buffer.NativeBuffer;
 import com.kinetic.buffer.UniBuffer;
 import com.kinetic.model.domain.Hash256;
 import com.kinetic.natives.Blake3;
@@ -34,7 +33,7 @@ public final class ModelHashing {
         if (size < 0 || size > UniBuffer.MAX_SIZE) {
             throw new IOException("File is too large to hash: " + file);
         }
-        try (var source = NativeBuffer.allocate(Math.toIntExact(size));
+        try (var source = ArrayBuffer.allocate(Math.toIntExact(size));
              var channel = Files.newByteChannel(file, StandardOpenOption.READ)) {
             var target = source.nio();
             while (target.hasRemaining()) {

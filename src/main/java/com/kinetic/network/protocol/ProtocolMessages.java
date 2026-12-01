@@ -1,25 +1,16 @@
 package com.kinetic.network.protocol;
 
-import com.kinetic.network.NetworkPayload;
-import com.kinetic.network.forge.ControlHandler;
-import com.kinetic.network.forge.MinecraftStateHandler;
-import com.kinetic.network.forge.PlayerStateHandler;
-import com.kinetic.network.forge.SessionProtocolHandler;
 import com.kinetic.network.frame.FrameCodec;
 import com.kinetic.proto.network.ChunkFragment;
 import com.kinetic.proto.network.EmitMolangSync;
 import com.kinetic.proto.network.EntityAnimationActionRequest;
 import com.kinetic.proto.network.ExecuteMolangEvent;
-import com.kinetic.proto.network.IconFragment;
 import com.kinetic.proto.network.MetadataPrefixFragment;
 import com.kinetic.proto.network.MetadataPrefixRequest;
 import com.kinetic.proto.network.ModelChunkRequest;
 import com.kinetic.proto.network.MolangSyncEvent;
-import com.kinetic.proto.network.PackCoverFragment;
 import com.kinetic.proto.network.PlayerStateReport;
 import com.kinetic.proto.network.PlayerStateUpdate;
-import com.kinetic.proto.network.PresentationPageRequest;
-import com.kinetic.proto.network.PreviewFragment;
 import com.kinetic.proto.network.ProjectileModelState;
 import com.kinetic.proto.network.ResourceTransferCancel;
 import com.kinetic.proto.network.ResourceTransferFailure;
@@ -34,9 +25,6 @@ import com.kinetic.proto.network.SubmitRouletteExpressionRequest;
 import com.kinetic.proto.network.SwingHandRequest;
 import com.kinetic.proto.network.UpdateStarredModelRequest;
 import com.kinetic.proto.network.VehicleModelState;
-import java.util.function.BiConsumer;
-import java.util.function.Supplier;
-import net.minecraftforge.network.NetworkEvent;
 import us.hebi.quickbuf.ProtoMessage;
 
 /** Stable ids and the only parser/handler registry for the current wire. */
@@ -47,6 +35,7 @@ public final class ProtocolMessages {
     public static final int SESSION_DELTA_FRAGMENT_ID = 3;
     public static final int METADATA_PREFIX_REQUEST_ID = 4;
     public static final int MODEL_CHUNK_REQUEST_ID = 5;
+    /** Reserved for the retired presentation protocol; not registered on the wire. */
     public static final int PRESENTATION_PAGE_REQUEST_ID = 6;
     public static final int RESOURCE_TRANSFER_CANCEL_ID = 7;
     public static final int RESOURCE_TRANSFER_FAILURE_ID = 8;
@@ -54,6 +43,8 @@ public final class ProtocolMessages {
     public static final int SELECT_MODEL_RESULT_ID = 10;
     public static final int METADATA_PREFIX_FRAGMENT_ID = 11;
     public static final int CHUNK_FRAGMENT_ID = 12;
+
+    /** Reserved for the retired presentation protocol; not registered on the wire. */
     public static final int PREVIEW_FRAGMENT_ID = 13;
     public static final int ICON_FRAGMENT_ID = 14;
     public static final int PACK_COVER_FRAGMENT_ID = 15;
@@ -77,113 +68,97 @@ public final class ProtocolMessages {
             .add(spec(SERVER_HELLO_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     ServerHello.class, ServerHello::parseFrom,
-                    SessionProtocolHandler::handleServerHello))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleServerHello")))
             .add(spec(SESSION_RESPONSE_ID, MessageDirection.CLIENT_TO_SERVER,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     SessionResponse.class, SessionResponse::parseFrom,
-                    SessionProtocolHandler::handleSessionResponse))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.SessionProtocolHandler", "handleSessionResponse")))
             .add(spec(SESSION_FULL_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     SessionFullFragment.class, SessionFullFragment::parseFrom,
-                    SessionProtocolHandler::handleSessionFullFragment))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleSessionFullFragment")))
             .add(spec(SESSION_DELTA_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     SessionDeltaFragment.class, SessionDeltaFragment::parseFrom,
-                    SessionProtocolHandler::handleSessionDeltaFragment))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleSessionDeltaFragment")))
             .add(spec(METADATA_PREFIX_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     MetadataPrefixRequest.class, MetadataPrefixRequest::parseFrom,
-                    SessionProtocolHandler::handleMetadataPrefixRequest))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.SessionProtocolHandler", "handleMetadataPrefixRequest")))
             .add(spec(MODEL_CHUNK_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     ModelChunkRequest.class, ModelChunkRequest::parseFrom,
-                    SessionProtocolHandler::handleModelChunkRequest))
-            .add(spec(PRESENTATION_PAGE_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
-                    ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
-                    PresentationPageRequest.class, PresentationPageRequest::parseFrom,
-                    SessionProtocolHandler::handlePresentationPageRequest))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.SessionProtocolHandler", "handleModelChunkRequest")))
             .add(spec(RESOURCE_TRANSFER_CANCEL_ID, MessageDirection.CLIENT_TO_SERVER,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     ResourceTransferCancel.class, ResourceTransferCancel::parseFrom,
-                    SessionProtocolHandler::handleResourceTransferCancel))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.SessionProtocolHandler", "handleResourceTransferCancel")))
             .add(spec(RESOURCE_TRANSFER_FAILURE_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     ResourceTransferFailure.class, ResourceTransferFailure::parseFrom,
-                    SessionProtocolHandler::handleResourceTransferFailure))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleResourceTransferFailure")))
             .add(spec(SELECT_MODEL_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     SelectModelRequest.class, SelectModelRequest::parseFrom,
-                    SessionProtocolHandler::handleSelectModelRequest))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.SessionProtocolHandler", "handleSelectModelRequest")))
             .add(spec(SELECT_MODEL_RESULT_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     SelectModelResult.class, SelectModelResult::parseFrom,
-                    SessionProtocolHandler::handleSelectModelResult))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleSelectModelResult")))
             .add(spec(METADATA_PREFIX_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN,
                     MetadataPrefixFragment.class, MetadataPrefixFragment::parseFrom,
-                    SessionProtocolHandler::handleMetadataPrefixFragment))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleMetadataPrefixFragment")))
             .add(spec(CHUNK_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProtocolMessageSpec.AttachmentPolicy.REQUIRED,
                     ChunkFragment.class, ChunkFragment::parseFrom,
-                    SessionProtocolHandler::handleChunkFragment))
-            .add(spec(PREVIEW_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
-                    ProtocolMessageSpec.AttachmentPolicy.CONDITIONAL,
-                    PreviewFragment.class, PreviewFragment::parseFrom,
-                    SessionProtocolHandler::handlePreviewFragment))
-            .add(spec(ICON_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
-                    ProtocolMessageSpec.AttachmentPolicy.CONDITIONAL,
-                    IconFragment.class, IconFragment::parseFrom,
-                    SessionProtocolHandler::handleIconFragment))
-            .add(spec(PACK_COVER_FRAGMENT_ID, MessageDirection.SERVER_TO_CLIENT,
-                    ProtocolMessageSpec.AttachmentPolicy.CONDITIONAL,
-                    PackCoverFragment.class, PackCoverFragment::parseFrom,
-                    SessionProtocolHandler::handlePackCoverFragment))
+                    ProtocolHandlers.deferred("com.kinetic.network.forge.ClientSessionProtocolHandler", "handleChunkFragment")))
             .add(proto(PLAYER_STATE_REPORT_ID, MessageDirection.CLIENT_TO_SERVER,
                     PlayerStateReport.class, ProtocolLimits.MAX_PLAYER_STATE_BYTES,
                     PlayerStateReport::parseFrom,
-                    (message, context) -> PlayerStateHandler.handleReport(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.PlayerStateHandler", "handleReport")))
             .add(proto(PLAYER_STATE_UPDATE_ID, MessageDirection.SERVER_TO_CLIENT,
                     PlayerStateUpdate.class, ProtocolLimits.MAX_PLAYER_STATE_BYTES,
                     PlayerStateUpdate::parseFrom,
-                    (message, context) -> PlayerStateHandler.handleUpdate(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientPlayerStateHandler", "handleUpdate")))
             .add(proto(STARRED_MODELS_SNAPSHOT_ID, MessageDirection.SERVER_TO_CLIENT,
                     StarredModelsSnapshot.class, ProtocolLimits.MAX_MODEL_SET_BYTES,
                     StarredModelsSnapshot::parseFrom,
-                    (message, context) -> ControlHandler.handleStarredModels(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientControlHandler", "handleStarredModels")))
             .add(proto(UPDATE_STARRED_MODEL_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     UpdateStarredModelRequest.class, ProtocolLimits.MAX_STAR_UPDATE_BYTES,
                     UpdateStarredModelRequest::parseFrom,
-                    (message, context) -> ControlHandler.handleUpdateStar(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ControlHandler", "handleUpdateStar")))
             .add(proto(ENTITY_ANIMATION_ACTION_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     EntityAnimationActionRequest.class, ProtocolLimits.MAX_ENTITY_ACTION_BYTES,
                     EntityAnimationActionRequest::parseFrom,
-                    (message, context) -> ControlHandler.handleEntityAnimation(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ControlHandler", "handleEntityAnimation")))
             .add(proto(EXECUTE_MOLANG_EVENT_ID, MessageDirection.SERVER_TO_CLIENT,
                     ExecuteMolangEvent.class, ProtocolLimits.MAX_MOLANG_EVENT_BYTES,
-                    ExecuteMolangEvent::parseFrom, ControlHandler::handleExecuteMolang))
+                    ExecuteMolangEvent::parseFrom, ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientControlHandler", "handleExecuteMolang")))
             .add(proto(SUBMIT_ROULETTE_EXPRESSION_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     SubmitRouletteExpressionRequest.class, ProtocolLimits.MAX_ENTITY_ACTION_BYTES,
-                    SubmitRouletteExpressionRequest::parseFrom, ControlHandler::handleSubmitRoulette))
+                    SubmitRouletteExpressionRequest::parseFrom, ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ControlHandler", "handleSubmitRoulette")))
             .add(proto(EMIT_MOLANG_SYNC_ID, MessageDirection.CLIENT_TO_SERVER,
                     EmitMolangSync.class, ProtocolLimits.MAX_STAR_UPDATE_BYTES,
                     EmitMolangSync::parseFrom,
-                    (message, context) -> ControlHandler.handleEmitMolangSync(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ControlHandler", "handleEmitMolangSync")))
             .add(proto(MOLANG_SYNC_EVENT_ID, MessageDirection.SERVER_TO_CLIENT,
                     MolangSyncEvent.class, ProtocolLimits.MAX_MOLANG_SYNC_BYTES,
                     MolangSyncEvent::parseFrom,
-                    (message, context) -> ControlHandler.handleMolangSync(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientControlHandler", "handleMolangSync")))
             .add(proto(SWING_HAND_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
                     SwingHandRequest.class, ProtocolLimits.MAX_SWING_HAND_BYTES,
                     SwingHandRequest::parseFrom,
-                    (message, context) -> ControlHandler.handleSwingHand(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ControlHandler", "handleSwingHand")))
             .add(proto(PROJECTILE_MODEL_STATE_ID, MessageDirection.SERVER_TO_CLIENT,
                     ProjectileModelState.class, ProtocolLimits.MAX_MINECRAFT_STATE_BYTES,
                     ProjectileModelState::parseFrom,
-                    (message, context) -> MinecraftStateHandler.handleProjectile(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientMinecraftStateHandler", "handleProjectile")))
             .add(proto(VEHICLE_MODEL_STATE_ID, MessageDirection.SERVER_TO_CLIENT,
                     VehicleModelState.class, ProtocolLimits.MAX_MINECRAFT_STATE_BYTES,
                     VehicleModelState::parseFrom,
-                    (message, context) -> MinecraftStateHandler.handleVehicle(message, context)))
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientMinecraftStateHandler", "handleVehicle")))
             .build();
 
     private ProtocolMessages() {
@@ -200,21 +175,8 @@ public final class ProtocolMessages {
     private static <T extends ProtoMessage<T>> ProtocolMessageSpec<T> proto(
             int id, MessageDirection direction, Class<T> type, int maxBytes,
             ProtocolMessageSpec.Parser<T> parser,
-            BiConsumer<T, Supplier<NetworkEvent.Context>> handler) {
+            ProtocolMessageSpec.Handler<T> handler) {
         return new ProtocolMessageSpec<>(id, direction, type, maxBytes,
-                ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN, parser,
-                (payload, context) -> handleProto(payload, context, handler));
-    }
-
-    private static <T extends ProtoMessage<T>> void handleProto(
-            NetworkPayload<T> payload, Supplier<NetworkEvent.Context> context,
-            BiConsumer<T, Supplier<NetworkEvent.Context>> handler) {
-        try (payload) {
-            if (payload.raw().isPresent()) {
-                throw new IllegalArgumentException("Raw attachment is not valid for "
-                        + payload.protobuf().getClass().getName());
-            }
-            handler.accept(payload.protobuf(), context);
-        }
+                ProtocolMessageSpec.AttachmentPolicy.FORBIDDEN, parser, handler);
     }
 }

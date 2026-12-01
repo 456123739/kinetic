@@ -1,7 +1,9 @@
 package com.kinetic.format.parser;
 
 import com.kinetic.buffer.ArrayBuffer;
+import com.kinetic.buffer.BufferType;
 import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.UniBuffer;
 import com.kinetic.format.vfs.Directory;
 import com.kinetic.format.vfs.VirtualFileSystem;
 import com.kinetic.model.domain.Hash256;
@@ -222,6 +224,9 @@ class ModelParserTest {
         }
 
         try (var source = new Directory(sourceDirectory)) {
+            try (var firstRead = Objects.requireNonNull(source.getFile("main.json"))) {
+                assertEquals(BufferType.ARRAY, firstRead.type());
+            }
             var captured = ModelParser.capture(source);
             var capturedVfs = captured.data().asVirtualFileSystem();
             assertTrue(source.hasFile("info.json"));
@@ -234,7 +239,12 @@ class ModelParserTest {
             assertFalse(Arrays.asList(capturedVfs.listFiles()).contains("new.json"));
             assertFalse(Arrays.asList(capturedVfs.listDirectories()).contains("new-directory"));
             assertArrayEquals(original.get("main.json"), bytes(capturedVfs.getFile("main.json")));
-            assertTrue(Objects.requireNonNull(capturedVfs.getFile("main.json")).nio().isReadOnly());
+            var capturedFile = Objects.requireNonNull(capturedVfs.getFile("main.json"));
+            assertTrue(capturedFile.nio().isReadOnly());
+            try (var acquired = capturedFile.acquire()) {
+                acquired.nio().put(0, (byte) 9);
+                assertEquals('o', capturedFile.nio().get(0));
+            }
             assertEquals(captured.modelId(), ModelParser.scanModelHash(capturedVfs));
             assertThrows(IllegalStateException.class, () -> capturedVfs.getFile("unused.bin"));
             assertNull(capturedVfs.getFile("new.json"));
@@ -247,17 +257,20 @@ class ModelParserTest {
     }
 
     @Test
-    void captureClosesEveryOwnedCopyExactlyOnce() {
+    void captureOwnsHeapSnapshotsAndClosesIdempotently() {
         try (var delegate = legacyMemoryVfs()) {
             var source = new TrackingCopyVfs(delegate);
             var captured = ModelParser.capture(source);
-            var copied = source.copyCount.get();
-            assertTrue(copied > 0);
+            assertEquals(0, source.copyCount.get(),
+                    "capture should snapshot bytes instead of retaining native copies");
+            assertArrayEquals("{}".getBytes(StandardCharsets.UTF_8),
+                    bytes(captured.data().asVirtualFileSystem().getFile("info.json")));
 
             captured.close();
             captured.close();
 
-            assertEquals(copied, source.closeCount.get());
+            assertEquals(0, source.closeCount.get(),
+                    "heap snapshots do not own native source buffers");
             assertDoesNotThrow(() -> Objects.requireNonNull(delegate.getFile("info.json")).size());
         }
     }
@@ -316,7 +329,7 @@ class ModelParserTest {
         return vfs;
     }
 
-    private static byte[] bytes(NativeBuffer buffer) {
+    private static byte[] bytes(UniBuffer buffer) {
         var result = new byte[Objects.requireNonNull(buffer, "buffer").size()];
         buffer.nio().get(result);
         return result;

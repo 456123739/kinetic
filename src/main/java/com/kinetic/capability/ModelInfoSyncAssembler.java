@@ -21,9 +21,12 @@ public final class ModelInfoSyncAssembler {
                                                                   ServerCatalog snapshot) {
         return ModelSelectionService.resolve(capability, snapshot).map(model -> {
             var hash = model.representation().modelId();
-            var builtinDefault = model.location().rootKind() == CatalogRootKind.BUILTIN
+            var builtin = model.location().rootKind() == CatalogRootKind.BUILTIN;
+            var builtinDefault = builtin
                     && model.location().path().equals(BuiltinModelIndex.INTRINSIC_DEFAULT_PATH) ? hash : null;
-            var reference = ModelReferenceCodec.create(hash, builtinDefault);
+            var builtinSlim = builtin
+                    && model.location().path().equals(BuiltinModelIndex.SLIM_PLAYER_PATH);
+            var reference = ModelReferenceCodec.create(hash, builtinDefault, builtinSlim);
             var update = PlayerStateHandler.newFull(player)
                     .setModel(ModelSelectionState.newBuilder()
                             .setModel(reference)

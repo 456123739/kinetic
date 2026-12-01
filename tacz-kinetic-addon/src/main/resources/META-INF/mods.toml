@@ -1,0 +1,40 @@
+modLoader="javafml"
+loaderVersion="[46,)"
+license="Apache-2.0"
+
+[[mods]]
+modId="kinetic_tacz"
+version="${mod_version}"
+displayName="Kinetic TaCZ Mesh Addon"
+authors="Kinetic contributors"
+displayTest="IGNORE_ALL_VERSION"
+clientSideOnly=true
+description='''Optional static mesh optimization for TaCZ gun rendering. Automatically active when installed with compatible Kinetic and TaCZ versions.'''
+
+[[dependencies.kinetic_tacz]]
+modId="forge"
+mandatory=true
+versionRange="[47.4.3,)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.kinetic_tacz]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.kinetic_tacz]]
+modId="tacz"
+mandatory=false
+versionRange="[1.2.0-hotfix,1.2.1)"
+ordering="AFTER"
+side="CLIENT"
+
+[[dependencies.kinetic_tacz]]
+modId="kinetic"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="CLIENT"

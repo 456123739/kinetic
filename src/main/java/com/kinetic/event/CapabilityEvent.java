@@ -3,16 +3,12 @@ package com.kinetic.event;
 import com.kinetic.Kinetic;
 import com.kinetic.capability.AuthModelsCapability;
 import com.kinetic.capability.AuthModelsCapabilityProvider;
-import com.kinetic.capability.ClientLazyCapabilityProvider;
 import com.kinetic.capability.ModelInfoCapability;
 import com.kinetic.capability.ModelInfoCapabilityProvider;
 import com.kinetic.capability.ModelInfoSyncAssembler;
-import com.kinetic.capability.PlayerAnimatableCapabilityProvider;
-import com.kinetic.capability.ProjectileAnimatableCapabilityProvider;
 import com.kinetic.capability.ProjectileModelInfoCapabilityProvider;
 import com.kinetic.capability.StarModelsCapability;
 import com.kinetic.capability.StarModelsCapabilityProvider;
-import com.kinetic.capability.VehicleAnimatableCapabilityProvider;
 import com.kinetic.capability.VehicleModelInfoCapabilityProvider;
 import com.kinetic.config.ServerConfig;
 import com.kinetic.model.ModelRuntime;
@@ -24,7 +20,6 @@ import com.kinetic.network.forge.SessionProtocolHandler;
 import com.kinetic.network.protocol.StarredModelSnapshots;
 import com.kinetic.proto.network.PlayerStateUpdate;
 import java.util.Optional;
-import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -48,10 +43,6 @@ public final class CapabilityEvent {
     private static final ResourceLocation VEHICLE_MODEL_INFO_CAP = new ResourceLocation(Kinetic.MOD_ID, "vehicle_model_id");
     private static final ResourceLocation AUTH_MODELS_CAP = new ResourceLocation(Kinetic.MOD_ID, "own_models");
     private static final ResourceLocation STAR_MODELS_CAP = new ResourceLocation(Kinetic.MOD_ID, "star_models");
-    private static final ResourceLocation ANIMATABLE_CAP = new ResourceLocation(Kinetic.MOD_ID, "animatable");
-    private static final ResourceLocation PROJECTILE_ANIMATABLE_CAP = new ResourceLocation(Kinetic.MOD_ID, "projectile_animatable");
-    private static final ResourceLocation VEHICLE_ANIMATABLE_CAP = new ResourceLocation(Kinetic.MOD_ID, "vehicle_animatable");
-    private static final ResourceLocation CLIENT_LAZY_CAP = new ResourceLocation(Kinetic.MOD_ID, "client_lazy");
 
     @SubscribeEvent
     @SuppressWarnings("resource")
@@ -81,30 +72,6 @@ public final class CapabilityEvent {
             }
         }
 
-        if (FMLEnvironment.dist == Dist.CLIENT && entity.level().isClientSide()) {
-            // 客户端玩家
-            if (entity instanceof AbstractClientPlayer clientPlayer
-                && !clientPlayer.getCapability(PlayerAnimatableCapabilityProvider.CAP).isPresent()
-                && !event.getCapabilities().containsKey(ANIMATABLE_CAP)) {
-                event.addCapability(ANIMATABLE_CAP, new PlayerAnimatableCapabilityProvider(clientPlayer));
-                return;
-            }
-
-            // 客户端懒加载 cap
-            if (!entity.getCapability(ClientLazyCapabilityProvider.CAP).isPresent()
-                    && !event.getCapabilities().containsKey(CLIENT_LAZY_CAP)) {
-                var vehicleAnimatable = new VehicleAnimatableCapabilityProvider(entity);
-                event.addCapability(VEHICLE_ANIMATABLE_CAP, vehicleAnimatable);
-
-                ProjectileAnimatableCapabilityProvider projectileAnimatable = null;
-                if (entity instanceof Projectile projectile) {
-                    projectileAnimatable = new ProjectileAnimatableCapabilityProvider(projectile);
-                    event.addCapability(PROJECTILE_ANIMATABLE_CAP, projectileAnimatable);
-                }
-
-                event.addCapability(CLIENT_LAZY_CAP, new ClientLazyCapabilityProvider(vehicleAnimatable, projectileAnimatable));
-            }
-        }
     }
 
     @SubscribeEvent
@@ -233,9 +200,10 @@ public final class CapabilityEvent {
             }
             projectile.getCapability(ProjectileModelInfoCapabilityProvider.CAP).ifPresent(cap -> {
                 ownerCap.executeWithMolangVars(molangVars -> {
-                    cap.init(ownerCap.getModelId(), molangVars);
-                    NetworkHandler.broadcastToVisiblePlayers(
-                            MinecraftStateHandler.projectile(projectile.getId(), cap), projectile);
+                    if (cap.initIfChanged(ownerCap.getModelId(), molangVars)) {
+                        NetworkHandler.broadcastToVisiblePlayers(
+                                MinecraftStateHandler.projectile(projectile.getId(), cap), projectile);
+                    }
                 });
             });
         });
@@ -249,9 +217,10 @@ public final class CapabilityEvent {
             vehicle.getCapability(VehicleModelInfoCapabilityProvider.CAP).ifPresent(cap -> {
                 // 失败就丢弃
                 ownerCap.getMolangVars().ifPresent(molangVars -> {
-                    cap.update(ownerCap.getModelId(), molangVars);
-                    NetworkHandler.broadcastToVisiblePlayers(
-                            MinecraftStateHandler.vehicle(vehicle.getId(), cap), vehicle);
+                    if (cap.updateIfChanged(ownerCap.getModelId(), molangVars)) {
+                        NetworkHandler.broadcastToVisiblePlayers(
+                                MinecraftStateHandler.vehicle(vehicle.getId(), cap), vehicle);
+                    }
                 });
             });
         });

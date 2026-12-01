@@ -1,6 +1,6 @@
 package com.kinetic.format.vfs;
 
-import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.UniBuffer;
 import com.kinetic.buffer.annotation.Borrowed;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -52,7 +52,7 @@ class DirectoryView implements VirtualFileSystem {
 
     @Borrowed
     @Override
-    public @Nullable NativeBuffer getFile(String fileName) {
+    public @Nullable UniBuffer getFile(String fileName) {
         return underlying.getFile(prependPath(fileName));
     }
 }

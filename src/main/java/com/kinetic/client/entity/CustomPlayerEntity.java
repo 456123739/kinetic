@@ -80,12 +80,13 @@ public abstract class CustomPlayerEntity extends CustomHumanoidEntity<Player> im
     }
 
     public void playExtraAnimation(String animationName) {
-        if (getAnimation(animationName)!= null) {
+        if (hasAnimation(animationName)) {
             this.extraAnimationName = animationName;
             this.isPlayingExtraAnimation = true;
             this.isExtraAnimationDirty = true;
         } else {
             this.isPlayingExtraAnimation = false;
+            this.isExtraAnimationDirty = false;
         }
     }
 
@@ -120,7 +121,18 @@ public abstract class CustomPlayerEntity extends CustomHumanoidEntity<Player> im
     protected void postAnimationSetup(float seekTime, boolean shouldTick) {
         super.postAnimationSetup(seekTime, shouldTick);
         if (localPlayer && shouldTick) {
-            if (isPlayingExtraAnimation() && getCodedAnimationStates(PlayerControllerCollection.CAP_CONTROLLER) == AnimationState.IDLE) {
+            boolean extraAnimationPending = false;
+            if (isPlayingExtraAnimation()) {
+                try {
+                    extraAnimationPending = isAnimationRequestPending(getExtraAnimationName());
+                } catch (IllegalStateException ignored) {
+                    // Model teardown already owns the stop path.
+                }
+            }
+            if (isPlayingExtraAnimation()
+                    && !extraAnimationPending
+                    && getCodedAnimationStates(PlayerControllerCollection.CAP_CONTROLLER)
+                    == AnimationState.IDLE) {
                 stopExtraAnimation();
                 if (NetworkHandler.isRemoteChannelPresent()) {
                     ClientProtocolGateway.stopSelfAnimation();

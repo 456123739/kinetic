@@ -90,6 +90,21 @@ public class CustomFirstPersonArmEntity extends CustomEntity<LocalPlayer> {
         return getModelRenderTarget().playerResources().fpArmAnimations().get(name);
     }
 
+    @Override
+    public @Nullable Animation requestAnimation(String name) {
+        return getModelRenderTarget().playerResources().fpArmAnimations().request(name);
+    }
+
+    @Override
+    public boolean hasAnimation(String name) {
+        return getModelRenderTarget().playerResources().fpArmAnimations().hasName(name);
+    }
+
+    @Override
+    public boolean isAnimationRequestPending(String name) {
+        return getModelRenderTarget().playerResources().fpArmAnimations().isRequestPending(name);
+    }
+
     public FPArmConditionManager getFPArmConditionManager() {
         return getModelRenderTarget().playerResources().fpArmConditionManager();
     }

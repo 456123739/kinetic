@@ -80,6 +80,7 @@ public class AnimationPlayer {
     private float endingTransitionSrcTick;
 
     private Pair<@Nullable LoopType, String> lastSetAnim = null;
+    private boolean animationRequestPending;
     private Pair<LoopType, Animation> nextAnim = null;
 
     private Animation currentAnim;
@@ -141,18 +142,39 @@ public class AnimationPlayer {
             return;
         }
 
-        if (lastSetAnim != null && lastSetAnim.getSecond().equals(animationName) && lastSetAnim.getFirst() == loopTypeOverride) {
+        var sameRequest = lastSetAnim != null
+                && lastSetAnim.getSecond().equals(animationName)
+                && lastSetAnim.getFirst() == loopTypeOverride;
+        if (sameRequest && nextAnim != null) {
+            return;
+        }
+        if (sameRequest && !animationRequestPending) {
             return;
         }
 
-        resetToIdle();
-        this.lastSetAnim = new Pair<>(loopTypeOverride, animationName);
+        if (!sameRequest) {
+            resetToIdle();
+            this.lastSetAnim = new Pair<>(loopTypeOverride, animationName);
+        }
 
-        var animation = animatableEntity.getAnimation(animationName);
+        final Animation animation;
+        try {
+            animation = animatableEntity.requestAnimation(animationName);
+        } catch (IllegalStateException closed) {
+            animationRequestPending = false;
+            return;
+        }
         if (animation == null) {
+            // Retry only while an asynchronous store still has this request in flight.
+            try {
+                animationRequestPending = animatableEntity.isAnimationRequestPending(animationName);
+            } catch (IllegalStateException closed) {
+                animationRequestPending = false;
+            }
             return;
         }
 
+        animationRequestPending = false;
         this.nextAnim = new Pair<>(loopTypeOverride != null ? loopTypeOverride : animation.loop, animation);
     }
 
@@ -566,13 +588,9 @@ public class AnimationPlayer {
         return getAnimTicks(this.lastRenderTicks);
     }
 
-    /** 动画总长度（tick）；动画不存在时返回 0。 */
+    /** 动画总长度（tick）；动画尚未加载或不存在时返回 0，并异步启动首次读取。 */
     public float getAnimLength(@Nullable String animationName) {
-        if (animationName == null) {
-            return 0.0f;
-        }
-        Animation animation = animatableEntity.getAnimation(animationName);
-        return animation == null ? 0.0f : animation.animationLength;
+        return animationName == null ? 0.0f : animatableEntity.getAnimationLength(animationName);
     }
 
     /**
@@ -590,6 +608,7 @@ public class AnimationPlayer {
     public void reset() {
         this.lastSetAnim = null;
         this.nextAnim = null;
+        this.animationRequestPending = false;
         resetToIdle();
     }
 
@@ -606,6 +625,7 @@ public class AnimationPlayer {
      */
     public void indicateReload() {
         this.lastSetAnim = null;
+        this.animationRequestPending = false;
     }
 
     /**

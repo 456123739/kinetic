@@ -1,6 +1,9 @@
 package com.kinetic.client.event;
 
 import com.kinetic.Kinetic;
+import com.kinetic.client.ClientKineticHooks;
+import com.kinetic.network.ClientNetworkHooks;
+import com.kinetic.network.NetworkHandler;
 import com.kinetic.network.forge.ClientSessionRuntime;
 import net.minecraft.network.Connection;
 import net.minecraftforge.api.distmarker.Dist;
@@ -21,7 +24,7 @@ public class ClientLoggedEvent {
         }
         if (!Kinetic.isAvailable()) {
             loggedIn = connection;
-            Kinetic.sendUnavailableMessage();
+            ClientKineticHooks.sendUnavailableMessage();
             return;
         }
         ClientSessionRuntime.beginConnection(connection);
@@ -39,4 +42,5 @@ public class ClientLoggedEvent {
             ClientSessionRuntime.disconnect(connection);
         }
     }
+
 }

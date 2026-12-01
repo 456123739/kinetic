@@ -85,7 +85,7 @@ public final class ResidentChunkDataSource implements ChunkDataSource {
         if (!ChunkDecoding.isZstd(chunk)) {
             return readStoredVerified(chunk, bufferType);
         }
-        try (var stored = copyStored(chunk, BufferType.NATIVE)) {
+        try (var stored = copyStored(chunk, BufferType.ARRAY)) {
             return ChunkDecoding.decodeZstd(stored, chunk, bufferType);
         }
     }
@@ -93,7 +93,7 @@ public final class ResidentChunkDataSource implements ChunkDataSource {
     @Override
     public UniBuffer readStoredVerified(AssetContainerView.ChunkInfo chunk,
                                         BufferType bufferType) throws IOException {
-        var readType = ChunkDecoding.isZstd(chunk) ? BufferType.NATIVE : bufferType;
+        var readType = ChunkDecoding.isZstd(chunk) ? BufferType.ARRAY : bufferType;
         try (var stored = copyStored(chunk, readType)) {
             if (!chunk.type().equals(AssetContainerConstant.VERIFICATION_CHUNK_TYPE)) {
                 ChunkDecoding.validateStored(stored, chunk);

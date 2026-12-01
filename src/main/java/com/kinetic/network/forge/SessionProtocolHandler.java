@@ -1,8 +1,6 @@
 package com.kinetic.network.forge;
 
 import com.kinetic.Kinetic;
-import com.kinetic.buffer.ArrayBuffer;
-import com.kinetic.buffer.UniBuffer;
 import com.kinetic.capability.AuthModelsCapabilityProvider;
 import com.kinetic.capability.ModelInfoCapability;
 import com.kinetic.capability.ModelInfoCapabilityProvider;
@@ -19,30 +17,20 @@ import com.kinetic.network.NetworkHandler;
 import com.kinetic.network.NetworkPayload;
 import com.kinetic.network.dispatch.SessionPublicationPacket;
 import com.kinetic.network.protocol.ProtocolVersion;
-import com.kinetic.proto.network.ChunkFragment;
-import com.kinetic.proto.network.IconFragment;
-import com.kinetic.proto.network.MetadataPrefixFragment;
 import com.kinetic.proto.network.MetadataPrefixRequest;
 import com.kinetic.proto.network.ModelChunkRequest;
-import com.kinetic.proto.network.PackCoverFragment;
-import com.kinetic.proto.network.PresentationPageRequest;
-import com.kinetic.proto.network.PreviewFragment;
 import com.kinetic.proto.network.ResourceTransferCancel;
-import com.kinetic.proto.network.ResourceTransferFailure;
 import com.kinetic.proto.network.SelectModelRequest;
-import com.kinetic.proto.network.SelectModelResult;
 import com.kinetic.proto.network.SelectionStatus;
+import com.kinetic.proto.network.SelectModelResult;
 import com.kinetic.proto.network.ServerHello;
 import com.kinetic.proto.network.SessionDecision;
-import com.kinetic.proto.network.SessionDeltaFragment;
-import com.kinetic.proto.network.SessionFullFragment;
 import com.kinetic.proto.network.SessionResponse;
 import com.kinetic.util.ProtoBytes;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 import us.hebi.quickbuf.ProtoMessage;
@@ -66,34 +54,6 @@ public final class SessionProtocolHandler {
                 .setSyncRoaming(session.syncRoaming()).build(), player);
     }
 
-    public static void handleServerHello(NetworkPayload<ServerHello> payload,
-                                         Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "ServerHello");
-            var message = payload.protobuf();
-            var context = contextSupplier.get();
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(connection, () -> {
-                var response = ClientSessionRuntime.onServerHello(
-                        connection, message.protocolVersion(), message.syncRoaming()).orElse(null);
-                if (response == null) {
-                    return;
-                }
-                NetworkHandler.sendToServer(
-                        SessionResponse.newBuilder()
-                                .setDecision(response.accepted()
-                                        ? com.kinetic.proto.network.SessionDecision
-                                        .SESSION_DECISION_ACCEPT
-                                        : com.kinetic.proto.network.SessionDecision
-                                        .SESSION_DECISION_DECLINE).build());
-                if (response.accepted()) {
-                    ClientSessionRuntime.commitAcceptedSession(
-                            connection, message.syncRoaming());
-                }
-            }));
-        }
-    }
-
     public static void handleSessionResponse(
             NetworkPayload<SessionResponse> payload,
             Supplier<NetworkEvent.Context> contextSupplier) {
@@ -113,32 +73,6 @@ public final class SessionProtocolHandler {
                 context.enqueueWork(() -> service.runIfCurrent(sender, connection, owner,
                         () -> acceptSession(sender, service, owner, message)));
             }
-        }
-    }
-
-    public static void handleSessionFullFragment(
-            NetworkPayload<SessionFullFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "SessionFullFragment");
-            var message = payload.protobuf();
-            var context = contextSupplier.get();
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.acceptSessionFullFragment(
-                    connection, message));
-        }
-    }
-
-    public static void handleSessionDeltaFragment(
-            NetworkPayload<SessionDeltaFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "SessionDeltaFragment");
-            var message = payload.protobuf();
-            var context = contextSupplier.get();
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.acceptSessionDeltaFragment(
-                    connection, message));
         }
     }
 
@@ -187,29 +121,6 @@ public final class SessionProtocolHandler {
         }
     }
 
-    public static void handlePresentationPageRequest(
-            NetworkPayload<PresentationPageRequest> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "PresentationPageRequest");
-            var request = payload.protobuf();
-            var context = contextSupplier.get();
-            var sender = context.getSender();
-            if (sender == null) {
-                return;
-            }
-            var connection = context.getNetworkManager();
-            var service = ServerModelService.current().orElse(null);
-            var owner = service == null ? null
-                    : service.session(sender, connection).orElse(null);
-            if (owner != null) {
-                context.enqueueWork(() ->
-                        service.acceptPresentationPageRequest(
-                                sender, connection, owner, request));
-            }
-        }
-    }
-
     public static void handleResourceTransferCancel(
             NetworkPayload<ResourceTransferCancel> payload,
             Supplier<NetworkEvent.Context> contextSupplier) {
@@ -233,69 +144,6 @@ public final class SessionProtocolHandler {
         }
     }
 
-    public static void handleResourceTransferFailure(
-            NetworkPayload<ResourceTransferFailure> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "ResourceTransferFailure");
-            var message = payload.protobuf();
-            var context = contextSupplier.get();
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.acceptResourceTransferFailure(
-                    connection, message));
-        }
-    }
-
-    public static void handleMetadataPrefixFragment(
-            NetworkPayload<MetadataPrefixFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "MetadataPrefixFragment");
-            var message = payload.protobuf();
-            var context = contextSupplier.get();
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.acceptMetadataPrefixFragment(
-                    connection, message));
-        }
-    }
-
-    public static void handleChunkFragment(
-            NetworkPayload<ChunkFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        var message = payload.protobuf();
-        var context = contextSupplier.get();
-        var connection = context.getNetworkManager();
-        var data = payload.raw().orElseThrow(() ->
-                new IllegalArgumentException("ChunkFragment requires an attachment")).acquire();
-        payload.close();
-        context.enqueueWork(() -> {
-            try (data) {
-                ClientSessionRuntime.acceptChunkFragment(connection, message, data);
-            }
-        });
-    }
-
-    public static void handlePreviewFragment(
-            NetworkPayload<PreviewFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        handlePresentationFragment(payload, contextSupplier,
-                ClientSessionRuntime::acceptPreviewFragment);
-    }
-
-    public static void handleIconFragment(
-            NetworkPayload<IconFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        handlePresentationFragment(payload, contextSupplier,
-                ClientSessionRuntime::acceptIconFragment);
-    }
-
-    public static void handlePackCoverFragment(
-            NetworkPayload<PackCoverFragment> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        handlePresentationFragment(payload, contextSupplier,
-                ClientSessionRuntime::acceptPackCoverFragment);
-    }
-
     public static void handleSelectModelRequest(
             NetworkPayload<SelectModelRequest> payload,
             Supplier<NetworkEvent.Context> contextSupplier) {
@@ -315,24 +163,6 @@ public final class SessionProtocolHandler {
                 context.enqueueWork(() -> service.runIfCurrent(sender, connection, owner,
                         () -> select(sender, service, owner, message)));
             }
-        }
-    }
-
-    public static void handleSelectModelResult(
-            NetworkPayload<SelectModelResult> payload,
-            Supplier<NetworkEvent.Context> contextSupplier) {
-        try (payload) {
-            requireNoAttachment(payload, "SelectModelResult");
-            var message = payload.protobuf();
-            var context = contextSupplier.get();
-            var connection = context.getNetworkManager();
-            context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(connection, () -> {
-                if (message.status()
-                        == SelectionStatus.SELECTION_STATUS_UNSPECIFIED) {
-                    Kinetic.LOGGER.warn(
-                            "Ignoring model selection result with unspecified status");
-                }
-            }));
         }
     }
 
@@ -522,22 +352,6 @@ public final class SessionProtocolHandler {
         }
     }
 
-    private static <T extends ProtoMessage<T>> void handlePresentationFragment(
-            NetworkPayload<T> payload, Supplier<NetworkEvent.Context> contextSupplier,
-            PresentationFragmentConsumer<T> consumer) {
-        var message = payload.protobuf();
-        var context = contextSupplier.get();
-        var connection = context.getNetworkManager();
-        var data = payload.raw().map(UniBuffer::acquire)
-                .orElseGet(() -> ArrayBuffer.allocate(0));
-        payload.close();
-        context.enqueueWork(() -> {
-            try (data) {
-                consumer.accept(connection, message, data);
-            }
-        });
-    }
-
     private static void select(
             ServerPlayer player, ServerModelService service, ServerModelSession session,
             SelectModelRequest request) {
@@ -582,9 +396,4 @@ public final class SessionProtocolHandler {
                 }).build(), player);
     }
 
-    @FunctionalInterface
-    private interface PresentationFragmentConsumer<T extends ProtoMessage<T>> {
-        void accept(Connection connection, T message,
-                    UniBuffer data);
-    }
 }

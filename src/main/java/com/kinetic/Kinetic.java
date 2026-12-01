@@ -5,10 +5,8 @@ import com.kinetic.config.ClientConfig;
 import com.kinetic.config.ServerConfig;
 import com.kinetic.init.ModSounds;
 import com.kinetic.util.NativeLibUtil;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModContainer;
@@ -67,14 +65,6 @@ public class Kinetic {
 
     public static boolean isMobilePlatform() {
         return NativeLibUtil.isMobilePlatform();
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    public static void sendUnavailableMessage() {
-        var player = Minecraft.getInstance().player;
-        if (player != null) {
-            player.sendSystemMessage(getUnavailableMessage());
-        }
     }
 
     public static ModLoadingWarning getUnavailableWarning() {

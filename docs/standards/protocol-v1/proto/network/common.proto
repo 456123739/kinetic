@@ -21,5 +21,6 @@ message ModelReference {
   oneof value {
     bytes model_hash = 1;
     bool builtin_default = 2;
+    bool builtin_slim = 3;
   }
 }

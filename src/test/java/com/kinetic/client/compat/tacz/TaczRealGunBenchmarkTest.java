@@ -25,8 +25,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * 是玩家实际会拿在手上的形状与规模，不是合成出来的方块阵列。三个样本分别覆盖：
  * {@code ak74m}（1772 cube，全包最大）、{@code mk18}（1507）、{@code db_long}（小体积对照）。
  *
- * <p>这里量的是"每帧在 CPU 上发射这些顶点要多久"，不含 GPU、不含着色器、不含批次 flush。
- * 它是静态烘焙方案要削减的那部分，也是唯一能在无显卡环境里诚实测量的部分。
+ * <p>这里量的是"在 CPU 夹具中调用 TaCZ 逐顶点路径的耗时"，不含 GPU、不含着色器、不含批次 flush。
+ * 调用通过 Method.invoke，结果也包含该测试反射开销；它只用于枪型间数量级诊断，不能当作真实游戏逐帧成本或性能收益。
  */
 class TaczRealGunBenchmarkTest {
     private static final Path FIXTURES = Path.of("gradle", "tacz-gun-fixtures");
@@ -34,8 +34,9 @@ class TaczRealGunBenchmarkTest {
             .registerTypeAdapter(com.tacz.guns.client.resource.pojo.model.CubesItem.class,
                     new com.tacz.guns.client.resource.pojo.model.CubesItem.Deserializer())
             .create();
-    private static final int WARMUP = 200;
-    private static final int ITERATIONS = 2000;
+    private static final int WARMUP = 5_000;
+    private static final int ROUNDS = 5;
+    private static final int ITERATIONS = 2_000;
 
     @Test
     void measureRealGunsPerFrame() throws Exception {
@@ -73,13 +74,20 @@ class TaczRealGunBenchmarkTest {
             for (int i = 0; i < WARMUP; i++) {
                 pump(roots, render, pose, sink);
             }
-            sink.reset();
-            long start = System.nanoTime();
-            for (int i = 0; i < ITERATIONS; i++) {
-                pump(roots, render, pose, sink);
+            long[] samples = new long[ROUNDS];
+            long verticesPerRound = 0;
+            for (int round = 0; round < ROUNDS; round++) {
+                sink.reset();
+                long start = System.nanoTime();
+                for (int i = 0; i < ITERATIONS; i++) {
+                    pump(roots, render, pose, sink);
+                }
+                samples[round] = (System.nanoTime() - start) / ITERATIONS;
+                verticesPerRound = Math.max(verticesPerRound, sink.vertices / ITERATIONS);
             }
-            double nanos = (System.nanoTime() - start) / (double) ITERATIONS;
-            long vertices = sink.vertices / 2; // 一半来自预热后的度量轮
+            java.util.Arrays.sort(samples);
+            double nanos = samples[ROUNDS / 2];
+            long vertices = verticesPerRound;
             long cubes = countCubes(model);
             totalNanos += nanos;
             totalCubes += cubes;

@@ -131,6 +131,25 @@ public final class RemoteCatalogActivation implements AutoCloseable {
         return batch;
     }
 
+    /** Entries that can be resolved without downloading metadata (local index or active content). */
+    public Set<Hash256> locallyAvailable(RemotePublicationSnapshot publication) {
+        Objects.requireNonNull(publication, "publication");
+        var available = new java.util.HashSet<Hash256>();
+        var index = localIndex.get();
+        publication.entries().forEach((modelId, entry) -> {
+            var current = active.byModelId().get(modelId);
+            if (current != null && entry.identity().equals(
+                    current.binding().content().representation().identity())) {
+                available.add(modelId);
+                return;
+            }
+            if (index != null && !index.findCandidates(entry.identity()).isEmpty()) {
+                available.add(modelId);
+            }
+        });
+        return Set.copyOf(available);
+    }
+
     public synchronized void restart(Set<Hash256> modelIds) {
         Objects.requireNonNull(modelIds, "modelIds");
         modelIds.forEach(modelId -> {
@@ -157,21 +176,24 @@ public final class RemoteCatalogActivation implements AutoCloseable {
                 .map(lookup -> lookup.handle((state, failure) -> null))
                 .toArray(CompletableFuture[]::new);
         CompletableFuture.allOf(settled).whenComplete((ignored, impossible) -> {
-                    var missing = new ArrayList<EntryOwner>();
-                    local.forEach((owner, lookup) -> {
-                        try {
-                            var state = lookup.join();
-                            if (state == null) {
-                                missing.add(owner);
-                            } else {
-                                finish(owner, state);
-                            }
-                        } catch (CompletionException | CancellationException failure) {
-                            finishFailure(owner, failure);
-                        }
-                    });
-                    fetchMetadata(missing);
-                });
+            var missing = new ArrayList<EntryOwner>();
+            local.forEach((owner, lookup) -> {
+                if (!isCurrent(owner)) {
+                    return;
+                }
+                try {
+                    var state = lookup.join();
+                    if (state == null) {
+                        missing.add(owner);
+                    } else {
+                        finish(owner, state);
+                    }
+                } catch (CompletionException | CancellationException failure) {
+                    finishFailure(owner, failure);
+                }
+            });
+            fetchMetadata(missing);
+        });
     }
 
     private ActivationSnapshot.State activateLocal(EntryOwner owner, PublicationEntry entry) {
@@ -245,6 +267,7 @@ public final class RemoteCatalogActivation implements AutoCloseable {
     }
 
     private void fetchMetadata(List<EntryOwner> owners) {
+        owners.removeIf(owner -> !isCurrent(owner));
         if (owners.isEmpty()) {
             return;
         }
@@ -298,6 +321,15 @@ public final class RemoteCatalogActivation implements AutoCloseable {
         });
     }
 
+    /** Checks ownership at the network boundary as well as when results are committed. */
+    private synchronized boolean isCurrent(EntryOwner owner) {
+        var expected = publication == null ? null
+                : publication.entries().get(owner.entry.modelId());
+        return !closed.get() && !owner.cancelled()
+                && owners.get(owner.entry.modelId()) == owner
+                && owner.entry.equals(expected);
+    }
+
     private synchronized void trackMetadataAction(CompletableFuture<?> action) {
         if (closed.get()) {
             action.cancel(false);
@@ -339,14 +371,16 @@ public final class RemoteCatalogActivation implements AutoCloseable {
             return;
         }
         var cause = unwrap(error);
+        if (cause instanceof CancellationException) {
+            // Cancellation is retirement of this owner, not a model-access failure. A replaced or
+            // disconnected entry must not turn into a retryable Failed result that starts new work.
+            return;
+        }
         if (cause instanceof AssetLoadException asset) {
             finish(owner, failed(owner.entry, asset.reason(), asset.getMessage()));
         } else if (cause instanceof IOException io) {
             finish(owner, failed(owner.entry,
                     AssetLoadException.Reason.CONTENT, io.getMessage()));
-        } else if (cause instanceof CancellationException) {
-            finish(owner, failed(owner.entry,
-                    AssetLoadException.Reason.ACCESS, cause.getMessage()));
         } else if (cause instanceof Error fatal) {
             throw fatal;
         } else {

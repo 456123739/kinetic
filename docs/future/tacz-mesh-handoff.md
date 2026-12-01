@@ -1,38 +1,37 @@
-# TaCZ 静态网格补丁：实机验证清单
+# Kinetic TaCZ Mesh Addon：实机验证清单
 
-开关：`config/kinetic-client.toml` → `tacz.StaticGunMesh = true`（默认 `false`）。
-对应提交：`673d467`（注入）、`32ca9c3`（分帧烘焙）、`5d8117f`（子树校验）。
+静态网格优化已从 Kinetic 主模组拆出，独立工程位于 [`tacz-kinetic-addon`](../../tacz-kinetic-addon/README.md)，发布 mod id 为 `kinetic_tacz`。它不包含 Kinetic 内部类；Kinetic 仍保留 TaCZ 的枪械状态、换弹和角色动画兼容，但不再内置静态网格 Mixin。
 
-## 它做什么
+## 安装与配置
 
-每把枪第一次出现时，分帧（每帧一块，11~16 帧）把 TaCZ 骨骼树烘成模型空间顶点并上传一份 VBO；
-之后每帧不再发射任何顶点，只提交 11~16 次绘制。
+同时安装 Kinetic、TaCZ 1.2.0-hotfix 和 `tacz-kinetic-addon`。Addon 默认开启，配置文件为 `config/kinetic_tacz-client.toml`：
 
-实测（真实自带枪包模型，CPU 侧）：
-- 即时模式：AK74M 243 µs、MK18 195 µs、db_long 35 µs；
-- 烘焙后只算矩阵：6.4 / 2.4 / 2.4 µs；
-- 块数：14 / 16 / 11。
+```toml
+[rendering]
+staticGunMesh = true
+```
 
-## 必须确认的四件事
+设为 `false` 可关闭优化，不影响 Kinetic 的 TaCZ 动画兼容，也不需要移除模组。旧版 Kinetic 若仍包含内置 mesh 类，addon 会拒绝注册 Mixin，防止双重渲染；请使用已拆分的 Kinetic 构建。
 
-1. **拉栓 / 换弹 / 瞄具切换**：这些动作会改动骨骼，`movedSinceBake()` 必须让它整把回退到原路径。
-   观察点：开镜时准星是否与不开补丁时一致；换弹动画是否完整。
-2. **光照变化**：从室外走进室内、火把旁。当前实现是整段重传，理论上不闪；若闪，说明光照值没有生效。
-3. **接缝**：块与块之间是否出现缝隙或重叠（说明块矩阵与原路径的父链不一致）。
-4. **首次持枪**：背包里第一次拿出某把枪的 11~16 帧内是否有掉帧或"枪只出现一半"。
+## 当前实现
 
-## 出问题时怎么回退
+Addon 在 TaCZ `BedrockModel#render` 中只接管单个 `BedrockPart#render` 的几何发射：
 
-- 关掉 `tacz.StaticGunMesh` 即可，不需要重装；
-- 运行期任何异常、任何骨骼变动、任何上传失败都会**自动**落到 TaCZ 原路径，只影响那一帧；
-- 日志关键字：`[TaCZ] static gun mesh disabled`（永久回退）、`fell back for a frame`（单帧回退）。
+- 整份骨骼清单全部 ready 后才 `endBatch` 并一次性绘制，未就绪时保持 TaCZ 原路径；
+- 附件、激光、瞄具模板、枪口火焰、弹壳和其他功能渲染器继续由 TaCZ 执行；
+- CPU 缓存 16 MiB、GPU/VBO 8 MiB，独立记账并按 LRU 淘汰；
+- 骨骼状态指纹变化时回退当前帧；拉栓、换弹、开镜、后坐等不得冻结在旧网格；
+- 仅支持明确不透明的 vanilla buffer RenderType；透明层、Embeddium/Sodium/Oculus/Iris/Accelerated Rendering 自动回退；
+- addon 自己处理 level unload/logout 的 render-thread 清理；错误只停用该优化或回退 TaCZ，不阻断 Minecraft。
 
-## 已知未验证项
+## 实机必须验证
 
-- 真实 GPU 上每块绘制是否落在 1~2 µs（软件渲染测不出，只能用 F3 帧时间对比）；
-- 光影（Oculus/Iris）下复用 TaCZ 的 `RenderType` 是否会与阴影 pass 冲突；
-- 多把枪同屏时 10 MB 预算的淘汰策略是否造成反复重烘（观察是否出现周期性卡顿）。
+1. `staticGunMesh=false` 与 `true` 各跑一次，场景、版本、资源包、GPU/驱动、分辨率保持一致。
+2. 首次持枪、多把枪预热，记录首帧卡顿和稳态帧时间；不要把 CPU benchmark 当 FPS。
+3. 逐项检查拉栓、换弹、开镜、瞄具/激光/透明层、光照切换、切枪、多枪同屏。
+4. Embeddium/Oculus 只做自动回退兼容性检查，不把该组合当作启用态收益。
+5. 退出世界/登出后观察缓存是否回落；保存 `latest.log`、JVM sampler、OS `rss.csv` 和帧时间记录。
 
-## 与布娃娃无关
+## 自动验证边界
 
-这个开关只影响 TaCZ 枪械渲染，不触碰 KINETIC 自己的模型、动画与布娃娃路径。
+独立 addon 的 `./gradlew -p tacz-kinetic-addon test jar verifyAddonIsolation --offline --console=plain` 已通过；它覆盖顶点格式、空间等价、状态指纹、闸门、队列和清理 helper，并检查 JAR 不打入 Kinetic 内部类。该回归不证明真实客户端 Mixin apply、视觉正确性或 GPU/FPS 收益。

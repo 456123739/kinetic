@@ -9,7 +9,9 @@ import com.kinetic.model.resource.client.ModelResourceFailureGate;
 import com.kinetic.model.storage.AtomicSharedCache;
 import com.kinetic.model.storage.ModelHashing;
 import com.kinetic.proto.mixel.asset.model.data.AnimationFile;
+import com.kinetic.util.ProtoUtil;
 import java.io.IOException;
+import us.hebi.quickbuf.ProtoSource;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +19,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /** Process-shared immutable baked-animation cache; loaded bindings remain animation-set-scoped. */
@@ -69,28 +75,49 @@ public final class BakedAnimationCache {
     /**
      * 内置默认模型的动画集。
      *
-     * <p>默认模型携带 352 个动画（约 6 MB JSON）。它们只在模型的条件求值真正选中时才会被播放，
-     * 启动时全量绑定（解析 molang + 构建关键帧对象）会制造大量长寿对象，是启动内存的主要来源。
-     * 这里只保留 proto 列表，{@link AnimationStore#lazy} 在第一次取用某个动画时才绑定；
-     * 契约校验（{@code observer}）也推迟到同一次绑定里，保证校验的仍是实际使用的数据。
+     * <p>默认模型携带 360 个动画（主视角 352 个、第一人称 8 个，约 6 MB JSON）。它们只在模型的
+     * 条件求值真正选中时才会被播放，启动时全量绑定（解析 molang + 构建关键帧对象）会制造大量长寿对象。
+     * 启动时保留完整名称索引和每条序列化 payload bytes，{@link AnimationStore#lazy} 在第一次取用某个动画时才解析并绑定。
+     * 默认模型的 payload hash contract 在 resident 解析阶段校验；普通派生缓存仍在首次绑定时校验。
      */
+    /** Serializes resident animation payloads before the large source ModelData is discarded. */
+    public static ResidentAnimationPayloads serializeResident(
+            Iterable<? extends Map.Entry<String, AnimationFile>> animationFiles)
+            throws IOException {
+        var builder = new ResidentAnimationPayloads.Builder();
+        for (var file : animationFiles) {
+            for (var animation : file.getValue().animations()) {
+                builder.add(animation);
+            }
+        }
+        return builder.build();
+    }
+
     public static AnimationStore bindResident(
             Iterable<? extends Map.Entry<String, AnimationFile>> animationFiles,
             BoundAnimationObserver observer) throws IOException {
-        var protos = new LinkedHashMap<String,
-                com.kinetic.proto.mixel.asset.model.data.Animation>();
-        for (var animation : flatten(animationFiles)) {
-            protos.put(animation.name(), animation);
-        }
-        return AnimationStore.lazy(protos.keySet(), new AnimationStore.AnimationSource() {
+        return bindResident(serializeResident(animationFiles), observer);
+    }
+
+    public static AnimationStore bindResident(
+            ResidentAnimationPayloads resident,
+            BoundAnimationObserver observer) {
+        var payloads = resident.payloads();
+        return AnimationStore.lazy(resident.names(), new AnimationStore.AnimationSource() {
             @Override
-            public com.kinetic.proto.mixel.asset.model.data.Animation load(String animationName) {
-                return protos.get(animationName);
+            public com.kinetic.proto.mixel.asset.model.data.Animation load(String animationName)
+                    throws IOException {
+                var bytes = payloads.get(animationName);
+                if (bytes == null) {
+                    return null;
+                }
+                return com.kinetic.proto.mixel.asset.model.data.Animation.parseFrom(
+                        ProtoSource.newInstance(bytes));
             }
 
             @Override
             public void release(String animationName) {
-                protos.remove(animationName);
+                payloads.remove(animationName);
             }
         }, animation -> {
             final com.kinetic.geckolib3.core.builder.Animation value;
@@ -103,6 +130,60 @@ public final class BakedAnimationCache {
             observer.accept(animation, value);
             return value;
         });
+    }
+
+    public record ResidentAnimationPayloads(
+            List<String> names, Map<String, byte[]> payloads) {
+        public ResidentAnimationPayloads {
+            names = List.copyOf(names);
+            payloads = Objects.requireNonNull(payloads, "payloads");
+        }
+
+        public static Builder builder() {
+            return new Builder();
+        }
+
+        public static final class Builder {
+            private final LinkedHashSet<String> names = new LinkedHashSet<>();
+            private final LinkedHashMap<String, byte[]> payloads = new LinkedHashMap<>();
+
+            public void add(com.kinetic.proto.mixel.asset.model.data.Animation animation)
+                    throws IOException {
+                if (animation.name().isBlank()) {
+                    throw AssetLoadException.content(
+                            "Empty animation name in animation set: " + animation.name());
+                }
+                addSerialized(animation.name(), ProtoUtil.serializeToArray(animation));
+            }
+
+            public void addSerialized(String name, byte[] payload) throws IOException {
+                if (name.isBlank()) {
+                    throw AssetLoadException.content(
+                            "Empty animation name in animation set");
+                }
+                names.add(name);
+                payloads.put(name, Objects.requireNonNull(payload, "payload"));
+            }
+
+            public void addAll(ResidentAnimationPayloads source) throws IOException {
+                for (var name : source.names()) {
+                    var payload = source.payloads().get(name);
+                    if (payload != null) {
+                        addSerialized(name, payload);
+                    }
+                }
+            }
+
+            public ResidentAnimationPayloads build() {
+                return new ResidentAnimationPayloads(List.copyOf(names),
+                        new ConcurrentHashMap<>(payloads));
+            }
+
+            public void mergeInto(Builder target) {
+                target.names.addAll(names);
+                target.payloads.putAll(payloads);
+            }
+        }
     }
 
     @FunctionalInterface

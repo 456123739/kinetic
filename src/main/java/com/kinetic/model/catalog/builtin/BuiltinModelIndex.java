@@ -313,12 +313,17 @@ public final class BuiltinModelIndex implements DefaultAnimationFilter {
     public void requireCurrent(RenderTarget target,
                                String animationSet,
                                Animation animation) throws IOException {
+        requireCurrent(target, animationSet, animation.name(),
+                BuiltinModelMaterializer.payloadHash(animation));
+    }
+
+    public void requireCurrent(RenderTarget target, String animationSet,
+                               String animationName, Hash256 payloadHash) throws IOException {
         var key = new DefaultAnimationKey(
-                DefaultAnimationKey.domain(target, animationSet), animation.name());
-        var hash = BuiltinModelMaterializer.payloadHash(animation);
-        if (!isCurrent(key, hash)) {
+                DefaultAnimationKey.domain(target, animationSet), animationName);
+        if (!isCurrent(key, payloadHash)) {
             throw new IOException("Builtin default animation hash mismatch: " + key
-                    + " payloadHash=" + hash);
+                    + " payloadHash=" + payloadHash);
         }
     }
 

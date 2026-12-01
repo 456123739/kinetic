@@ -49,7 +49,7 @@ public class IronsSpellBooksCompatInner {
             return null;
         }
         String animationName = PREFIX + animation;
-        if (event.getAnimatableEntity().getAnimation(animationName) != null) {
+        if (event.getAnimatableEntity().hasAnimation(animationName)) {
             return IAnimationPredicate.playAnimation(event, animationName);
         }
         Kinetic.LOGGER.error(animationName);

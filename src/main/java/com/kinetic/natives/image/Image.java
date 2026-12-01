@@ -3,9 +3,6 @@ package com.kinetic.natives.image;
 import com.kinetic.buffer.NativeBuffer;
 import com.kinetic.buffer.UniBuffer;
 import com.kinetic.natives.buffer.BufferArgument;
-import com.kinetic.mixin.client.NativeImageAccessor;
-import com.kinetic.util.ScopeGuard;
-import com.mojang.blaze3d.platform.NativeImage;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceLists;
 
@@ -15,29 +12,28 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+/** Shared encoded image value. NativeImage conversion is isolated to client adapters. */
 public record Image(Format format, int width, int height, UniBuffer data) implements AutoCloseable {
     private Image(long packedInfo, UniBuffer buffer) {
         this(Format.VALUES.get((int) (packedInfo >>> 32) & 0xFF),
                 (int) (packedInfo >>> 16) & 0xFFFF,
-                (int) (packedInfo & 0xFFFF),
-                buffer);
+                (int) (packedInfo & 0xFFFF), buffer);
     }
 
     public Image share() {
         return new Image(format, width, height, data.acquire());
     }
 
-    @SuppressWarnings("DataFlowIssue")
-    public NativeImage decode() throws UnsupportedEncodingException {
+    /** Full decode used for validation and server-side image processing. */
+    public NativeBuffer decodeToBuffer() throws UnsupportedEncodingException {
         var args = BufferArgument.packInput(data);
-        try (var dstScope = ScopeGuard.create(new NativeImage(NativeImage.Format.RGBA, width, height, false))) {
+        try (var dstScope = NativeBuffer.allocateWithScope(
+                Math.toIntExact(Math.multiplyExact(Math.multiplyExact((long) width, height), 4)))) {
             var dst = dstScope.get();
-            var dstAccessor = (NativeImageAccessor) (Object) dst;
             final boolean result;
             try {
-                result = Native.nDecode(args.obj(), args.flags(),
-                        format.id, width, height,
-                        dstAccessor.kinetic$pixels(), dstAccessor.kinetic$size());
+                result = Native.nDecode(args.obj(), args.flags(), format.id,
+                        width, height, dst.ptr(), dst.size());
             } finally {
                 Reference.reachabilityFence(data);
                 Reference.reachabilityFence(dst);
@@ -49,23 +45,21 @@ public record Image(Format format, int width, int height, UniBuffer data) implem
         throw new UnsupportedEncodingException("Failed to decode image");
     }
 
-    public NativeBuffer decodeToBuffer() throws UnsupportedEncodingException {
+    /** Client-only adapter entry point; the owner is kept alive during native decode. */
+    public void decodeTo(long destination, long destinationSize, Object owner)
+            throws UnsupportedEncodingException {
         var args = BufferArgument.packInput(data);
-        try (var dstScope = NativeBuffer.allocateWithScope(width * height * 4)) {
-            var dst = dstScope.get();
-            final boolean result;
-            try {
-                result = Native.nDecode(args.obj(), args.flags(),
-                        format.id, width, height, dst.ptr(), dst.size());
-            } finally {
-                Reference.reachabilityFence(data);
-                Reference.reachabilityFence(dst);
-            }
-            if (result) {
-                return dstScope.release();
-            }
+        final boolean result;
+        try {
+            result = Native.nDecode(args.obj(), args.flags(), format.id,
+                    width, height, destination, destinationSize);
+        } finally {
+            Reference.reachabilityFence(data);
+            Reference.reachabilityFence(owner);
         }
-        throw new UnsupportedEncodingException("Failed to decode image");
+        if (!result) {
+            throw new UnsupportedEncodingException("Failed to decode image");
+        }
     }
 
     public static Image probe(UniBuffer buffer) throws UnsupportedEncodingException {
@@ -87,7 +81,7 @@ public record Image(Format format, int width, int height, UniBuffer data) implem
         data.close();
     }
 
-    private static class Native {
+    private static final class Native {
         private static native long nProbe(Object input, long input_flags);
         private static native boolean nDecode(Object input, long input_flags,
                                               int format, int width, int height,

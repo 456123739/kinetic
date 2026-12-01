@@ -47,9 +47,9 @@ class TacCompatInner {
      * <p>TaCZ 先在客户端发出 {@code GunReloadEvent}、播放枪械自身动画并发包，服务端的
      * {@code ReloadState} 随后才同步回来。趴下时如果只认同步计数，起始这几帧就没有动作信号；
      * 若那一帧还夹着开火/持枪动画，匍匐频道会一直选不到换弹。这里只桥接同步前的空窗，
-     * 不伪造弹药或服务端状态，8 tick 后自动失效。
+     * 不伪造弹药或服务端状态；40 tick 覆盖一次完整换弹动画，切枪/空手仍会立刻失效。
      */
-    private static final long RELOAD_HINT_TICKS = 8L;
+    private static final long RELOAD_HINT_TICKS = 40L;
     private static final java.util.Map<LivingEntity, ReloadHint> RELOAD_HINTS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
@@ -66,6 +66,10 @@ class TacCompatInner {
         }
         RELOAD_HINTS.put(entity, new ReloadHint(entity.level().getGameTime() + RELOAD_HINT_TICKS,
                 gun.getGunId(eventGun)));
+    }
+
+    static void clearReloadHint(LivingEntity entity) {
+        RELOAD_HINTS.remove(entity);
     }
 
     /** 供离线测试：桥接信号只在有效期内、且仍是同一个 TaCZ gunId 时成立。 */
@@ -161,7 +165,7 @@ class TacCompatInner {
             return null;
         }
         String tacName = "tac:" + animationName;
-        if (event.getAnimatableEntity().getAnimation(tacName) != null) {
+        if (event.getAnimatableEntity().hasAnimation(tacName)) {
             return playAnimation(event, tacName, loopType);
         }
         return playAnimation(event, animationName, loopType);

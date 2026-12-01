@@ -1,7 +1,7 @@
 package com.kinetic.mixin;
 
 import com.kinetic.Kinetic;
-import com.kinetic.client.compat.touhoulittlemaid.TlmCommonCompat;
+import com.kinetic.network.compat.TlmServerHooks;
 import com.kinetic.event.CapabilityEvent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -25,8 +25,8 @@ public class ProjectileEntityMixin {
         }
         if (owner instanceof ServerPlayer) {
             CapabilityEvent.onProjectileSetOwner(projectile, (ServerPlayer) owner);
-        } else if (TlmCommonCompat.isMaid(owner)) {
-            TlmCommonCompat.onProjectileSetOwner(projectile, owner);
+        } else if (TlmServerHooks.isMaid(owner)) {
+            TlmServerHooks.onProjectileSetOwner(projectile, owner);
         }
     }
 }

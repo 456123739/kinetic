@@ -14,7 +14,7 @@ import java.util.TreeMap;
 public class ModelHashCanonicalizer {
     private final TreeMap<RecordKey, byte[]> items = new TreeMap<>();
 
-    public void add(String role, String portablePath, NativeBuffer original) {
+    public void add(String role, String portablePath, UniBuffer original) {
         Objects.requireNonNull(original, "original");
         var bytes = new byte[original.size()];
         original.nio().get(bytes);

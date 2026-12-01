@@ -16,6 +16,7 @@ import com.kinetic.format.schema.model.ModelFileView;
 import com.kinetic.model.catalog.content.DefaultAnimationKey;
 import com.kinetic.model.domain.Hash256;
 import com.kinetic.model.resource.client.render.AnimationProtoMapper;
+import com.kinetic.model.resource.client.render.BakeConstants;
 import com.kinetic.model.storage.ManagedContainer;
 import com.kinetic.model.storage.ModelHashing;
 import com.kinetic.natives.image.ImageSource;
@@ -37,7 +38,7 @@ import us.hebi.quickbuf.ProtoSource;
 
 /** Build-safe semantic materialization. It never registers textures or writes bake caches. */
 public final class BuiltinModelMaterializer {
-    private static final int CURRENT_RAW_UV_VERSION = 29;
+    private static final int CURRENT_RAW_UV_VERSION = BakeConstants.CURRENT_RAW_UV_VERSION;
 
     private BuiltinModelMaterializer() {
     }

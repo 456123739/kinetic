@@ -89,6 +89,16 @@ class PlayerStateHandlerDeltaTest {
                 PlayerStateHandler.appliedPlayerModelHash(null, builtinDefault));
     }
 
+    @Test
+    void slimReferenceResolvesToTheLocalSlimModel() {
+        var defaultHash = hash(11);
+        var slimHash = hash(12);
+        assertEquals(slimHash, PlayerStateHandler.appliedPlayerModelHash(
+                null, defaultHash, slimHash, true));
+        assertEquals(defaultHash, PlayerStateHandler.appliedPlayerModelHash(
+                null, defaultHash, null, true));
+    }
+
     private static Hash256 hash(int seed) {
         var bytes = new byte[Hash256.SIZE];
         bytes[0] = (byte) seed;

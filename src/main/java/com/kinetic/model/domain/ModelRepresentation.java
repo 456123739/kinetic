@@ -1,6 +1,6 @@
 package com.kinetic.model.domain;
 
-import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.buffer.UniBuffer;
 import com.kinetic.format.schema.model.ModelFileView;
 import com.kinetic.util.ProtoBytes;
@@ -13,7 +13,7 @@ import java.util.Optional;
 /** Owns the encoded metadata prefix associated with one parsed model file. */
 public final class ModelRepresentation implements AutoCloseable {
     private final ModelFileIdentity identity;
-    private final @Nullable NativeBuffer metadataPrefix;
+    private final @Nullable ArrayBuffer metadataPrefix;
     private final ModelFileView view;
 
     public ModelRepresentation(ModelFileIdentity identity,
@@ -55,7 +55,7 @@ public final class ModelRepresentation implements AutoCloseable {
                 throw new IOException("Model metadata prefix identity mismatch");
             }
         }
-        this.metadataPrefix = metadataPrefix.acquireNative();
+        this.metadataPrefix = metadataPrefix.acquireArray();
     }
 
     private ModelRepresentation(ModelFileIdentity identity, ModelFileView view) {

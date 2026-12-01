@@ -54,7 +54,7 @@ public class SwingPredicate implements IAnimationPredicate<CustomHumanoidEntity<
             }
             String animationName = SlashBladeCompat.getAnimationName(event);
             if (StringUtils.isNoneBlank(animationName)) {
-                if (event.getAnimatableEntity().getAnimation(animationName) != null) {
+                if (event.getAnimatableEntity().hasAnimation(animationName)) {
                     return playAnimation(event, animationName);
                 }
                 return PlayState.CONTINUE;
@@ -99,10 +99,10 @@ public class SwingPredicate implements IAnimationPredicate<CustomHumanoidEntity<
                 if (!throwing
                         && entity instanceof net.minecraft.world.entity.player.Player p
                         && ProneAction.isAlternateSwing(p)
-                        && event.getAnimatableEntity().getAnimation(PRONE_SWING_ALT) != null) {
+                        && event.getAnimatableEntity().hasAnimation(PRONE_SWING_ALT)) {
                     variant = PRONE_SWING_ALT;
                 }
-                if (event.getAnimatableEntity().getAnimation(variant) != null) {
+                if (event.getAnimatableEntity().hasAnimation(variant)) {
                     target = variant;
                 }
             }

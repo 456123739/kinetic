@@ -17,7 +17,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import org.apache.commons.lang3.StringUtils;
-import org.joml.Math;
 
 public final class ServerDrivenPlayerPropertiesTracker {
     private TokenBucket rateLimiter;
@@ -34,9 +33,7 @@ public final class ServerDrivenPlayerPropertiesTracker {
     private int health = -1;
     private int maxHealth = -1;
     private int foodLevel = -1;
-    private float xxa;
-    private float yya;
-    private float zza;
+    private final QuantizedMovementState movement = new QuantizedMovementState();
     private boolean inShieldBlockCooldown;
     private String extraAnimation = "";
 
@@ -76,17 +73,17 @@ public final class ServerDrivenPlayerPropertiesTracker {
             foodLevel = player.getFoodData().getFoodLevel();
             if (sync) pendingGameplay = pendingGameplay.withFoodLevel(foodLevel);
         }
-        if (xxa != player.xxa) {
-            xxa = player.xxa;
-            if (sync) pendingGameplay = pendingGameplay.withMoveXQ7(quantizeAxis(xxa));
-        }
-        if (yya != player.yya) {
-            yya = player.yya;
-            if (sync) pendingGameplay = pendingGameplay.withMoveYQ7(quantizeAxis(yya));
-        }
-        if (zza != player.zza) {
-            zza = player.zza;
-            if (sync) pendingGameplay = pendingGameplay.withMoveZQ7(quantizeAxis(zza));
+        var movementChanges = movement.observe(player.xxa, player.yya, player.zza);
+        if (sync) {
+            if (movementChanges.xChanged()) {
+                pendingGameplay = pendingGameplay.withMoveXQ7(movementChanges.x());
+            }
+            if (movementChanges.yChanged()) {
+                pendingGameplay = pendingGameplay.withMoveYQ7(movementChanges.y());
+            }
+            if (movementChanges.zChanged()) {
+                pendingGameplay = pendingGameplay.withMoveZQ7(movementChanges.z());
+            }
         }
         var cooldown = LivingShieldBlockEvent.inShieldBlockCooldown(player);
         if (inShieldBlockCooldown != cooldown) {
@@ -157,9 +154,9 @@ public final class ServerDrivenPlayerPropertiesTracker {
                 .setFoodLevel(player.getFoodData().getFoodLevel())
                 .setHealth((int) player.getHealth())
                 .setMaxHealth((int) player.getMaxHealth())
-                .setMoveXQ7(quantizeAxis(player.xxa))
-                .setMoveYQ7(quantizeAxis(player.yya))
-                .setMoveZQ7(quantizeAxis(player.zza))
+                .setMoveXQ7(QuantizedMovementState.quantize(player.xxa))
+                .setMoveYQ7(QuantizedMovementState.quantize(player.yya))
+                .setMoveZQ7(QuantizedMovementState.quantize(player.zza))
                 .setShieldCooldown(LivingShieldBlockEvent.inShieldBlockCooldown(player))
                 .build();
         update.setGameplay(gameplay);
@@ -237,7 +234,4 @@ public final class ServerDrivenPlayerPropertiesTracker {
         pendingRoamingKey = 0;
     }
 
-    private static int quantizeAxis(float value) {
-        return Math.round(Math.clamp(value, -1f, 1f) * 127f);
-    }
 }

@@ -21,6 +21,11 @@
 - 当前 opt-in CPU 微基准只覆盖合成 opaque 模型的 Extract 和 direct JNI fallback 顶点输出；不包含 Java `VertexConsumer` 提交、Minecraft/Iris pass、GPU draw、真实多实体调度或透明/PBR 场景，不能作为端到端性能或视觉支持证据，详见[验证台账](../verification-ledger.md)。
 - 调度按不可拆分 `CubeGroup` 数而非实际 quad、PBR 或剔除成本分配任务，复杂模型可能出现 worker 尾部不均衡。
 - 剔除分区按最大可见容量预留，并以零值填充未使用槽位，这是固定 offset 的当前代价。
+- 2026-11 的实机归因（spark 全线程 300s + 启动内存采样 + GraalVM 25 参数）显示：KINETIC 代码占
+  全部线程采样时间的 **0.67%**、存活集 **819.8 KiB / 3.0 GiB（0.03%）**；同期可归因的最大常驻项是
+  TaCZ 依赖的 GeckoLib 动画烘焙（`software.bernie...Keyframe` 1055 万个 ≈ 483 MiB，连同 mclib 常量约 1 GiB），
+  启动侧则是 `-XX:+AlwaysPreTouch` + ZGC/JVMCI 与 17 GiB 换页。因此该数据不支持继续在 KINETIC 渲染路径上找帧率收益；
+  详见 `build/verification/performance/2026-11-attribution.md`。该结论只对这份采样成立，不构成对其他场景的性能承诺。
 
 ## 扩展接线
 
@@ -41,6 +46,8 @@
 
 真实相机的相机绑定解算见[真实相机绑定](../../architecture/integration/camera-binding.md)。当前状态：
 
+- **准星校准没有游戏内验收。** `CrosshairMath` 已有纯数学单测（方向、符号、背后目标、NaN 边界），但 TaCZ 准星的实际像素位置、不同 FOV/瞄准状态、以及 Real Camera 动态准星同时开启时的叠加效果仍需实机确认。
+- **自动绑定/短暂保持没有游戏内验收。** 默认目标回退与 150 ms 保持只由代码路径与几何单测支撑；尚未在真实客户端验证快速转头、切模型、触发动画时的失败计数。
 - **没有任何游戏内验收。** 结论全部来自单测与对真实烘焙管线的断言：`CameraBindGeometryNativeTest` 在内置 Steve 头部同构的模型上验证真实相机默认目标的 UV 落在头骨正面与头顶、解出的位置是眼睛高度 `(0, 1.7, -0.25)`，并验证骨骼姿态与模型姿态的复合；`CameraBindGeometryTest` / `CameraBindSolverTest` 覆盖 UV 命中、边界包含、面内插值、法线、退化输入与目标缓存。`analysis/realcamera_bind_preview.py` 用另一套独立实现复算同一组默认目标，结果与上述断言逐项一致（不一致即报错），并出图 `analysis/out/realcamera/bind-point.png`。这些能证明几何与坐标系正确，但不能替代真实 GPU 上"相机确实贴在眼睛上、快速转身时不漂"的观感验收。
 - **与真实相机的实际交互没有实测。** 优先级 `0` 高于对方自带的 `-100`，因此只要本层给出结果，对方那条"每帧重画模型 4~8 遍"的路径就不会执行——这一点是从对方的 `RealCameraAPI.computeBindResult` 取第一个可用结果的实现推出来的，没有在真实会话里核对过对方的调用次数。
 - **对方版本变化时本层会整体让位。** 反射/链接失败时只记一条警告，退回对方自带路径；但"对方自带路径在模型本帧没被画出来时会失败并自我关闭"这个原始问题会随之回来。没有任何自动化手段能提前发现这种变化。

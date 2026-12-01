@@ -1,5 +1,6 @@
 package com.kinetic.model.resource.client.render;
 
+import com.kinetic.client.texture.ClientImageCodec;
 import com.kinetic.format.AssetLoadException;
 import com.kinetic.format.schema.baked.model.BakedModelConstant;
 import com.kinetic.format.schema.baked.model.BakedModelView;
@@ -58,7 +59,8 @@ public final class BakedModelCache {
                                byte[] textureHash, GeometrySupplier source,
                                TexturePixelsSupplier texture, int originVersion, boolean forceCulling,
                                boolean forceTranslucent, boolean hasPbr, GeoLocatorType locatorType) throws IOException {
-        var bakeHash = bakeHash(containerId, resourceName, textureHash);
+        var bakeHash = bakeHash(containerId, resourceName, textureHash, originVersion,
+                forceCulling, forceTranslucent, hasPbr);
         var target = path(containerId, bakeHash);
         // 命中时只开一次文件：validate() 之后再 read() 会把清单和原生负载各读两遍，
         // 而热启动/热切换几乎全是命中。失效（缺失、截断、哈希不符）仍走下面带锁的重建路径。
@@ -82,7 +84,16 @@ public final class BakedModelCache {
     public GeoModel loadExisting(Hash256 containerId, String resourceName,
                                  byte[] textureHash,
                                  GeoLocatorType locatorType) throws IOException {
-        var bakeHash = bakeHash(containerId, resourceName, textureHash);
+        return loadExisting(containerId, resourceName, textureHash,
+                BakeConstants.CURRENT_RAW_UV_VERSION, false, false, false, locatorType);
+    }
+
+    public GeoModel loadExisting(Hash256 containerId, String resourceName,
+                                 byte[] textureHash, int originVersion,
+                                 boolean forceCulling, boolean forceTranslucent,
+                                 boolean hasPbr, GeoLocatorType locatorType) throws IOException {
+        var bakeHash = bakeHash(containerId, resourceName, textureHash, originVersion,
+                forceCulling, forceTranslucent, hasPbr);
         var target = path(containerId, bakeHash);
         var cached = readIfValid(target, bakeHash, locatorType);
         if (cached == null) {
@@ -105,7 +116,7 @@ public final class BakedModelCache {
         var texture = textureSource.get();
         final NativeBakedModel.BakeResult baked;
         try {
-            baked = NativeBakedModel.bake(source, texture, originVersion,
+            baked = ClientImageCodec.bake(source, texture, originVersion,
                     forceCulling, forceTranslucent, hasPbr);
         } catch (RuntimeException error) {
             throw AssetLoadException.content("Failed to bake resident model", error);
@@ -128,7 +139,7 @@ public final class BakedModelCache {
         var texture = textureSource.get();
         final NativeBakedModel.BakeResult baked;
         try {
-            baked = NativeBakedModel.bake(source, texture, originVersion,
+            baked = ClientImageCodec.bake(source, texture, originVersion,
                     forceCulling, forceTranslucent, hasPbr);
         } catch (RuntimeException error) {
             throw AssetLoadException.content("Failed to bake model", error);
@@ -236,7 +247,16 @@ public final class BakedModelCache {
                 return false;
             }
             try (var data = view.readModelData(channel)) {
-                return data != null;
+                if (data == null) {
+                    return false;
+                }
+                try {
+                    var decoded = NativeBakedModel.read(data, view.model().bones().size());
+                    decoded.bakedModel().close();
+                    return true;
+                } catch (RuntimeException invalidNativePayload) {
+                    return false;
+                }
             }
         } catch (AssetLoadException error) {
             if (error.reason() == AssetLoadException.Reason.ACCESS) {
@@ -249,11 +269,21 @@ public final class BakedModelCache {
     }
 
     static Hash256 bakeHash(Hash256 containerId, String resourceName, byte[] textureHash) {
+        return bakeHash(containerId, resourceName, textureHash,
+                BakeConstants.CURRENT_RAW_UV_VERSION, false, false, false);
+    }
+
+    static Hash256 bakeHash(Hash256 containerId, String resourceName, byte[] textureHash,
+                            int originVersion, boolean forceCulling,
+                            boolean forceTranslucent, boolean hasPbr) {
         var name = resourceName.getBytes(StandardCharsets.UTF_8);
-        var input = ByteBuffer.allocate(HASH_DOMAIN.length + Hash256.SIZE + Integer.BYTES * 2
-                + name.length
-                + textureHash.length);
+        var input = ByteBuffer.allocate(HASH_DOMAIN.length + Hash256.SIZE + Integer.BYTES * 3
+                + name.length + textureHash.length + 3);
         input.put(HASH_DOMAIN).put(containerId.bytes())
+                .putInt(originVersion)
+                .put((byte) (forceCulling ? 1 : 0))
+                .put((byte) (forceTranslucent ? 1 : 0))
+                .put((byte) (hasPbr ? 1 : 0))
                 .putInt(name.length).put(name)
                 .putInt(textureHash.length).put(textureHash);
         return ModelHashing.blake3(input.array());

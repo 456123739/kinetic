@@ -1,6 +1,5 @@
 package com.kinetic.natives.render;
 
-import net.minecraft.client.renderer.LightTexture;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryUtil;
@@ -75,9 +74,10 @@ public final class BonePoseView {
         return light == 0xFF ? -1 : light;
     }
 
+    /** Packs the native block/sky light byte into Minecraft's lightmap UV layout. */
     public int getLightmapUv(int boneIndex) {
         var light = getLightLevel(boneIndex);
-        return light == -1 ? -1 : LightTexture.pack(light, light);
+        return light == -1 ? -1 : (light << 20) | (light << 4);
     }
 
     private int offset(int boneIndex) {

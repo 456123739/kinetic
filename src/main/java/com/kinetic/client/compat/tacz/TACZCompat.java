@@ -147,6 +147,12 @@ public class TACZCompat {
      * <p>本地 {@code GunReloadEvent} 覆盖同步前空窗，服务端状态负责权威持续；
      * 已开始的一次性 Fire 动画负责把高延迟下的中间段接续起来。
      */
+    public static void clearReloadHint(net.minecraft.world.entity.LivingEntity entity) {
+        if (isInstalled() && entity != null) {
+            TacCompatInner.clearReloadHint(entity);
+        }
+    }
+
     public static boolean isReloading(net.minecraft.world.entity.LivingEntity entity) {
         return isInstalled() && TacCompatInner.isReloading(entity);
     }

@@ -14,15 +14,17 @@
 - [独立格式标准](standards/README.md)
 - [架构总览](architecture/README.md) / [运行模型](architecture/runtime-model.md)：跨语言职责、问题定位、side、线程与生命周期。
 - [当前支持状态](status/support-and-verification.md)
+- [联机网络基线](status/network-baseline.md)：实测包大小与加入期包数，作为网络预算的对照
 - [交付验证台账](status/verification-ledger.md)
 - 未来方向：
   - [独立 Backend](future/independent-backend.md)
   - [外部模型源](future/external-model-sources.md)
   - [模组动画联动](future/mod-animation-integration.md)
+  - [联机网络预算与优化计划](future/network-bandwidth-budget.md)
   - [GPU Compute Renderer](future/gpu-compute-renderer.md)
   - [枪械 LOD 裁决材料](future/gun-lod-decision.md)
-  - [TaCZ 渲染优化实验与验收](future/tacz-render-optimization.md)
-  - [TaCZ 静态网格补丁：实机验证清单](future/tacz-mesh-handoff.md)
+  - [TaCZ 渲染优化实验与验收背景](future/tacz-render-optimization.md)
+  - 当前独立 TaCZ 附属模组位于 `tacz-kinetic-addon/README.md`；[实机清单](future/tacz-mesh-handoff.md)与[证据矩阵](future/tacz-render-evidence.md)记录本仓验收边界
 
 <a id="subsystem-overviews"></a>
 

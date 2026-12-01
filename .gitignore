@@ -25,6 +25,9 @@ build
 eclipse
 /run
 /logs
+/tacz-kinetic-addon/run
+/tacz-kinetic-addon/logs
+/tacz-kinetic-addon/.gradle
 __pycache__
 /.codegraph
 /.gitnexus/

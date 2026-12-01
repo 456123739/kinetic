@@ -1,5 +1,6 @@
 package com.kinetic.model.resource.client.render;
 
+import com.kinetic.client.texture.ClientImageCodec;
 import com.kinetic.model.resource.client.ModelResourceFailureGate;
 import com.kinetic.model.resource.client.ModelResourceFailures;
 import com.kinetic.client.texture.CustomPBRTextureSet;
@@ -100,7 +101,7 @@ final class PreparedTextureSet implements BakedModelCache.TexturePixelsSupplier,
 
     private static NativeImage decodeSource(ImageSource source) throws IOException {
         try (var image = source.open()) {
-            return image.decode();
+            return ClientImageCodec.decode(image);
         }
     }
 

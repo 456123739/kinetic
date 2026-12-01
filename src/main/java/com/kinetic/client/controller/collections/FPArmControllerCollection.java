@@ -81,6 +81,11 @@ public class FPArmControllerCollection {
         }
 
         @Override
+        public boolean hasAnimation(PlayerModelResources model, CommonAsset assets, String name) {
+            return model.fpArmAnimations().hasName(name);
+        }
+
+        @Override
         public ConditionArmor getArmorCondition(PlayerModelResources model, CommonAsset assets) {
             return model.fpArmConditionManager().getArmor();
         }

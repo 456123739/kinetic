@@ -1,10 +1,15 @@
 package com.kinetic.model.resource.client.render;
 
+import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.format.AssetLoadException;
 import com.kinetic.model.resource.client.ResourceFailure;
 import com.kinetic.proto.mixel.asset.model.ModelData;
+import com.kinetic.proto.mixel.asset.model.data.Animation;
+import com.kinetic.proto.mixel.asset.model.data.AnimationControllerFile;
+import com.kinetic.proto.mixel.asset.model.data.AnimationFile;
 import com.kinetic.proto.mixel.asset.model.data.GeoModel;
 import com.kinetic.proto.mixel.asset.model.data.GeoProperties;
+import com.kinetic.proto.mixel.asset.model.data.LoopType;
 import com.kinetic.util.ProtoUtil;
 import com.kinetic.util.ResourceTransaction;
 import java.nio.ByteBuffer;
@@ -68,6 +73,38 @@ class ModelRenderTargetLoaderTest {
         }
         candidate.close();
         assertEquals(List.of(2, 1), order);
+    }
+
+    @Test
+    void residentReaderDropsAnimationObjectGraphAndKeepsGeometryControllers() throws Exception {
+        var animation = Animation.newBuilder().setName("walk").setLength(1.0f)
+                .setLoop(LoopType.LOOP_TYPE_LOOP).build();
+        var geometry = GeoModel.newBuilder()
+                .setProperties(GeoProperties.newBuilder()
+                        .setTextureHeight(0).setTextureWidth(0).build())
+                .setCubes(ByteBuffer.allocate(0)).build();
+        var source = ModelData.newBuilder()
+                .putGeoModels("main", ByteBuffer.wrap(ProtoUtil.serializeToArray(geometry)))
+                .putAnimationFiles("main", AnimationFile.newBuilder()
+                        .addAnimations(animation).build())
+                .putAnimationControllers("main", AnimationControllerFile.newBuilder().build())
+                .build();
+        var bytes = ProtoUtil.serializeToArray(source);
+        var seen = new ArrayList<String>();
+        try (var encoded = ArrayBuffer.borrow(bytes)) {
+            var resident = ResidentModelDefinitionReader.read(encoded,
+                    (set, name, payload) -> {
+                        seen.add(set + "/" + name);
+                        assertArrayEquals(ProtoUtil.serializeToArray(animation), payload);
+                    });
+            assertTrue(resident.geometryAndControllers().animationFiles().isEmpty());
+            assertEquals(1, resident.geometryAndControllers().geoModels().size());
+            assertEquals(1, resident.geometryAndControllers().animationControllers().size());
+            assertEquals(List.of("main/walk"), seen);
+            var payload = resident.mainAnimations().payloads().get("walk");
+            assertEquals("walk", Animation.parseFrom(
+                    us.hebi.quickbuf.ProtoSource.newInstance(payload)).name());
+        }
     }
 
     @Test

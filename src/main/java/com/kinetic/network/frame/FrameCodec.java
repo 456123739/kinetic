@@ -48,7 +48,7 @@ public final class FrameCodec {
         try {
             if (protobuf.size() > COMPRESSION_THRESHOLD) {
                 compressed = Zstd.compressAndHash(
-                        protobuf, null, BufferType.NATIVE, COMPRESSION_LEVEL);
+                        protobuf, null, BufferType.ARRAY, COMPRESSION_LEVEL);
                 if (compressed.size() < protobuf.size()) {
                     stored = compressed;
                     flags = FLAG_PROTOBUF_ZSTD;

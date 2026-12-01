@@ -73,6 +73,12 @@ public final class ClientModelSession {
 
     /** Commits all four remote collections as one unit; content remains Pending. */
     public synchronized void publishFull(RemotePublicationSnapshot snapshot) {
+        publishFull(snapshot, snapshot.entries().keySet());
+    }
+
+    /** Full publication where only {@code activateNow} starts metadata work immediately. */
+    public synchronized void publishFull(RemotePublicationSnapshot snapshot,
+                                         Set<Hash256> activateNow) {
         if (state == State.ACTIVE) {
             publishPublication(snapshot);
             return;
@@ -82,7 +88,7 @@ public final class ClientModelSession {
             throw new IllegalStateException("Full publication arrived before an accepted hello");
         }
         remote = Objects.requireNonNull(snapshot, "snapshot");
-        activation = ActivationSnapshot.pending(snapshot);
+        activation = ActivationSnapshot.deferred(snapshot, activateNow);
         state = State.ACTIVE;
     }
 
@@ -99,11 +105,13 @@ public final class ClientModelSession {
                     states.put(modelId, new ActivationSnapshot.Ready(entry, ready.record()));
                 } else if (previous instanceof ActivationSnapshot.Failed failed) {
                     states.put(modelId, new ActivationSnapshot.Failed(entry, failed.failure()));
+                } else if (previous instanceof ActivationSnapshot.Deferred) {
+                    states.put(modelId, new ActivationSnapshot.Deferred(entry));
                 } else {
                     states.put(modelId, new ActivationSnapshot.Pending(entry));
                 }
             } else {
-                states.put(modelId, new ActivationSnapshot.Pending(entry));
+                states.put(modelId, new ActivationSnapshot.Deferred(entry));
             }
         });
         remote = snapshot;
@@ -125,11 +133,29 @@ public final class ClientModelSession {
                 states.put(modelId, new ActivationSnapshot.Ready(entry, ready.record()));
             } else if (entryState instanceof ActivationSnapshot.Failed failed) {
                 states.put(modelId, new ActivationSnapshot.Failed(entry, failed.failure()));
+            } else if (entryState instanceof ActivationSnapshot.Deferred) {
+                states.put(modelId, new ActivationSnapshot.Deferred(entry));
             } else {
                 throw new IllegalArgumentException("Initial activation is not terminal");
             }
         });
         activation = new ActivationSnapshot(remote, states);
+    }
+
+    /** Converts one deferred entry into pending work; empty when already requested/absent. */
+    public synchronized Optional<ActivationSnapshot> ensureActivated(Hash256 modelId) {
+        requireState(State.ACTIVE);
+        Objects.requireNonNull(modelId, "modelId");
+        if (activation == null || !remote.entries().containsKey(modelId)) {
+            return Optional.empty();
+        }
+        if (!(activation.entries().get(modelId) instanceof ActivationSnapshot.Deferred)) {
+            return Optional.empty();
+        }
+        var states = new LinkedHashMap<>(activation.entries());
+        states.put(modelId, new ActivationSnapshot.Pending(remote.entries().get(modelId)));
+        activation = new ActivationSnapshot(remote, states);
+        return Optional.of(activation);
     }
 
     public synchronized Set<Hash256> retryTransient(Hash256 modelId) {

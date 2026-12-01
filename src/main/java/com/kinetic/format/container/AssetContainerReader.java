@@ -1,6 +1,6 @@
 package com.kinetic.format.container;
 
-import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.model.domain.Hash256;
 import com.kinetic.natives.Blake3;
 import com.kinetic.version.VersionCompatibility;
@@ -166,7 +166,7 @@ public final class AssetContainerReader {
             throw new SerializationException("Verification payload is too small");
         }
         final Hash256 containerId;
-        try (var verificationInput = NativeBuffer.allocate((int) chunkDataOffset)) {
+        try (var verificationInput = ArrayBuffer.allocate((int) chunkDataOffset)) {
             readFully(file, 0, verificationInput.nio());
             var verificationPayload = new byte[verification.size()];
             readFully(file, verification.offset(), ByteBuffer.wrap(verificationPayload));

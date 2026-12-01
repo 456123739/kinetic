@@ -5,15 +5,12 @@ import com.kinetic.capability.ModelInfoCapability;
 import com.kinetic.capability.ModelInfoCapabilityProvider;
 import com.kinetic.capability.ModelInfoSyncAssembler;
 import com.kinetic.capability.ModelSelectionService;
-import com.kinetic.capability.PlayerAnimatableCapabilityProvider;
 import com.kinetic.config.ServerConfig;
 import com.kinetic.geckolib3.core.molang.util.StringPool;
 import com.kinetic.model.domain.Hash256;
-import com.kinetic.model.service.ClientModelService;
 import com.kinetic.model.service.ServerModelService;
 import com.kinetic.model.session.server.ServerModelSession;
 import com.kinetic.network.NetworkHandler;
-import com.kinetic.network.protocol.ModelReferenceCodec;
 import com.kinetic.network.protocol.PlayerStateSection;
 import com.kinetic.network.protocol.PlayerStateValidator;
 import com.kinetic.network.protocol.ProtocolLimits;
@@ -30,11 +27,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.function.Supplier;
-import net.minecraft.client.Minecraft;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.network.NetworkEvent;
 import org.jetbrains.annotations.Nullable;
+import net.minecraftforge.network.NetworkEvent;
 
 public final class PlayerStateHandler {
     private static final int MAX_ANIMATION_ID_BYTES = 256;
@@ -111,19 +107,6 @@ public final class PlayerStateHandler {
                         sender.getScoreboardName(), failure);
             }
         }));
-        context.setPacketHandled(true);
-    }
-
-    public static void handleUpdate(PlayerStateUpdate update,
-                                    Supplier<NetworkEvent.Context> contextSupplier) {
-        var context = contextSupplier.get();
-        if (!PlayerStateValidator.validUpdate(update)) {
-            context.setPacketHandled(true);
-            return;
-        }
-        var connection = context.getNetworkManager();
-        context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(
-                connection, () -> applyClientUpdate(update)));
         context.setPacketHandled(true);
     }
 
@@ -290,61 +273,18 @@ public final class PlayerStateHandler {
         return true;
     }
 
-    private static void applyClientUpdate(PlayerStateUpdate update) {
-        var entityId = update.subject().entityId();
-        var level = Minecraft.getInstance().level;
-        if (level == null || !(level.getEntity(entityId) instanceof Player player)) {
-            return;
-        }
-        player.getCapability(PlayerAnimatableCapabilityProvider.CAP).ifPresent(capability -> {
-            var full = update.mode() == StateWriteMode.STATE_WRITE_MODE_FULL;
-            var authoritativeModelHash = update.hasModel()
-                    ? ModelReferenceCodec.read(update.modelUnsafe().model()) : null;
-            var appliedModelHash = update.hasModel()
-                    ? appliedPlayerModelHash(
-                            authoritativeModelHash,
-                            ClientModelService.instance().defaultRenderTarget().modelHash())
-                    : null;
-            if (full) {
-                capability.getStateTracker().reset();
-            }
-            if (update.hasModel()) {
-                var model = update.modelUnsafe();
-                capability.updateModelAndTexture(appliedModelHash, model.textureId());
-                capability.setDisabled(model.disabled());
-            }
-            capability.getStateTracker().updateProtocolState(
-                    update.hasGameplay() ? update.gameplayUnsafe() : null,
-                    update.hasEffects() ? update.effectsUnsafe() : null,
-                    full);
-            if (update.hasAnimation()) {
-                if (update.animationUnsafe().hasStopped()) {
-                    capability.stopExtraAnimation();
-                } else {
-                    capability.playExtraAnimation(update.animationUnsafe().animationId());
-                }
-            } else if (full) {
-                capability.stopExtraAnimation();
-            }
-            var roaming = roamingApplication(update);
-            if (roaming != null) {
-                if (roaming.modelKey() == null) {
-                    capability.clearRoamingVars();
-                } else if (roaming.full()) {
-                    capability.resetRoamingVars(roaming.modelKey(), roaming.values());
-                } else {
-                    capability.updateRemoteRoamingVars(roaming.modelKey(), roaming.values());
-                }
-            }
-            if (full && player == Minecraft.getInstance().player) {
-                ClientProtocolGateway.acceptAuthoritativeFull(authoritativeModelHash,
-                        selfFullRoamingKey(update, appliedModelHash));
-            }
-        });
+    static Hash256 appliedPlayerModelHash(@Nullable Hash256 authoritativeModelHash,
+                                          Hash256 builtinDefaultHash) {
+        return appliedPlayerModelHash(authoritativeModelHash, builtinDefaultHash, null, false);
     }
 
     static Hash256 appliedPlayerModelHash(@Nullable Hash256 authoritativeModelHash,
-                                          Hash256 builtinDefaultHash) {
+                                          Hash256 builtinDefaultHash,
+                                          @Nullable Hash256 builtinSlimHash,
+                                          boolean slimReference) {
+        if (slimReference) {
+            return builtinSlimHash != null ? builtinSlimHash : builtinDefaultHash;
+        }
         return authoritativeModelHash == null ? builtinDefaultHash : authoritativeModelHash;
     }
 

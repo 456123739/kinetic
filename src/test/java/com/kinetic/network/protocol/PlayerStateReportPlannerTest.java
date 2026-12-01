@@ -45,6 +45,21 @@ class PlayerStateReportPlannerTest {
     }
 
     @Test
+    void unchangedIdleAndWalkingTicksProduceNoReportsAfterTheBaseline() {
+        var planner = planner(false);
+        planner.observe(1, 7, absent()).orElseThrow();
+
+        var now = 1 + DELTA_INTERVAL_NANOS;
+        for (var tick = 0; tick < 200; tick++) {
+            // Idle and on-foot walking do not change animation or roaming inputs, and the
+            // gameplay section is not part of this report. Nothing may be emitted.
+            assertTrue(planner.observe(now, 7, absent()).isEmpty(),
+                    "unexpected report at tick " + tick);
+            now += DELTA_INTERVAL_NANOS;
+        }
+    }
+
+    @Test
     void lostInitialFullIsNotRetriedUntilTheIndependentPeriodicFull() {
         var planner = planner(false);
         assertEquals(StateWriteMode.STATE_WRITE_MODE_FULL,

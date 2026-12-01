@@ -34,7 +34,7 @@ public class AssetFileView {
         var metadata = ChunkImageSource.blobMetadata(
                 chunk, imageFormat(img.format(), chunk.type()), img.width(), img.height());
         return new Image(metadata.format(), metadata.width(), metadata.height(),
-                source.readPayload(cancelled, chunk, BufferType.NATIVE));
+                source.readPayload(cancelled, chunk, BufferType.ARRAY));
     }
 
     public ImageSource imageBlobSource(ChunkDataSource source, com.kinetic.proto.mixel.common.Image image)
@@ -155,7 +155,7 @@ public class AssetFileView {
         }
         var metadata = ChunkImageSource.namedMetadata(chunkInfo);
         return new Image(metadata.format(), metadata.width(), metadata.height(),
-                readPayload(cancelled, source, chunkType, BufferType.NATIVE));
+                readPayload(cancelled, source, chunkType, BufferType.ARRAY));
     }
 
     private static Image.Format imageFormat(String encoding, String chunkType) throws IOException {

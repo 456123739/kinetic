@@ -965,7 +965,13 @@ tasks.named('shadowJar') {
     exclude '/META-INF/native-image/*'
     exclude '/META-INF/proguard/*'
     relocate 'us.hebi.quickbuf', 'com.kinetic.shaded.quickbuf'
-    relocate 'mixel', MIXEL_RELOCATE_TARGET
+    // Shadow 默认连字符串常量一起改写，会把 wire 上的 schema 标识
+    // "mixel/character" 变成 "<目标>/character"，而预构建容器里写的始终是 canonical 形态，
+    // 于是运行时的严格相等判定必然失败，内置默认模型每次启动都退回重新生成。
+    // 这里只关掉"改字符串常量"这一项：类名/资源路径照常 relocate，schema 标识保持 canonical。
+    relocate('mixel', MIXEL_RELOCATE_TARGET) {
+        skipStringConstants = true
+    }
 
     // org.jetbrains:annotations 是 Multi-Release JAR。Shadow 9 默认会在输出清单中写入
     // Multi-Release: true（"Adds the multi-release attribute to the manifest if any
@@ -977,7 +983,73 @@ tasks.named('shadowJar') {
     addMultiReleaseAttribute = false
 }
 
+/*
+ * 端到端校验：最终 Shadow JAR 里"读的一方"和"写的一方"必须一致。
+ *
+ * 事故：Shadow 默认把字符串常量里的包路径前缀一起改写，正式包中
+ * ModelFileConstant.SCHEMA_ID 变成 com/ns/mixel/character，而预构建容器头部写的是
+ * mixel/character（由未 relocate 的产物生成）。运行时严格相等判定失败 →
+ * 内置默认模型每次启动都退回解析原始资源重新生成（启动变慢、瞬时堆升高）。
+ *
+ * 修复在构建侧：relocate('mixel', …) { skipStringConstants = true }，协议边界不放宽。
+ * 这个任务直接检查 shadowJar 产物本身：容器头部与 ModelFileConstant 常量都必须是 canonical。
+ *
+ * 注意：它**不**挂在 check 上——那会把内置模型生成任务（依赖 JNI 的 native 库）拖进
+ * 普通测试与 check 的图里，导致没有设置 KINETIC_NATIVE_PATH 的环境直接失败。
+ */
+tasks.register('checkShadedContainerSchema') {
+    group = 'verification'
+    description = 'Verifies the final Shadow JAR keeps the canonical container schema id and that the bundled container matches it.'
+    dependsOn tasks.named('shadowJar')
+    def shadowJarFile = tasks.named('shadowJar').flatMap { it.archiveFile }
+    inputs.file(shadowJarFile)
+    def canonical = 'mixel/character'
+    def relocateTarget = MIXEL_RELOCATE_TARGET.replace('.', '/') + '/character'
+    doLast {
+        def jar = shadowJarFile.get().asFile
+        if (!jar.isFile()) {
+            throw new GradleException("Shadow JAR not found: ${jar}")
+        }
+        def zip = new java.util.zip.ZipFile(jar)
+        try {
+            def constantEntry = zip.getEntry('com/kinetic/format/schema/model/ModelFileConstant.class')
+            if (constantEntry == null) {
+                throw new GradleException("ModelFileConstant.class missing from ${jar.name}")
+            }
+            def constantText = new String(zip.getInputStream(constantEntry).bytes,
+                    java.nio.charset.StandardCharsets.ISO_8859_1)
+            if (!constantText.contains(canonical)) {
+                throw new GradleException(
+                        "ModelFileConstant in the shaded JAR no longer contains \"${canonical}\"; " +
+                        "Shadow relocation is rewriting the string constant again.")
+            }
+            if (constantText.contains(relocateTarget)) {
+                throw new GradleException(
+                        "ModelFileConstant in the shaded JAR contains the relocated form " +
+                        "\"${relocateTarget}\" — skipStringConstants is not taking effect.")
+            }
+
+            def containerEntry = zip.getEntry('assets/kinetic/builtin-default.kinetic')
+            if (containerEntry == null) {
+                throw new GradleException("builtin-default.kinetic missing from ${jar.name}")
+            }
+            def header = new byte[160]
+            zip.getInputStream(containerEntry).withStream { input -> input.read(header) }
+            def headerText = new String(header, java.nio.charset.StandardCharsets.ISO_8859_1)
+            if (!headerText.contains(canonical)) {
+                throw new GradleException(
+                        "Bundled container schema is not \"${canonical}\"; opening it at runtime would " +
+                        "fall back to regenerating the builtin default model.")
+            }
+        } finally {
+            zip.close()
+        }
+        logger.lifecycle("Shaded container schema ok: constants and container agree on \"${canonical}\"")
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
+    options.release = 17
     options.encoding = 'UTF-8'
     options.compilerArgs += [
             '-Xlint:-removal',
@@ -1007,7 +1079,7 @@ if (project.hasProperty('kineticSmoke')) {
         }
         configuration.exclude group: 'maven.modrinth'
         configuration.exclude group: 'curse.maven'
-        // 只想验 TaCZ 联动（静态网格补丁）时，把 TaCZ 单独放回来。
+        // 只想验 Kinetic 的 TaCZ 动画联动时，把 TaCZ 单独放回来；静态网格现由独立附属模组提供。
         if (project.hasProperty('kineticTacz')) {
             configuration.dependencies.removeIf { dependency ->
                 dependency.group == 'maven.modrinth'

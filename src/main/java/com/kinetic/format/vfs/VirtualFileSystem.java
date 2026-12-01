@@ -1,6 +1,6 @@
 package com.kinetic.format.vfs;
 
-import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.UniBuffer;
 import com.kinetic.buffer.annotation.Borrowed;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -30,7 +30,7 @@ public interface VirtualFileSystem {
 
     @Borrowed
     @Nullable
-    NativeBuffer getFile(String fileName);
+    UniBuffer getFile(String fileName);
 
     // 有个格式拿不到解压后的 size，所以没有这个接口
 }

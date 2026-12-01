@@ -19,7 +19,6 @@ import com.kinetic.network.forge.ForgeTransportPort;
 import com.kinetic.network.forge.SessionProtocolHandler;
 import com.kinetic.proto.network.MetadataPrefixRequest;
 import com.kinetic.proto.network.ModelChunkRequest;
-import com.kinetic.proto.network.PresentationPageRequest;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -180,12 +179,6 @@ public final class ServerModelService implements AutoCloseable {
         acceptResourceRequest(player, connection, owner, transfers -> transfers.accept(request));
     }
 
-    public synchronized void acceptPresentationPageRequest(
-            ServerPlayer player, Connection connection,
-            ServerModelSession owner,
-            PresentationPageRequest request) {
-        acceptResourceRequest(player, connection, owner, transfers -> transfers.accept(request));
-    }
 
     public synchronized void cancelResourceTransfer(
             ServerPlayer player, Connection connection,

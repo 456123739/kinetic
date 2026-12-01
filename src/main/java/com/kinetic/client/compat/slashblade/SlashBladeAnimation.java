@@ -36,7 +36,7 @@ public class SlashBladeAnimation {
      */
     static PlayState playMainAnimation(AnimationEvent<? extends AnimatableEntity<? extends LivingEntity>> event, String animationName, LoopType loopType) {
         String name = "slashblade:" + animationName;
-        if (event.getAnimatableEntity().getAnimation(name) != null) {
+        if (event.getAnimatableEntity().hasAnimation(name)) {
             return playAnimation(event, name, loopType);
         }
         return playAnimation(event, animationName, loopType);

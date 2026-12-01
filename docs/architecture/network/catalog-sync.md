@@ -36,7 +36,7 @@ Session close 先 seal 新 request，取消该 session 的 active resource trans
 
 ## Client collection authority 与 activation
 
-Client collection owner 按[协议](../../standards/protocol-v1/README.md)验证并将全部 operation 应用到不可见 candidate，再一次替换四个 collection。Wire/domain 无效与 retained baseline 不兼容的不同处置见[失败处理](../model-management/failure-and-recovery.md)。
+Client collection owner 按[协议](../../standards/protocol-v1/README.md)验证并将全部 operation 应用到不可见 candidate，再一次替换 catalog/grants/pack 三个必需 collection，并在缺省时以本地内置契约补齐 default animation。Wire/domain 无效与 retained baseline 不兼容的不同处置见[失败处理](../model-management/failure-and-recovery.md)。
 
 Collection transaction 不包含 selection。既有 ID 17 `PlayerStateUpdate.model` / `ModelSelectionState` 仍独立拥有 selection 的 sender、consumer、fallback 与 reconnect 行为；它按当前机会 best-effort 投影，不维护 revision/order。`SelectModelResult` 只返回请求 disposition。Collection publication 不等待、调用或协调 ID 17 sender，也没有跨消息 ordering/rollback contract。
 

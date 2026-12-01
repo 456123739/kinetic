@@ -54,13 +54,15 @@ import us.hebi.quickbuf.ProtoSource;
 
 /** Builds the current Java model render target from a model container view. */
 public final class ModelRenderTargetLoader {
-    private static final int CURRENT_RAW_UV_VERSION = 29;
+    private static final int CURRENT_RAW_UV_VERSION = BakeConstants.CURRENT_RAW_UV_VERSION;
 
     private final BuildStage buildStage;
+    private final DefaultAnimationRuntime defaultAnimations;
     private final BakeProfile bakeProfile;
 
     public ModelRenderTargetLoader(BakedModelCache bakedModels, BakedAnimationCache bakedAnimations,
                               Executor workers, DefaultAnimationRuntime defaultAnimations) {
+        this.defaultAnimations = Objects.requireNonNull(defaultAnimations, "defaultAnimations");
         this.buildStage = new DefaultBuildStage(
                 bakedModels, bakedAnimations, workers, defaultAnimations);
         this.bakeProfile = new BakeProfile(bakedModels.profileKey() + "/"
@@ -100,10 +102,27 @@ public final class ModelRenderTargetLoader {
                     target.textureSources(cancelled, chunks, selectedTexture), key.targetId(), selectedTexture,
                     defaultModel, cacheOnly, resourceFailures);
             requireActive(cancelled);
-            var definition = request.target().readDefinition(cancelled, chunks);
+            final ModelData definition;
+            BakedAnimationCache.ResidentAnimationPayloads mainAnimations = null;
+            BakedAnimationCache.ResidentAnimationPayloads firstPersonAnimations = null;
+            if (defaultModel) {
+                try (var encoded = request.target().readDefinitionPayload(cancelled, chunks)) {
+                    var resident = ResidentModelDefinitionReader.read(encoded,
+                            (animationSet, name, serialized) ->
+                                    defaultAnimations.requireCurrent(
+                                            target.descriptor(), animationSet, name, serialized));
+                    definition = resident.geometryAndControllers();
+                    mainAnimations = resident.mainAnimations();
+                    firstPersonAnimations = resident.firstPersonAnimations();
+                }
+            } else {
+                definition = request.target().readDefinition(cancelled, chunks);
+            }
+            requireActive(cancelled);
             var commonStrings = readCommonStrings(cancelled, request.view(), chunks);
             return new LoadResult.Ready(buildStage.build(
-                    cancelled, new LoadedTarget(request, definition, commonStrings)));
+                    cancelled, new LoadedTarget(request, definition, commonStrings,
+                            mainAnimations, firstPersonAnimations)));
         } catch (AssetLoadException | CancellationException failure) {
             return failure(failure);
         } catch (IOException failure) {
@@ -188,8 +207,44 @@ public final class ModelRenderTargetLoader {
                        ModelResourceFailures resourceFailures) {
     }
 
-    record LoadedTarget(LoadRequest request, ModelData definition,
-                        StringData commonStrings) {
+    static final class LoadedTarget {
+        private final LoadRequest request;
+        private ModelData definition;
+        private final StringData commonStrings;
+        private final BakedAnimationCache.ResidentAnimationPayloads mainAnimations;
+        private final BakedAnimationCache.ResidentAnimationPayloads firstPersonAnimations;
+
+        LoadedTarget(LoadRequest request, ModelData definition, StringData commonStrings,
+                     BakedAnimationCache.ResidentAnimationPayloads mainAnimations,
+                     BakedAnimationCache.ResidentAnimationPayloads firstPersonAnimations) {
+            this.request = request;
+            this.definition = definition;
+            this.commonStrings = commonStrings;
+            this.mainAnimations = mainAnimations;
+            this.firstPersonAnimations = firstPersonAnimations;
+        }
+
+        LoadRequest request() {
+            return request;
+        }
+
+        ModelData takeDefinition() {
+            var value = definition;
+            definition = null;
+            return Objects.requireNonNull(value, "definition");
+        }
+
+        StringData commonStrings() {
+            return commonStrings;
+        }
+
+        BakedAnimationCache.ResidentAnimationPayloads mainAnimations() {
+            return mainAnimations;
+        }
+
+        BakedAnimationCache.ResidentAnimationPayloads firstPersonAnimations() {
+            return firstPersonAnimations;
+        }
     }
 
     private record DefaultBuildStage(BakedModelCache bakedModels, BakedAnimationCache bakedAnimations,
@@ -205,12 +260,12 @@ public final class ModelRenderTargetLoader {
             var textureSources = request.textureSources();
             var targetId = request.targetId();
             var selectedTexture = request.selectedTexture();
-            var definition = input.definition();
+            var definition = input.takeDefinition();
             requireActive(cancelled);
             return buildNow(cancelled, representation, view, target, textureProto,
                     textureSources, targetId, selectedTexture, definition,
-                    input.commonStrings(), request.defaultModel(), request.cacheOnly(),
-                    request.resourceFailures());
+                    input.commonStrings(), input.mainAnimations(), input.firstPersonAnimations(),
+                    request.defaultModel(), request.cacheOnly(), request.resourceFailures());
         }
 
         private ModelCandidate buildNow(BooleanSupplier cancelled,
@@ -219,6 +274,8 @@ public final class ModelRenderTargetLoader {
                                            PBRImageSources textureSources, String targetId, String selectedTexture,
                                            ModelData definition,
                                            StringData commonStrings,
+                                           BakedAnimationCache.ResidentAnimationPayloads mainAnimations,
+                                           BakedAnimationCache.ResidentAnimationPayloads firstPersonAnimations,
                                            boolean defaultModel,
                                            boolean cacheOnly,
                                            ModelResourceFailures resourceFailures) throws IOException {
@@ -259,14 +316,14 @@ public final class ModelRenderTargetLoader {
                         (file.getKey().equals("fp_arm") ? firstPersonFiles : mainFiles).add(file);
                     }
                     var animations = resources.own(loadAnimations(representation, target.descriptor(), targetId,
-                            "main", definitionHash, mainFiles, defaultModel,
+                            "main", definitionHash, mainFiles, mainAnimations, defaultModel,
                             resourceFailures));
-                    var firstPersonAnimations = resources.own(loadAnimations(representation, target.descriptor(),
+                    var firstPersonStore = resources.own(loadAnimations(representation, target.descriptor(),
                             targetId, "fp_arm", definitionHash, firstPersonFiles,
-                            defaultModel, resourceFailures));
+                            firstPersonAnimations, defaultModel, resourceFailures));
                     var variants = new FifoHashMap<>(new String[]{selectedTexture},
                             new PlayerModelVariant[]{new PlayerModelVariant(main, arm)});
-                    targetData = new PlayerModelData(variants, animations, firstPersonAnimations,
+                    targetData = new PlayerModelData(variants, animations, firstPersonStore,
                             List.copyOf(controllers.values()));
                 }
                 case RENDER_TARGET_KIND_PROJECTILE, RENDER_TARGET_KIND_VEHICLE -> {
@@ -274,7 +331,7 @@ public final class ModelRenderTargetLoader {
                             textureHash, () -> geoModel(definition, "main"), textures, target, textureProto,
                             defaultModel, cacheOnly));
                     var animations = resources.own(loadAnimations(representation, target.descriptor(), targetId,
-                            "main", definitionHash, animationFiles,
+                            "main", definitionHash, animationFiles, mainAnimations,
                             defaultModel, resourceFailures));
                     var controller = controllers.values().stream().findFirst().orElse(null);
                     targetData =
@@ -363,7 +420,9 @@ public final class ModelRenderTargetLoader {
             }
             if (cacheOnly) {
                 return bakedModels.loadExisting(representation.containerId(),
-                        resourceName, textureHash, PlayerLocator.get());
+                        resourceName, textureHash, CURRENT_RAW_UV_VERSION,
+                        target.descriptor().settings().forceCulling(), false,
+                        hasPbr(textureProto), PlayerLocator.get());
             }
             return bakedModels.loadOrBake(representation.containerId(),
                     resourceName, textureHash, geo, texturePixels, CURRENT_RAW_UV_VERSION,
@@ -378,10 +437,13 @@ public final class ModelRenderTargetLoader {
                                               Iterable<? extends Map.Entry<String,
                                                       AnimationFile>>
                                                       animationFiles,
+                                              BakedAnimationCache.ResidentAnimationPayloads residentPayloads,
                                               boolean defaultModel,
                                               ModelResourceFailures resourceFailures) throws IOException {
             if (defaultModel) {
-                return BakedAnimationCache.bindResident(animationFiles,
+                var payloads = Objects.requireNonNull(residentPayloads,
+                        "resident animation payloads");
+                return BakedAnimationCache.bindResident(payloads,
                         (animation, bound) -> defaultAnimations.requireCurrent(
                                 target, animationSet, animation));
             }

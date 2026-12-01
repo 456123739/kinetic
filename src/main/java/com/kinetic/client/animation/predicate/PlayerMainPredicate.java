@@ -54,7 +54,7 @@ public class PlayerMainPredicate implements IAnimationPredicate<CustomPlayerEnti
         // 滑铲/墙跑姿势，尸体永远倒不下去。死亡动画本身仍按注册顺序走主频道。
         boolean dying = player.isDeadOrDying();
         String parcoolAnimation = ParCoolCompat.getAnimation(player);
-        if (!dying && parcoolAnimation != null && event.getAnimatableEntity().getAnimation(parcoolAnimation) != null) {
+        if (!dying && parcoolAnimation != null && event.getAnimatableEntity().hasAnimation(parcoolAnimation)) {
             return PlayState.STOP;
         }
         // 滑铲锁定：下半身/躯干由跑酷控制器负责，主频道整帧让位。这样即使 ParCool 已经停了

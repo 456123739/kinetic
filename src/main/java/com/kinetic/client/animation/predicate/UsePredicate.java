@@ -38,7 +38,7 @@ public class UsePredicate implements IAnimationPredicate<CustomHumanoidEntity<?>
                 && !(held.getItem() instanceof ProjectileWeaponItem);
         if (bowAnimationWithoutBow) {
             String grenade = mainHand ? "tac:mainhand:grenade" : "tac:offhand:grenade";
-            if (animatable.getAnimation(grenade) != null) {
+            if (animatable.hasAnimation(grenade)) {
                 return grenade;
             }
         }

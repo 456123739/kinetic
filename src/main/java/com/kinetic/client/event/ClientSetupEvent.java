@@ -1,7 +1,11 @@
 package com.kinetic.client.event;
 
 import com.kinetic.Kinetic;
+import com.kinetic.network.ClientNetworkHooks;
+import com.kinetic.network.NetworkHandler;
+import com.kinetic.network.forge.ClientSessionRuntime;
 import com.kinetic.client.animation.AnimationRegister;
+import com.kinetic.client.event.ClientCommandEvent;
 import com.kinetic.client.compat.ARCompat;
 import com.kinetic.client.compat.CosmeticArmorCompat;
 import com.kinetic.client.compat.ElytraSlotCompat;
@@ -39,6 +43,7 @@ import com.kinetic.model.service.ClientModelService;
 import com.kinetic.client.model.locator.ProjectileLocator;
 import com.kinetic.client.model.locator.VehicleLocator;
 import com.kinetic.config.ClientConfig;
+import net.minecraft.client.Minecraft;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
@@ -66,6 +71,12 @@ public class ClientSetupEvent {
         }
 
         AnimationRegister.registerAnimationState();
+        ClientCommandEvent.installSuggestions();
+        ClientNetworkHooks.install(
+                () -> Minecraft.getInstance().getConnection() != null
+                        && NetworkHandler.isChannelPresent(
+                                Minecraft.getInstance().getConnection().getConnection()),
+                ClientSessionRuntime::failProtocolSession);
 
         event.enqueueWork(() -> {
             CuriosCompat.init();

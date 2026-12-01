@@ -51,7 +51,7 @@ public class ParallelControllerDiscovery<T extends CustomEntity<?>, TModel> impl
                     var index = Integer.parseInt(animationSuffix);
                     if (index >= 0 && index <= 7) {
                         var animationName = name + animationSuffix;
-                        if (animations.containsKey(animationName)) {
+                        if (resourceAdapter.hasAnimation(model, assets, animationName)) {
                             names.put(controllerName, animationName);
                             return;
                         }
@@ -63,8 +63,7 @@ public class ParallelControllerDiscovery<T extends CustomEntity<?>, TModel> impl
         });
         for (var animationName : animations.keySet()) {
             if (animationNamePattern.test(animationName)) {
-                var animation = animations.get(animationName);
-                if (animation != null && !animation.isEmpty()) {
+                if (resourceAdapter.hasAnimation(model, assets, animationName)) {
                     var controllerName = String.format("%s.%s_%s", category, name, animationName.substring(name.length()));
                     names.put(controllerName, animationName);
                 }

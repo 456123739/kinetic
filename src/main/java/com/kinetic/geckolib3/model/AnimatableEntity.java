@@ -157,6 +157,43 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
     @Nullable
     public abstract Animation getAnimation(String name);
 
+    /**
+     * Render-path lookup. Lazy stores override this to start a bounded background bind instead
+     * of doing file I/O and Molang parsing on the render thread. Synchronous test entities keep
+     * the legacy behavior through this default.
+     */
+    @Nullable
+    public Animation requestAnimation(String name) {
+        return getAnimation(name);
+    }
+
+    /** Name-index lookup used by predicates; it never loads an animation payload. */
+    public boolean hasAnimation(String name) {
+        return getAnimation(name) != null;
+    }
+
+    /**
+     * Non-blocking length lookup for render-path progress handover. Lazy client stores start a
+     * request and return zero until the animation is bound; synchronous test entities retain
+     * their legacy behavior through the default request implementation.
+     */
+    public float getAnimationLength(String name) {
+        if (name == null) {
+            return 0.0f;
+        }
+        try {
+            var animation = requestAnimation(name);
+            return animation == null ? 0.0f : animation.animationLength;
+        } catch (IllegalStateException closed) {
+            return 0.0f;
+        }
+    }
+
+    /** Whether an asynchronous animation lookup for this name is still pending. */
+    public boolean isAnimationRequestPending(String name) {
+        return false;
+    }
+
     @Nullable
     public IValue getUserFunction(String name) {
         return null;

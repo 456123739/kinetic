@@ -2,14 +2,10 @@ package com.kinetic.capability;
 
 import com.kinetic.client.animation.molang.roaming.LocalRoamingStruct;
 import com.kinetic.client.animation.molang.roaming.RemoteRoamingStruct;
-import com.kinetic.geckolib3.core.molang.util.StringPool;
 import com.kinetic.molang.runtime.Struct;
-import com.kinetic.network.forge.ClientProtocolGateway;
 import it.unimi.dsi.fastutil.ints.Int2FloatMap;
-import it.unimi.dsi.fastutil.ints.Int2FloatMaps;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import net.minecraft.world.entity.player.Player;
 
@@ -111,15 +107,6 @@ final class ClientRoamingSession {
         }
         var changes = local.popChanges();
         updateVehicle(changes.modelHashShort, changes.variables);
-
-        var values = new Object2FloatOpenHashMap<String>(changes.variables.size());
-        for (var entry : Int2FloatMaps.fastIterable(changes.variables)) {
-            var name = StringPool.getString(entry.getIntKey());
-            if (name != null && name.length() <= LocalRoamingStruct.MAX_NAME_LENGTH) {
-                values.put(name, entry.getFloatValue());
-            }
-        }
-        ClientProtocolGateway.reportRoamingChanges(currentHash, values);
     }
 
     PlayerAnimatableCapability.RoamingSnapshot snapshot(int authoritativeHash) {

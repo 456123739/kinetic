@@ -24,11 +24,28 @@ class ModelReferenceCodecTest {
     }
 
     @Test
+    void slimFlagIsCompactAndDistinctFromHashes() {
+        var slim = ModelReferenceCodec.create(hash(3), hash(4), true);
+        assertTrue(ModelReferenceCodec.readBuiltinSlim(slim));
+        assertNull(ModelReferenceCodec.read(slim));
+        assertTrue(ModelReferenceCodec.valid(slim));
+        assertEquals(2, slim.getSerializedSize());
+
+        var regular = ModelReferenceCodec.create(hash(3), hash(4));
+        assertFalse(ModelReferenceCodec.readBuiltinSlim(regular));
+        assertEquals(hash(3), ModelReferenceCodec.read(regular));
+    }
+
+    @Test
     void rejectsAbsentFalseAndTruncatedReferences() {
         assertThrows(IllegalArgumentException.class, () -> ModelReferenceCodec.read(null));
         assertFalse(ModelReferenceCodec.valid(ModelReference.newBuilder().build()));
         assertFalse(ModelReferenceCodec.valid(ModelReference.newBuilder()
                 .setBuiltinDefault(false).build()));
+        assertFalse(ModelReferenceCodec.valid(ModelReference.newBuilder()
+                .setBuiltinSlim(false).build()));
+        assertThrows(IllegalArgumentException.class, () -> ModelReferenceCodec.read(
+                ModelReference.newBuilder().setBuiltinSlim(false).build()));
         assertFalse(ModelReferenceCodec.valid(ModelReference.newBuilder()
                 .setModelHash(ByteBuffer.wrap(new byte[Hash256.SIZE - 1])).build()));
     }

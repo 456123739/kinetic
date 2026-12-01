@@ -1,0 +1,120 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.148'
+}
+
+group = 'com.kinetic'
+version = mod_version
+archivesBaseName = 'tacz-kinetic-addon'
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+legacyForge {
+    version = "${minecraft_version}-${forge_version}"
+    parchment {
+        mappingsVersion = '2023.09.03'
+        minecraftVersion = minecraft_version
+    }
+    mods {
+        kineticTacz {
+            sourceSet sourceSets.main
+        }
+    }
+    runs {
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+            jvmArguments = ['-XX:+IgnoreUnrecognizedVMOptions']
+        }
+        client {
+            client()
+            gameDirectory = project.file('run')
+            loadedMods = [mods.kineticTacz]
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.minecraftforge.net/' }
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    maven { url = 'https://api.modrinth.com/maven' }
+    flatDir { dirs '../build/sigFreeToolClasspath', '../libs' }
+}
+
+dependencies {
+    compileOnly 'maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix'
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+    compileOnly 'io.github.llamalad7:mixinextras-common:0.3.6'
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    testRuntimeOnly 'maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix'
+}
+
+mixin {
+    add sourceSets.main, 'tacz-kinetic-addon.refmap.json'
+    config 'tacz-kinetic-addon.mixins.json'
+}
+
+jar {
+    manifest {
+        attributes('MixinConfigs': 'tacz-kinetic-addon.mixins.json')
+    }
+}
+
+processResources {
+    inputs.property 'mod_version', project.version
+    filteringCharset 'UTF-8'
+    filesMatching('META-INF/mods.toml') {
+        expand mod_version: project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-parameters']
+}
+
+sourceSets {
+    test {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.withType(Test).configureEach {
+    workingDir project.projectDir
+    useJUnitPlatform()
+}
+
+tasks.register('verifyAddonIsolation') {
+    group = 'verification'
+    dependsOn tasks.named('jar')
+    doLast {
+        def archive = tasks.named('jar').get().archiveFile.get().asFile
+        def zip = new java.util.zip.ZipFile(archive)
+        try {
+            def forbidden = ['com/kinetic/client/', 'com/kinetic/config/', 'com/kinetic/network/',
+                             'com/tacz/', 'com/llamalad7/mixinextras/']
+            def leaked = zip.entries().findAll { entry -> forbidden.any { entry.name.startsWith(it) } }
+            if (!leaked.empty) {
+                throw new GradleException("Unexpected host/dependency classes packaged: ${leaked*.name}")
+            }
+            ['META-INF/mods.toml', 'tacz-kinetic-addon.mixins.json',
+             'tacz-kinetic-addon.refmap.json'].each { path ->
+                if (zip.getEntry(path) == null) {
+                    throw new GradleException("Required addon metadata is missing: ${path}")
+                }
+            }
+            def manifest = new java.util.jar.Manifest(zip.getInputStream(zip.getEntry('META-INF/MANIFEST.MF')))
+            if (manifest.mainAttributes.getValue('MixinConfigs') != 'tacz-kinetic-addon.mixins.json') {
+                throw new GradleException('Addon manifest does not register its Mixin config')
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}

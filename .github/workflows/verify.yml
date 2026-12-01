@@ -52,13 +52,24 @@ jobs:
       - name: Documentation gate
         run: python3 docs/tools/check_docs.py
 
-      - name: Build and test
+      - name: Memory evidence tooling regression
+        run: |
+          python3 -m unittest scripts/test_compare_memory_samples.py -v
+          bash scripts/test-sample-process-memory.sh
+
+      - name: Build and test Kinetic
         env:
           KINETIC_NATIVE_PATH: ${{ github.workspace }}/src/main/resources/META-INF/native/libkinetic.so
           KINETIC_AUDIO_FIXTURE_DIR: ${{ github.workspace }}/gradle/audio-fixtures
           LANG: C.UTF-8
           LC_ALL: C.UTF-8
         run: ./gradlew build --console=plain
+
+      - name: Build and test TaCZ addon
+        env:
+          LANG: C.UTF-8
+          LC_ALL: C.UTF-8
+        run: ./gradlew -p tacz-kinetic-addon test jar verifyAddonIsolation --console=plain
 
       - name: Upload test results on failure
         if: failure()
@@ -70,10 +81,18 @@ jobs:
             build/reports/tests/**
           if-no-files-found: warn
 
-      - name: Upload jar
+      - name: Upload Kinetic jar
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: kinetic-jar
           path: build/libs/kinetic-*.jar
+          if-no-files-found: error
+
+      - name: Upload TaCZ addon jar
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tacz-kinetic-addon
+          path: tacz-kinetic-addon/build/libs/tacz-kinetic-addon-*.jar
           if-no-files-found: error

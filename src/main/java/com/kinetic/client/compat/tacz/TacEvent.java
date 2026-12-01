@@ -16,6 +16,7 @@ public class TacEvent {
             return;
         }
         LivingEntity shooter = event.getShooter();
+        TACZCompat.clearReloadHint(shooter);
         shooter.getCapability(PlayerAnimatableCapabilityProvider.CAP).ifPresent(cap -> {
             cap.setTacGunAnimationNeedReload(true);
         });

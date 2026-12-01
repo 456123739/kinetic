@@ -19,12 +19,12 @@ public class ParCoolPredicate implements IAnimationPredicate<CustomPlayerEntity>
             return null;
         }
         String parCoolAnimation = ParCoolCompat.getAnimation(player);
-        boolean modelHasSlide = event.getAnimatableEntity().getAnimation(SlideLock.SLIDE_ANIMATION) != null;
+        boolean modelHasSlide = event.getAnimatableEntity().hasAnimation(SlideLock.SLIDE_ANIMATION);
         // 观测本帧的滑铲状态；持枪滑铲会进入锁定，后续所有频道都以它为准。
         boolean locked = SlideLock.observe(player, parCoolAnimation, modelHasSlide,
                 SlideLock.isGunInMainHand(player));
         if (parCoolAnimation != null) {
-            if (event.getAnimatableEntity().getAnimation(parCoolAnimation) != null) {
+            if (event.getAnimatableEntity().hasAnimation(parCoolAnimation)) {
                 return playAnimation(event, parCoolAnimation);
             }
         }

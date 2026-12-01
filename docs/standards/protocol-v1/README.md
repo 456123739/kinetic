@@ -1,6 +1,6 @@
 # 当前网络协议
 
-当前应用与 Forge transport version 均为 `0.3.0-unstable`。全部消息使用统一的 `kinetic.network` Proto package；入口为 [model session](proto/network/model_session.proto)、[common](proto/network/common.proto)、[player state](proto/network/player_state.proto)、[control](proto/network/control.proto) 与 [Minecraft state](proto/network/minecraft_state.proto)。Proto package 不替代 transport version。当前或对端 transport qualifier 大小写不敏感地包含 `unstable`、`dev` 或 `snapshot` 时，兼容判断要求两个完整原始版本字符串严格相等；两侧均不含这些标记时才委托 protocol 的稳定版策略，当前该策略仍为 exact。
+当前应用与 Forge transport version 均为 `0.4.0-unstable`。全部消息使用统一的 `kinetic.network` Proto package；入口为 [model session](proto/network/model_session.proto)、[common](proto/network/common.proto)、[player state](proto/network/player_state.proto)、[control](proto/network/control.proto) 与 [Minecraft state](proto/network/minecraft_state.proto)。Proto package 不替代 transport version。当前或对端 transport qualifier 大小写不敏感地包含 `unstable`、`dev` 或 `snapshot` 时，兼容判断要求两个完整原始版本字符串严格相等；两侧均不含这些标记时才委托 protocol 的稳定版策略，当前该策略仍为 exact。
 
 协议尚未冻结；client 与 server 必须来自同步构建。实现只保留当前 reader/writer，不协商、探测、双读或兼容 `0.2.0-unstable` wire。
 
@@ -59,16 +59,14 @@ Model session 的 decoded Proto 上限均为 1 MiB：
 | 3 | S2C | `SessionDeltaFragment` | forbidden |
 | 4 | C2S | `MetadataPrefixRequest` | forbidden |
 | 5 | C2S | `ModelChunkRequest` | forbidden |
-| 6 | C2S | `PresentationPageRequest` | forbidden |
 | 7 | C2S | `ResourceTransferCancel` | forbidden |
 | 8 | S2C | `ResourceTransferFailure` | forbidden |
 | 9 | C2S | `SelectModelRequest` | forbidden |
 | 10 | S2C | `SelectModelResult` | forbidden |
 | 11 | S2C | `MetadataPrefixFragment` | forbidden |
 | 12 | S2C | `ChunkFragment` | required |
-| 13 | S2C | `PreviewFragment` | conditional |
-| 14 | S2C | `IconFragment` | conditional |
-| 15 | S2C | `PackCoverFragment` | conditional |
+
+ID 6/13/14/15 保留给已退役的 presentation 协议，不再注册；发送或接收这些 ID 会按 unknown id 拒绝。
 
 既有消息保持以下 identity、方向和上限：
 
@@ -115,17 +113,17 @@ Model-session publication 与 client 发起的 model distribution 各自拥有 c
 
 ## Collection publication
 
-`SessionFullFragment` 与 `SessionDeltaFragment` 每个 packet 只包含一个 typed collection operation。接收端按 `transfer_id` 与 `sequence` 组装，要求一个 final、从 0 开始的完整 coverage，并在完整验证后一次发布。相同 physical duplicate 是 no-op；冲突 duplicate、gap、多个 final、final 后数据或旧/未知 ID 使 owner 按其失败语义终结。
+`SessionFullFragment` 与 `SessionDeltaFragment` 每个 packet 只包含一个 typed collection operation；同一 operation 可以按 canonical 顺序携带同一集合的多条记录（producer 按 24 KiB 预算批处理，packet 仍受 `<30 KiB` 物理帧限制）。接收端按 `transfer_id` 与 `sequence` 组装，要求一个 final、从 0 开始的完整 coverage，并在完整验证后一次发布。相同 physical duplicate 是 no-op；冲突 duplicate、gap、多个 final、final 后数据或旧/未知 ID 使 owner 按其失败语义终结。
 
 接收端限制为每个 publication 至多 65,536 packets、128 MiB decoded Proto；catalog/grant 各至多 16,384 records，pack/default-animation 各至多 4,096 records。单个 packet 仍受 1 MiB Proto 与 frame `< 30 KiB` 限制。
 
-Full 必须用 `FULL` 显式覆盖 catalog、grants、pack presentation、default animation 四个 collection，包括空 collection。Delta 只允许 `CLEAR`、`REMOVE`、`ADD`：`ADD`/`REMOVE` payload 必须非空，`REMOVE` 只携带自然 key，`CLEAR` 无 payload。Collection 顺序固定为 catalog、grants、pack、default animation；delta op 顺序固定为 `CLEAR`、`REMOVE`、`ADD`。同一 collection/op 的 packets 必须连续，key 在 packet 内及跨连续 packet 按 hash unsigned bytes 或 normalized UTF-8 bytes 严格递增，任何重复或冲突都拒绝。Grant operation 每个 producer packet 只携带一个 32-byte `ModelId`，因此保持未压缩 simple frame；其他 collection packet 可使用物理 frame 压缩。
+Full 必须用 `FULL` 显式覆盖 catalog、grants、pack presentation 三个 collection（包括空 collection）；default animation 可省略，省略表示接收端使用自身内置契约。若显式携带，则必须与接收端内置契约完全一致。Delta 只允许 `CLEAR`、`REMOVE`、`ADD`：`ADD`/`REMOVE` payload 必须非空，`REMOVE` 只携带自然 key，`CLEAR` 无 payload。Collection 顺序固定为 catalog、grants、pack、default animation；delta op 顺序固定为 `CLEAR`、`REMOVE`、`ADD`。同一 collection/op 的 packets 必须连续，key 在 packet 内及跨连续 packet 按 hash unsigned bytes 或 normalized UTF-8 bytes 严格递增，任何重复或冲突都拒绝。Grant operation 每个 producer packet 只携带一个 32-byte `ModelId`，因此保持未压缩 simple frame；其他 collection packet 可使用物理 frame 压缩。
 
 Collection publication 不包含、等待、提交或协调 selection。Selection 继续只由既有 ID 17 `PlayerStateUpdate.model` / `ModelSelectionState` 同步；ID 9/10 只处理选择请求及 disposition，不是第二条同步 authority。
 
 ## Typed model distribution
 
-一个 `MetadataPrefixRequest`、`ModelChunkRequest` 或 `PresentationPageRequest` 对应一个独立 `data_transfer_id`、queue admission、cancel 和 success/failure/cancel terminal。完整 descriptor 能放入一个 physical frame 时必须只使用一个 transfer；只有 descriptor 超帧时，metadata/model/page action owner 才按 canonical member 顺序拆成有限个完整 child requests。Parent 没有 wire ID；children 独立接纳，允许 earlier success 后 later `BUSY`。内部聚合、取消与 backing 所有权见[资产传输](../../architecture/network/asset-transfer.md#typed-request-与-action-owner)。
+一个 `MetadataPrefixRequest` 或 `ModelChunkRequest` 对应一个独立 `data_transfer_id`、queue admission、cancel 和 success/failure/cancel terminal。完整 descriptor 能放入一个 physical frame 时必须只使用一个 transfer；只有 descriptor 超帧时，metadata/model action owner 才按 canonical member 顺序拆成有限个完整 child requests。Parent 没有 wire ID；children 独立接纳，允许 earlier success 后 later `BUSY`。内部聚合、取消与 backing 所有权见[资产传输](../../architecture/network/asset-transfer.md#typed-request-与-action-owner)。
 
 请求和 receiver-local limits 如下：
 
@@ -133,11 +131,10 @@ Collection publication 不包含、等待、提交或协调 selection。Selectio
 |---|---|---|
 | metadata prefix | 32-byte `container_id`，unsigned bytes 严格递增 | 1..16,384 members；16,384 fragment records；128 MiB retained bytes |
 | model chunk | exact model/container identity + normalized chunk name，name UTF-8 bytes 严格递增 | 1..256 members；16,384 fragment records；128 MiB stored；512 MiB decoded |
-| presentation page | typed `(preview|icon|pack-cover, slot)`，各 typed list slot 严格递增；preview member 为 `slot/model_id/container_id`，icon/cover 保留 descriptor | 1..256 members；16,384 fragment records；128 MiB actual stored；非 preview descriptor decoded 合计 256 MiB；单 preview 16 MiB encoded、4096 单边、16 Mi pixels |
 
-Metadata、model chunk、icon 与 pack cover descriptor 中每个 hash 固定 32 bytes，stored/decoded size 为正且算术不得溢出；chunk name 与 pack hierarchy 必须 canonical。Preview 不携带 name/hash/size/encoding，只验证 slot、32-byte model/container identity 与 canonical order。Server 在推进 connection-local high-water 和触碰 source/native/allocation/retention 之前完成完整 structural validation；推进 high-water 后再按当前 session 验证 catalog identity、authorization、允许的 presentation selector 与适用 source facts。整份业务请求验证完成后才创建 source plan。
+Metadata 与 model chunk descriptor 中每个 hash 固定 32 bytes，stored/decoded size 为正且算术不得溢出；chunk name 必须 canonical。Server 在推进 connection-local high-water 和触碰 source/native/allocation/retention 之前完成完整 structural validation；推进 high-water 后再按当前 session 验证 catalog identity、authorization 与适用 source facts。整份业务请求验证完成后才创建 source plan。
 
-Metadata 使用 per-container sequence；model chunk 与 presentation data 使用 byte offset。Receiver 只保留已请求的 typed member：相同 duplicate 是 no-op，冲突 duplicate、overlap、越界、coverage gap、非法 final 或未知 member 使 child terminal。Presentation 每个 slot 必须是 exact data coverage 或一个 `(offset=0, final=true, empty attachment)` 的 `UNAVAILABLE` outcome。Preview 的唯一 final range 动态确定 encoded size；完整 coverage 和媒体解码通过后只按 `ContainerId` 提交独立 cache，不要求图片 hash、模型绑定或服务器隔离。Icon/cover 及 model/metadata 仍须通过 descriptor stored/decode boundary、hash、container/Manifest identity 与格式验证。
+Metadata 使用 per-container sequence；model chunk 使用 byte offset。Receiver 只保留已请求的 typed member：相同 duplicate 是 no-op，冲突 duplicate、overlap、越界、coverage gap、非法 final 或未知 member 使 child terminal。Model chunk 仍须通过 descriptor stored/decode boundary、hash、container/Manifest identity 与格式验证。
 
 每个 child 独立接纳；容量拒绝返回一个 `BUSY`，不同 children 不作跨 transfer 原子接纳或回滚。内部 enqueue 所有权交接、source/cursor 与锁外关闭机制见[资产传输](../../architecture/network/asset-transfer.md#全局-dispatch-owner)。
 
@@ -147,7 +144,7 @@ Metadata 使用 per-container sequence；model chunk 与 presentation data 使�
 
 Client 信任已连接 server 的业务选择，但仍把远端内容当作有界数据：
 
-- metadata、chunk 与 preview 只进入固定 container/Proto/image parser、本地 Molang 解析与求值边界、BLAKE3、zstd、bake 和 render operation；preview 的弱关联不放宽其它内容验证。模型与远端 packet 不能提供 JVM class、loader path、Java member descriptor、provider object 或任意本地 cache path，远端字符串也不选择 native library、plugin 或反射 capability；
+- metadata 与 chunk 只进入固定 container/Proto parser、本地 Molang 解析与求值边界、BLAKE3、zstd、bake 和 render operation。模型与远端 packet 不能提供 JVM class、loader path、Java member descriptor、provider object 或任意本地 cache path，远端字符串也不选择 native library、plugin 或反射 capability；
 - 远端只提供已验证 hash、固定 encoding selector 或 canonical pack hierarchy，不能提供 host path；remote cache 与 pack source 的 physical confinement 分别见[Storage](../../architecture/model-management/storage-and-cache.md)和[资产传输](../../architecture/network/asset-transfer.md#server-admission-与-source-closure)；
 - 没有协议字段可直接触发 process/shell execution、动态加载、JNDI/naming/expression lookup、external entity/resource resolution、任意 URL/network resolution或任意宿主路径；
 - 日志使用参数化 data，不把远端值作为 lookup/interpolation template。
@@ -156,6 +153,6 @@ Client 信任已连接 server 的业务选择，但仍把远端内容当作有�
 
 ## 选择、授权与状态顺序
 
-Remote catalog 可展示未授权 entry；metadata、preview 与 icon 要求当前 catalog membership，普通 chunk 与普通选择按当前 catalog、grants 和 `restricted_auth` 接纳。Admission 后撤权只阻止新请求，不改写 accepted transfer；产品边界见[model-authorization](../../product-decisions/decisions/model-authorization.md)。Server-private forced-selection 的当前行为与未决例外见[Catalog 同步](../../architecture/network/catalog-sync.md#selection-与-request-admission)。
+Remote catalog 可展示未授权 entry；metadata 要求当前 catalog membership，普通 chunk 与普通选择按当前 catalog、grants 和 `restricted_auth` 接纳。Admission 后撤权只阻止新请求，不改写 accepted transfer；产品边界见[model-authorization](../../product-decisions/decisions/model-authorization.md)。Server-private forced-selection 的当前行为与未决例外见[Catalog 同步](../../architecture/network/catalog-sync.md#selection-与-request-admission)。
 
 每个 client session 的首个已接纳 `PlayerStateReport` 必须是 FULL；同一 exact model session 保存这个真实 baseline，没有 baseline 的 DELTA 必须拒绝。DELTA 只修改出现字段，后续周期 FULL 是独立机会，不因先前失败立即重发。`PlayerStateReport`、`PlayerStateUpdate` 和 `StarredModelsSnapshot` 不携带 sequence/revision；本地提交与 peer 接纳分开解释，合法消息可以遗漏、重复、延迟或按不同到达顺序应用。发送、接收处理或广播失败都不得创建 ACK、重放、待发、失败恢复或回滚状态。`ModelId` 必须恰好 32 bytes。

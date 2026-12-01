@@ -20,5 +20,7 @@ flowchart LR
 - 一个全局 dispatch owner 统一玩家 FIFO、公平、背压、重试与总限速。
 - Frame transport 不拥有 transfer、resource key、assembly 或 completion。Collection full/delta、metadata prefix、model chunk 与 presentation fragment 分别由业务本地 owner 执行有界 coverage、terminal 与 publication。
 - Exact Forge `Connection` 是 session、typed transfer 与迟到 work 的统一 retirement 边界；wire 不序列化第二种 connection identity。
+- 协议表保留稳定 ID、方向、大小和 attachment policy；handler owner 以字符串延迟解析，S2C client handler 与 C2S/server handler 物理分离，避免 dedicated server 在 registry 初始化时链接客户端类。
+- 可选 TLM 的 server bridge 只在 ModList 命中时解析；`CopyKineticModelEvent` 由该 bridge 幂等注册并仅处理 logical-server 交互，缺少 TLM 时 common/server 路径不加载 TLM API。
 
 当前 wire contract 见[当前网络协议](../standards/protocol-v1/README.md)，职责与运行时边界见[网络架构](../architecture/network/README.md)和[网络已知问题](../status/known-issues/network.md)。

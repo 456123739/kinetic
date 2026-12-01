@@ -31,7 +31,7 @@
 
 | 联动内容 | 外部内容职责 | KINETIC 职责 |
 |---|---|---|
-| TaCZ | 枪械模型、特效及枪械玩法 | 接入枪械渲染，提供持枪、开枪、匍匐等角色动画；玩家弹道命中例外仅按 [专项目标与降级边界](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox) 执行 |
+| TaCZ | 枪械模型、特效及枪械玩法 | KINETIC 保留持枪、开枪、匍匐等角色动画与状态适配；纯渲染性能实验由独立可选 `kinetic_tacz` addon 承载，缺失/不兼容时不改变 TaCZ 原路径；玩家弹道命中例外仅按 [专项目标与降级边界](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox) 执行 |
 | SlashBlade | 太刀模型、攻击特效及武器玩法 | 提供连招动画 |
 | Sophisticated Backpacks | 背包模型及背包玩法 | 接入背包渲染 |
 

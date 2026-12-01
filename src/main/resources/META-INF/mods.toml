@@ -12,6 +12,7 @@ issueTrackerURL="https://github.com/456123739/kinetic/issues"
     credits="bernie-g (GeckoLib), fadookie (mclib), TT432 & SQwatermark (helped me solve many difficult problems)"
     authors="NimShade"
     description="Replaces player, projectile and vehicle models with Bedrock Edition models"
+    displayTest="IGNORE_SERVER_VERSION"
 
 [[dependencies.kinetic]]
     modId="forge"

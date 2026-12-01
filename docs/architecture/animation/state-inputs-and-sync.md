@@ -36,7 +36,7 @@ Roaming 随 PlayerState FULL/DELTA 的到达机会累积；消息没有 revision
 Roaming 是模型作用域内、可跨帧和 controller 使用的一组 float 变量，通过 `v.roaming` 暴露给 Molang。加载期为每个 target 解析出 struct 定义，entity 侧持有对应的 `LocalRoamingStruct`／`RemoteRoamingStruct` 实例状态。
 
 - `ClientRoamingSession` 按模型派生的 32-bit `modelHash` 保存网络投影与当前 struct；`LocalRoamingStruct` 记录本地写入并置 dirty，`RemoteRoamingStruct` 承载远端／投射物／载具值。
-- `LocalPlayer` 使用 producer role：roaming 赋值直接写 struct 并置 dirty，`flushLocalChanges()` 取出变更后经 `ClientProtocolGateway.reportRoamingChanges` 交付；服务端 FULL 以 reset/replace 语义覆盖，DELTA 以 merge 语义并入。
+- `LocalPlayer` 使用 producer role：roaming 赋值直接写 struct 并置 dirty，`flushLocalChanges()` 取出变更并更新本地载具投影；正式的上行 PlayerState FULL/DELTA reporter 在下一次合资格机会采样当前 struct。服务端 FULL 以 reset/replace 语义覆盖，DELTA 以 merge 语义并入。
 - 远端玩家、投射物与载具使用 consumer role，本地脚本不能写入。FULL/DELTA 先校验字段名与有限值再替换或合并，失败不产生部分更新；vehicle 变更会被转发给乘客。
 - 模型上下文改变时重新绑定对应 struct；报告机会、真实 FULL baseline 与 best-effort 失败边界由[玩家状态与控制](../network/player-state.md)定义。
 

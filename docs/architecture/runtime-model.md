@@ -13,7 +13,7 @@ KINETIC 运行时同时存在进程级基础设施、client/server 侧服务、e
 | 客户端连接 session | `ClientLoggedEvent` 的 `LoggingIn` / `LoggingOut` 进入 `ClientSessionRuntime` | 以 exact `Connection` 匹配 begin/disconnect；连接退出只释放该 session 的 query、request、assembly 与效果资格，共享 catalog/runtime work 可继续 |
 | 实体与 draw | `EntityModelBinding`、`AnimatableEntity`、`GeoModelState` | 绑定、播放和输出槽按 entity 隔离；动画与 extract 的调度见[帧执行](rendering/frame-execution.md) |
 
-这里的 Forge 事件是 KINETIC 的接入窗口。FML 扫描、类加载和事件调度内部属于外部 loader 边界；表格不额外假定未由 KINETIC 建立的第三方监听器先后顺序。
+这里的 Forge 事件是 KINETIC 的接入窗口。FML 扫描、类加载和事件调度内部属于外部 loader 边界；表格不额外假定未由 KINETIC 建立的第三方监听器先后顺序。可选 TLM 的服务端事件由 `TlmServerHooks` 在 common setup 延迟解析并幂等注册；事件处理器自行拒绝 logical-client 事件。协议 registry 只保存 owner/method 字符串，S2C 的 `Client*Handler` 在首个匹配消息到达时才解析。
 
 ## 不可变 Proto 发布边界
 

@@ -94,7 +94,7 @@ Roaming 变量是跨玩家可见的模型自定义状态，所有权分三层：
 
 模型文本通过 `v.roaming.<name>` 读写它：每次推进动画前，玩家、投射物/载具与第一人称手臂分别调用 `AnimationProcessor.putRemoteStruct`，把 struct 写进 `MolangMemory` 的 scoped 存储（名字固定为 `roaming`）；写操作最终落到 `Struct.putProperty`，名称以 `StringPool` int 句柄索引。
 
-本地写与上行：`LocalRoamingStruct.putProperty` 把值按 float 归一，值未变化时不记录；新名称计入名称集合，集合超过 `MAX_SIZE`（64）后仍会写入值但不再记录为变更；发生变化的项进入 `VariableChanges` 并置 dirty。`PlayerAnimatableCapability.handleRoamingVarsChanges` 调 `flushLocalChanges`：仅本地玩家、hash 非 0 且 dirty 时弹出变更，同步给所在载具，丢弃超过 `MAX_NAME_LENGTH`（32）的名称，再经 `ClientProtocolGateway.reportRoamingChanges` 上报；`PlayerStateReportPlanner` 决定该次上报是完整段还是增量段，wire 形状是 `RoamingState{model_key, variables}`。
+本地写与上行：`LocalRoamingStruct.putProperty` 把值按 float 归一，值未变化时不记录；新名称计入名称集合，集合超过 `MAX_SIZE`（64）后仍会写入值但不再记录为变更；发生变化的项进入 `VariableChanges` 并置 dirty。`PlayerAnimatableCapability.handleRoamingVarsChanges` 调 `flushLocalChanges`：仅本地玩家、hash 非 0 且 dirty 时弹出变更并同步给所在载具；`PlayerStateReportPlanner` 在下一次合资格机会采样当前 struct，决定上报是完整段还是增量段，wire 形状是 `RoamingState{model_key, variables}`。
 
 下行与远端：`PlayerStateHandler` 按段应用——完整段走 `resetRoamingVars`（`ClientRoamingSession.resetFromServer` 整体替换该命名空间的值、合并该命名空间在基础值到达前排队的 pending 变更，并在本地玩家情况下重建 struct 并重载模型），增量段走 `updateRemoteRoamingVars`（`updateRemote`，对本地玩家和空变更直接丢弃，否则合并，基础值未到时先排队，并转发给所在载具）。上报端按「self FULL 绑定命名空间」理解：self FULL 缺失 roaming 段时，命名空间由该模型自己的 `roamingHash` 给出，表示它为空而不是未知。
 

@@ -71,7 +71,7 @@ public class MainhandPredicate implements IAnimationPredicate<CustomHumanoidEnti
         // 不属于它们的判定范围），只要模型自带这个动画就仍然给出抬雷/待投姿势。
         if (entity.isUsingItem() && entity.getUsedItemHand() == InteractionHand.MAIN_HAND
                 && isGrenade(mainHandItem)
-                && event.getAnimatableEntity().getAnimation(GRENADE_CHARGE_ANIMATION) != null) {
+                && event.getAnimatableEntity().hasAnimation(GRENADE_CHARGE_ANIMATION)) {
             return playAnimation(event, GRENADE_CHARGE_ANIMATION, LoopType.HOLD_ON_LAST_FRAME);
         }
         if (mainHandItem.is(Items.CROSSBOW) && CrossbowItem.isCharged(mainHandItem)) {
@@ -97,7 +97,7 @@ public class MainhandPredicate implements IAnimationPredicate<CustomHumanoidEnti
                 // 这里只换持械手臂的预备位；躯干仍由主频道爬行，挥刀首末帧与它相同。
                 boolean prone = entity instanceof Player player && com.kinetic.client.animation.ProneAction.isProne(player);
                 String proneHold = proneHoldFor(prone, name,
-                        event.getAnimatableEntity().getAnimation("prone:hold:sword") != null);
+                        event.getAnimatableEntity().hasAnimation("prone:hold:sword"));
                 return playAnimation(event, proneHold);
             }
         }

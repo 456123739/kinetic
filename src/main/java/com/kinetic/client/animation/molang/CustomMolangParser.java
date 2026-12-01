@@ -42,34 +42,44 @@ public class CustomMolangParser {
     }
 
     private static MolangParser createMolangParser() {
-        if (EXTRA_BINDING.isEmpty()) {
-            try {
-                EXTRA_BINDING.put("kinetic", KineticBinding.INSTANCE.get());
-                // 兼容：本模组改名前的模型脚本用的是这个根名。两者指向同一个 binding，
-                // 不引入第二套语义；没有它，所有旧作品里的 ysm.* 表达式都会解析失败。
-                EXTRA_BINDING.put("ysm", KineticBinding.INSTANCE.get());
-                EXTRA_BINDING.put("ctrl", CtrlBinding.INSTANCE.get());
-                EXTRA_BINDING.put("tlm", TLMBinding.INSTANCE.get());
-                EXTRA_BINDING.put("args", UserFunctionArgument.INSTANCE);
-            } catch (ConcurrentException e) {
-                throw new RuntimeException(e);
-            }
-        }
-        var binding = new HashMap<>(EXTRA_BINDING);
+        var binding = extraBindingSnapshot();
         binding.put("fn", new UserFunctionBinding());     // Scoped 对象不能单例
         return new MolangParser(binding);
+    }
+
+    private static Map<String, Object> extraBindingSnapshot() {
+        synchronized (EXTRA_BINDING) {
+            if (EXTRA_BINDING.isEmpty()) {
+                try {
+                    var initial = new HashMap<String, Object>();
+                    initial.put("kinetic", KineticBinding.INSTANCE.get());
+                    // 兼容：本模组改名前的模型脚本用的是这个根名。两者指向同一个 binding，
+                    // 不引入第二套语义；没有它，所有旧作品里的 ysm.* 表达式都会解析失败。
+                    initial.put("ysm", KineticBinding.INSTANCE.get());
+                    initial.put("ctrl", CtrlBinding.INSTANCE.get());
+                    initial.put("tlm", TLMBinding.INSTANCE.get());
+                    initial.put("args", UserFunctionArgument.INSTANCE);
+                    EXTRA_BINDING.putAll(initial);
+                } catch (ConcurrentException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+            return new HashMap<>(EXTRA_BINDING);
+        }
     }
 
     /**
      * 给客户端指令补全用的
      */
     public static Map<String, Object> getAllBinding() {
-        if (COMMAND_HINT.isEmpty()) {
-            COMMAND_HINT.putAll(EXTRA_BINDING);
-            COMMAND_HINT.put("math", MathBinding.INSTANCE);
-            COMMAND_HINT.put("q", QueryBinding.INSTANCE);
+        synchronized (COMMAND_HINT) {
+            if (COMMAND_HINT.isEmpty()) {
+                COMMAND_HINT.putAll(extraBindingSnapshot());
+                COMMAND_HINT.put("math", MathBinding.INSTANCE);
+                COMMAND_HINT.put("q", QueryBinding.INSTANCE);
+            }
+            return COMMAND_HINT;
         }
-        return COMMAND_HINT;
     }
 
     /**

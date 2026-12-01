@@ -91,6 +91,21 @@ public class CustomProjectileEntity extends CustomEntity<Projectile> {
     }
 
     @Override
+    public Animation requestAnimation(String name) {
+        return projectileResources.animations().request(name);
+    }
+
+    @Override
+    public boolean hasAnimation(String name) {
+        return projectileResources.animations().hasName(name);
+    }
+
+    @Override
+    public boolean isAnimationRequestPending(String name) {
+        return projectileResources.animations().isRequestPending(name);
+    }
+
+    @Override
     public @Nullable AnimationControllerData getAnimationControllerData(String animationControllerName) {
         return projectileResources.controllers().get(animationControllerName);
     }

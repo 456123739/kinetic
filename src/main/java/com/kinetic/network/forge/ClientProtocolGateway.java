@@ -153,6 +153,9 @@ public final class ClientProtocolGateway {
     }
 
     public static void selectModel(Hash256 hash, String textureId) {
+        if (hash != null) {
+            ClientSessionRuntime.ensureActivated(hash);
+        }
         MODEL_DEMAND.select(hash, textureId);
     }
 
@@ -223,8 +226,14 @@ public final class ClientProtocolGateway {
                 .build());
     }
 
+    /**
+     * Compatibility no-op retained for extensions compiled against the old gateway seam.
+     * The authoritative reporter samples the local roaming struct at its normal opportunity;
+     * this method must not allocate or send a second report.
+     */
+    @Deprecated
     public static void reportRoamingChanges(int modelKey, Object2FloatMap<String> values) {
-        // The reporter samples the authoritative local roaming structure on the next client tick.
+        // Intentionally empty: LocalPlayerStateReporter owns sampling and wire admission.
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

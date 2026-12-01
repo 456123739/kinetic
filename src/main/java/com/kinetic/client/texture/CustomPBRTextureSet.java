@@ -135,7 +135,7 @@ public final class CustomPBRTextureSet extends AbstractTexture implements PBRTex
         try {
             if (pixels == null) {
                 try (var image = source.open()) {
-                    pixels = image.decode();
+                    pixels = ClientImageCodec.decode(image);
                 }
             }
             textureIO.upload(texture, pixels);

@@ -49,6 +49,9 @@ public class PronePredicate implements IAnimationPredicate<CustomHumanoidEntity<
     /** 物品分类表里"医疗/注射类消耗品"的键，与 {@code use_mainhand:medical} 动画名同源。 */
     private static final String MEDICAL_CLASS = "medical";
 
+    /** 上一次求值看到的动作种类，用来识别“新一轮起手”。 */
+    private volatile ProneAction.Kind lastKind = ProneAction.Kind.NONE;
+
     /**
      * 兜底识别用的物品 id 关键词。
      *
@@ -72,6 +75,7 @@ public class PronePredicate implements IAnimationPredicate<CustomHumanoidEntity<
         ProneAction.Kind kind = detect(event, player);
         float roll = ProneAction.observe(player, event.getRenderTicks(), kind);
         if (roll <= ProneAction.EPSILON) {
+            lastKind = ProneAction.Kind.NONE;
             return PlayState.STOP;
         }
         ProneAction.Kind locked = ProneAction.kindOf(player);
@@ -80,14 +84,47 @@ public class PronePredicate implements IAnimationPredicate<CustomHumanoidEntity<
         if (animation == null) {
             return PlayState.STOP;
         }
-        // 投掷是一次性的：按 LOOP 播会在一整段挥动窗口里反复起手。
-        LoopType loop = locked == ProneAction.Kind.THROW ? LoopType.PLAY_ONCE : LoopType.LOOP;
-        if (shouldRestartThrow(kind, animation, currentAnimation(event, CONTROLLER_PRONE))) {
-            // 同名 PLAY_ONCE 完成后 lastSetAnim 不会自动清；新的真实脱手沿必须显式重播。
+        LoopType loop = loopTypeFor(locked);
+        var currentProne = currentAnimation(event, CONTROLLER_PRONE);
+        var freshAction = shouldRestartAction(kind, lastKind, animation, currentProne);
+        if (kind != ProneAction.Kind.NONE) {
+            // 动作短暂丢失（DETACH_GRACE）时不要把上一轮种类清掉，否则信号恢复会被误判成
+            // “新一轮起手”而重播正在进行的换弹/打药。真正回位到 roll=0 时才在下面清空。
+            lastKind = kind;
+        }
+        if (shouldRestartThrow(kind, animation, currentProne) || freshAction) {
+            // 同名 PLAY_ONCE 完成后 lastSetAnim 不会自动清；新的真实起手必须显式重播。
+            // 医疗/换弹在“趴下后再次触发”时也可能撞上同一个已完成名字，和投掷同理。
             // 回位阶段 kind=NONE，不走这里，因此不会反复起手。
             event.getCodedController().indicateReload();
         }
         return playAnimation(event, animation, loop);
+    }
+
+    /**
+     * 每个动作该用哪种循环语义。
+     *
+     * <p>投掷是一次性的（LOOP 会在一整段挥动窗口里反复起手）；蓄力是一段**单向抬臂**：
+     * 内置 {@code prone:action:grenade} 的首末帧不同，按 LOOP 播会每 1.2 秒把手臂弹回起点，
+     * 因此必须 HOLD_ON_LAST_FRAME——举到位之后停在那一帧，按键松手/脱手再交给投掷。
+     * 打药、换弹这类是持续的循环动作，保留 LOOP。
+     */
+    public static LoopType loopTypeFor(ProneAction.Kind locked) {
+        return switch (locked) {
+            case THROW, RELOAD -> LoopType.PLAY_ONCE;
+            case GRENADE -> LoopType.HOLD_ON_LAST_FRAME;
+            default -> LoopType.LOOP;
+        };
+    }
+
+    /**
+     * 医疗/换弹在“趴下后再次触发”时可能撞上上一轮已经完成的同名动画。只有动作种类真正
+     * 切换（或从 NONE 重新开始）且名字仍相同，才显式重播；持续按住不能每帧重启。
+     */
+    public static boolean shouldRestartAction(ProneAction.Kind kind, ProneAction.Kind previous,
+                                              @Nullable String selected, @Nullable String current) {
+        return kind != ProneAction.Kind.NONE && kind != previous
+                && selected != null && selected.equals(current);
     }
 
     /** 只有新的真实脱手沿才重播同名 PLAY_ONCE；随挥与 roll 回位期都不得重启。 */
@@ -313,7 +350,7 @@ public class PronePredicate implements IAnimationPredicate<CustomHumanoidEntity<
     @Nullable
     static String animationFor(CustomHumanoidEntity<?> animatable, ProneAction.Kind kind,
                                @Nullable String swingAnimation) {
-        return animationFor(kind, swingAnimation, name -> animatable.getAnimation(name) != null);
+        return animationFor(kind, swingAnimation, animatable::hasAnimation);
     }
 
     /** {@link #animationFor(CustomHumanoidEntity, ProneAction.Kind, String)} 的纯函数版本，便于离线验证。 */

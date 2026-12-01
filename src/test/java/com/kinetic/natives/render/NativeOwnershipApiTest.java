@@ -16,9 +16,12 @@ class NativeOwnershipApiTest {
                         || method.getName().equals("tryBake"))
                 .toList();
 
-        assertFalse(entryPoints.stream().anyMatch(method ->
-                Arrays.stream(method.getParameterTypes())
-                        .anyMatch(type -> type == long.class)));
+        assertTrue(entryPoints.stream()
+                .filter(method -> Arrays.stream(method.getParameterTypes())
+                        .anyMatch(type -> type == long.class))
+                .allMatch(method -> Arrays.stream(method.getParameterTypes())
+                        .anyMatch(type -> type == Object.class)),
+                "raw texture pointers must carry an explicit owner");
         assertTrue(entryPoints.stream().anyMatch(method ->
                 Arrays.stream(method.getParameterTypes())
                         .anyMatch(type -> type == NativeBuffer.class)));

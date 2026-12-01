@@ -3,7 +3,6 @@ package com.kinetic.network;
 import com.kinetic.Kinetic;
 import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.buffer.UniBuffer;
-import com.kinetic.network.forge.ClientSessionRuntime;
 import com.kinetic.network.forge.ForgeUniBufferIO;
 import com.kinetic.network.frame.FrameCodec;
 import com.kinetic.network.frame.OutboundFrame;
@@ -12,8 +11,6 @@ import com.kinetic.network.protocol.ProtocolMessageSpec;
 import com.kinetic.network.protocol.ProtocolMessages;
 import com.kinetic.network.protocol.ProtocolVersion;
 import io.netty.buffer.Unpooled;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -55,8 +52,7 @@ public final class NetworkHandler {
     }
 
     public static boolean isRemoteChannelPresent() {
-        ClientPacketListener listener = Minecraft.getInstance().getConnection();
-        return listener != null && isChannelPresent(listener.getConnection());
+        return ClientNetworkHooks.isRemoteChannelPresent();
     }
 
     public static boolean isChannelPresent(@Nullable Connection connection) {
@@ -119,6 +115,7 @@ public final class NetworkHandler {
             var spec = messageSpec(payload.protobuf(), target.getDirection());
             spec.attachmentPolicy().validate(attachment.size());
             try (var frame = FrameCodec.encode(spec.id(), protobuf, attachment)) {
+                NetworkTrafficStats.sent(spec.id(), frame.size());
                 sendFrame(target, frame);
             }
         }
@@ -139,9 +136,10 @@ public final class NetworkHandler {
 
     private static void receive(NetworkEvent event, MessageDirection direction) {
         var context = event.getSource();
-        try (var wire = ForgeUniBufferIO.readNative(
+        try (var wire = ForgeUniBufferIO.readArray(
                 event.getPayload(), event.getPayload().readableBytes());
              var frame = FrameCodec.decode(wire, id -> ProtocolInbound.accepts(id, direction))) {
+            NetworkTrafficStats.received(frame.messageId(), wire.size());
             var spec = ProtocolMessages.REGISTRY.find(frame.messageId()).orElseThrow();
             ProtocolInbound.dispatch(frame, spec, context);
         } catch (RuntimeException error) {
@@ -151,7 +149,7 @@ public final class NetworkHandler {
                 var connection = source.getNetworkManager();
                 source.enqueueWork(() -> {
                     try {
-                        ClientSessionRuntime.failProtocolSession(connection);
+                        ClientNetworkHooks.failProtocolSession(connection);
                     } catch (IllegalStateException ignored) {
                     }
                 });

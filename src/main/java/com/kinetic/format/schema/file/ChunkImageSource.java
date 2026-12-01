@@ -83,8 +83,8 @@ public final class ChunkImageSource implements ImageSource {
     public Image open() throws IOException {
         validateEncoding();
         var data = cancelled == null
-                ? source.readPayload(chunk, BufferType.NATIVE)
-                : source.readPayload(cancelled, chunk, BufferType.NATIVE);
+                ? source.readPayload(chunk, BufferType.ARRAY)
+                : source.readPayload(cancelled, chunk, BufferType.ARRAY);
         if (format != null) {
             return new Image(format, width, height, data);
         }

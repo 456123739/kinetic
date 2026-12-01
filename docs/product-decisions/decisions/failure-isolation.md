@@ -30,3 +30,7 @@
 ### BC.render-failure-does-not-corrupt-scene
 
 - Claim: 正常使用中的模型失败不得遗留会污染后续内容的半完成输出、错误绘制状态或失效资源；降级也不能造成其他实体或世界整体的错误呈现。
+
+### BC.optional-tacz-addon-failure-is-local
+
+- Claim: `kinetic_tacz` 是独立、可移除的客户端性能实验 addon；缺少 Kinetic/TaCZ、TaCZ 版本不匹配、旧版 Kinetic 内置 mesh 冲突或 addon 的 Mixin/缓存失败，必须不注册或停用 addon 专项渲染并保留 TaCZ 原路径，不得阻断游戏启动、Kinetic 动画兼容或世界退出清理。

@@ -12,6 +12,10 @@ import com.kinetic.client.compat.touhoulittlemaid.client.event.SyncCapability;
 import com.kinetic.client.compat.touhoulittlemaid.client.event.UpdateRemoteStruct;
 import com.kinetic.client.compat.touhoulittlemaid.client.event.KineticMaidTickEvent;
 import com.kinetic.client.compat.touhoulittlemaid.client.render.CustomKineticMaidRenderer;
+import com.kinetic.Kinetic;
+import com.kinetic.client.animation.molang.CustomMolangParser;
+import com.kinetic.geckolib3.core.molang.value.IValue;
+import com.kinetic.molang.parser.ParseException;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.EntityMaidRenderer;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityChair;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
@@ -31,8 +35,7 @@ public class TlmClientCompatInner {
     private static CustomKineticMaidRenderer customKineticMaidRenderer;
 
     static void registerEvent() {
-        // KineticMaidScreenEvent（女仆模型选择界面，PlayerModelScreen 的子类）入口已禁用，
-        // 不再注册；模型选择界面整体不可由用户打开。MaidModelScreen 类保留。
+        // 模型选择界面（含女仆子类）已按产品要求整体删除，不再存在对应事件或界面。
         MinecraftForge.EVENT_BUS.register(new SyncCapability());
         MinecraftForge.EVENT_BUS.register(new KineticMaidTickEvent());
         MinecraftForge.EVENT_BUS.register(new UpdateRemoteStruct());
@@ -45,6 +48,20 @@ public class TlmClientCompatInner {
 
     static boolean isMaid(Entity entity) {
         return entity instanceof EntityMaid;
+    }
+
+    static void handleExecuteMolang(Entity entity, String expression) {
+        if (!(entity instanceof EntityMaid maid) || !maid.isYsmModel()) {
+            return;
+        }
+        maid.getCapability(KineticMaidCapabilityProvider.CAP).ifPresent(capability -> {
+            try {
+                IValue value = CustomMolangParser.parseSingleExpressionUnsafe(expression);
+                capability.executeMolangExp(value, true, false, null);
+            } catch (ParseException error) {
+                Kinetic.LOGGER.error("Failed to execute molang " + expression, error);
+            }
+        });
     }
 
     static boolean hasMaidCap(Entity entity) {

@@ -115,55 +115,6 @@ class ServerTypedResourceFlowTest {
                 ModelScanReport.empty());
     }
 
-    @Test
-    void descriptorlessPreviewFallsBackToTheContainerIdCache() throws Exception {
-        var file = Files.copy(fixtureWithoutPreview, testRoot.resolve("cache-source.mxc"));
-        var location = new CatalogModelLocation(CatalogRootKind.AUTH,
-                new ModelPath("cache-fixture"));
-        var cachedContent = ManagedContainer.openDirect(file, location);
-        try {
-            var identity = cachedContent.representation().identity();
-            var cachedCatalog = new CatalogSnapshot(Map.of(identity.modelId(),
-                    new CatalogRecord(location,
-                            new CatalogContentBinding(identity.modelId(), cachedContent))),
-                    List.of(), ModelScanReport.empty());
-            var owner = active(cachedCatalog);
-            var previews = new PreviewStore(testRoot.resolve("preview-cache"));
-            var expected = TestPreviews.blank();
-            previews.accept(identity.containerId(), expected.bytes());
-            var failures = new ArrayList<ResourceTransferFailure>();
-            var port = new RecordingPort();
-            try (var worker = new ResourceDispatchWorker(1, 8, 0);
-                 var transfers = new ServerAssetTransfers(owner, worker, port,
-                         () -> false, failures::add, runtime, previews, Runnable::run)) {
-                var request = com.kinetic.proto.network.PresentationPageRequest
-                        .newBuilder().setDataTransferId(1)
-                        .addPreviews(PreviewMember.newBuilder()
-                                .setSlot(0).setModelId(ProtoBytes.wrap(identity.modelId()))
-                                .setContainerId(ProtoBytes.wrap(identity.containerId()))
-                                .build()).build();
-                assertTrue(transfers.accept(request));
-                awaitQueued(worker, owner, transfers);
-                drain(worker, owner, transfers);
-                assertTrue(failures.isEmpty());
-                var received = 0;
-                for (var frame : port.take()) {
-                    try (var decoded = FrameCodec.decode(frame,
-                            id -> id == ProtocolMessages.PREVIEW_FRAGMENT_ID)) {
-                        var message = ProtocolBuffer.parse(decoded.protobuf(),
-                                PreviewFragment::parseFrom);
-                        assertEquals(com.kinetic.proto.network.PresentationDelivery
-                                .PRESENTATION_DELIVERY_DATA, message.delivery());
-                        received += decoded.attachment().size();
-                    }
-                }
-                assertEquals(expected.bytes().length, received);
-            }
-        } finally {
-            cachedContent.representation().close();
-        }
-    }
-
     @AfterEach
     void closeRuntime() {
         runtime.close();
@@ -338,59 +289,6 @@ class ServerTypedResourceFlowTest {
                         accepted.length);
             }
             assertArrayEquals(expected, rebuilt);
-        }
-    }
-
-    @Test
-    void presentationDispatchUsesVerifiedRuntimeBytesAfterTheSourceDisappears()
-            throws Exception {
-        var identity = content.representation().identity();
-        var chunk = content.modelFile().getFileView().getAssetView().getChunkInfo(
-                com.kinetic.format.schema.model.ModelFileConstant
-                        .THUMB_BUTTON_CHUNK_NAME);
-        var preview = new AssetRef(
-                AssetRef.Kind.PREVIEW,
-                chunk.type(), new Hash256(chunk.hash()),
-                chunk.size(), chunk.decodeSize(), chunk.encoding());
-        var record = catalog.byModelId().get(identity.modelId());
-        var entry = new CatalogEntry(
-                identity.modelId(), record.entry().path(), record.entry().access(),
-                new CatalogPresentation(
-                        "fixture", "", Optional.empty(),
-                        Optional.of(preview)));
-        var owner = active(new CatalogSnapshot(Map.of(identity.modelId(),
-                new CatalogRecord(entry, record.location(), record.binding())),
-                List.of(), ModelScanReport.empty()));
-        var failures = new ArrayList<ResourceTransferFailure>();
-        var port = new RecordingPort();
-        try (var worker = new ResourceDispatchWorker(1, 8, 0);
-             var transfers = transfers(owner, worker, port, false, failures)) {
-            var request = PresentationPageRequest.newBuilder()
-                    .setDataTransferId(1)
-                    .addPreviews(PreviewMember.newBuilder()
-                            .setSlot(0).setModelId(ProtoBytes.wrap(identity.modelId()))
-                            .setContainerId(ProtoBytes.wrap(identity.containerId()))
-                            .build())
-                    .build();
-
-            assertTrue(transfers.accept(request));
-            awaitQueued(worker, owner, transfers);
-            Files.delete(content.file());
-            drain(worker, owner, transfers);
-
-            assertTrue(failures.isEmpty());
-            var received = 0;
-            for (var frame : port.take()) {
-                try (var decoded = FrameCodec.decode(frame,
-                        id -> id == ProtocolMessages.PREVIEW_FRAGMENT_ID)) {
-                    var message = ProtocolBuffer.parse(decoded.protobuf(),
-                            PreviewFragment::parseFrom);
-                    assertEquals(com.kinetic.proto.network.PresentationDelivery
-                            .PRESENTATION_DELIVERY_DATA, message.delivery());
-                    received += decoded.attachment().size();
-                }
-            }
-            assertEquals(chunk.size(), received);
         }
     }
 

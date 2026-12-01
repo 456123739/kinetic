@@ -52,61 +52,140 @@ final class SessionCollectionPublication {
 
     static List<SessionFullFragment> fullFragments(
             ServerModelSession.AuthoritySnapshot authority, long transferId) {
-        return fullFragments(authority, transferId, defaultAnimations());
+        // Builtin default animations are identical on both sides of an exact-build session.
+        // Omitting the collection tells the receiver to use its own builtin contract.
+        return fullFragments(authority, transferId, null);
     }
+
+    /** Body budget per fragment; leaves margin under the 30 KiB physical frame limit. */
+    static final int FRAGMENT_BUDGET_BYTES = 24 * 1024;
 
     static List<SessionFullFragment> fullFragments(
             ServerModelSession.AuthoritySnapshot authority, long transferId,
             Map<String, Hash256> animations) {
         requireTransferId(transferId);
-        animations = Map.copyOf(animations);
-        var parts = new ArrayList<FullPart>();
-        authority.catalog().byModelId().entrySet().stream().sorted(Map.Entry.comparingByKey())
-                .forEach(value -> parts.add(FullPart.catalog(
-                        CatalogCollectionOperation.newBuilder()
-                                .setOpType(full()).addEntries(publication(value.getValue())).build())));
-        if (authority.catalog().byModelId().isEmpty()) {
-            parts.add(FullPart.catalog(CatalogCollectionOperation.newBuilder()
-                    .setOpType(full()).build()));
+        var omitAnimations = animations == null;
+        if (!omitAnimations) {
+            animations = Map.copyOf(animations);
         }
-        authority.grants().stream().sorted().forEach(hash -> parts.add(FullPart.grants(
-                GrantCollectionOperation.newBuilder()
-                        .setOpType(full()).addModelIds(ProtoBytes.wrap(hash)).build())));
-        if (authority.grants().isEmpty()) {
-            parts.add(FullPart.grants(GrantCollectionOperation.newBuilder()
-                    .setOpType(full()).build()));
-        }
-        authority.catalog().packs().stream()
+        var catalogEntries = authority.catalog().byModelId().entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(value -> publication(value.getValue())).toList();
+        var grants = authority.grants().stream().sorted().toList();
+        var packs = authority.catalog().packs().stream()
                 .sorted((left, right) -> compareUtf8(left.hierarchy(), right.hierarchy()))
-                .forEach(value -> parts.add(FullPart.packs(
-                        PackPresentationCollectionOperation.newBuilder()
-                                .setOpType(full()).addEntries(pack(value)).build())));
-        if (authority.catalog().packs().isEmpty()) {
-            parts.add(FullPart.packs(
-                    PackPresentationCollectionOperation.newBuilder()
-                            .setOpType(full()).build()));
+                .map(SessionCollectionPublication::pack).toList();
+        var parts = new ArrayList<FullPart>();
+        packCatalog(catalogEntries).forEach(value -> parts.add(FullPart.catalog(value)));
+        packGrants(grants).forEach(value -> parts.add(FullPart.grants(value)));
+        packPacks(packs).forEach(value -> parts.add(FullPart.packs(value)));
+        if (!omitAnimations) {
+            packAnimations(animations).forEach(value -> parts.add(FullPart.animations(value)));
         }
-        animations.entrySet().stream()
-                .sorted((left, right) -> compareUtf8(left.getKey(), right.getKey()))
-                .forEach(animation -> parts.add(FullPart.animations(
-                        DefaultAnimationCollectionOperation.newBuilder()
-                                .setOpType(full())
-                                .addEntries(DefaultAnimation.newBuilder()
-                                        .setName(animation.getKey())
-                                        .setHash(ProtoBytes.wrap(animation.getValue())).build())
-                                .build())));
-        if (animations.isEmpty()) {
-            parts.add(FullPart.animations(
-                    DefaultAnimationCollectionOperation.newBuilder()
-                            .setOpType(full()).build()));
-        }
-        requireOutgoingCounts(parts.size(), authority.catalog().byModelId().size(),
-                authority.grants().size(), authority.catalog().packs().size(), animations.size());
+        requireOutgoingCounts(parts.size(), catalogEntries.size(), grants.size(),
+                packs.size(), omitAnimations ? 0 : animations.size());
         var result = new ArrayList<SessionFullFragment>(parts.size());
         for (var sequence = 0; sequence < parts.size(); sequence++) {
             result.add(parts.get(sequence).message(transferId, sequence,
                     sequence == parts.size() - 1));
         }
+        return List.copyOf(result);
+    }
+
+    private static boolean fits(int used, int next) {
+        return used == 0 || used + next <= FRAGMENT_BUDGET_BYTES;
+    }
+
+    static List<CatalogCollectionOperation> packCatalog(List<CatalogPublication> entries) {
+        if (entries.isEmpty()) {
+            return List.of(CatalogCollectionOperation.newBuilder().setOpType(full()).build());
+        }
+        var result = new ArrayList<CatalogCollectionOperation>();
+        var builder = CatalogCollectionOperation.newBuilder().setOpType(full());
+        var used = 0;
+        for (var entry : entries) {
+            var size = entry.getSerializedSize() + 2;
+            if (!fits(used, size)) {
+                result.add(builder.build());
+                builder = CatalogCollectionOperation.newBuilder().setOpType(full());
+                used = 0;
+            }
+            builder.addEntries(entry);
+            used += size;
+        }
+        result.add(builder.build());
+        return List.copyOf(result);
+    }
+
+    static List<GrantCollectionOperation> packGrants(List<Hash256> grants) {
+        if (grants.isEmpty()) {
+            return List.of(GrantCollectionOperation.newBuilder().setOpType(full()).build());
+        }
+        var result = new ArrayList<GrantCollectionOperation>();
+        var builder = GrantCollectionOperation.newBuilder().setOpType(full());
+        var used = 0;
+        for (var grant : grants) {
+            var wrapped = ProtoBytes.wrap(grant);
+            var size = wrapped.remaining() + 2;
+            if (!fits(used, size)) {
+                result.add(builder.build());
+                builder = GrantCollectionOperation.newBuilder().setOpType(full());
+                used = 0;
+            }
+            builder.addModelIds(wrapped);
+            used += size;
+        }
+        result.add(builder.build());
+        return List.copyOf(result);
+    }
+
+    static List<PackPresentationCollectionOperation> packPacks(List<PackPresentation> packs) {
+        if (packs.isEmpty()) {
+            return List.of(PackPresentationCollectionOperation.newBuilder()
+                    .setOpType(full()).build());
+        }
+        var result = new ArrayList<PackPresentationCollectionOperation>();
+        var builder = PackPresentationCollectionOperation.newBuilder().setOpType(full());
+        var used = 0;
+        for (var pack : packs) {
+            var size = pack.getSerializedSize() + 2;
+            if (!fits(used, size)) {
+                result.add(builder.build());
+                builder = PackPresentationCollectionOperation.newBuilder().setOpType(full());
+                used = 0;
+            }
+            builder.addEntries(pack);
+            used += size;
+        }
+        result.add(builder.build());
+        return List.copyOf(result);
+    }
+
+    static List<DefaultAnimationCollectionOperation> packAnimations(
+            Map<String, Hash256> animations) {
+        var sorted = animations.entrySet().stream()
+                .sorted((left, right) -> compareUtf8(left.getKey(), right.getKey())).toList();
+        if (sorted.isEmpty()) {
+            return List.of(DefaultAnimationCollectionOperation.newBuilder()
+                    .setOpType(full()).build());
+        }
+        var result = new ArrayList<DefaultAnimationCollectionOperation>();
+        var builder = DefaultAnimationCollectionOperation.newBuilder().setOpType(full());
+        var used = 0;
+        for (var animation : sorted) {
+            var entry = DefaultAnimation.newBuilder()
+                    .setName(animation.getKey())
+                    .setHash(ProtoBytes.wrap(animation.getValue())).build();
+            var size = entry.getSerializedSize() + 2;
+            if (!fits(used, size)) {
+                result.add(builder.build());
+                builder = DefaultAnimationCollectionOperation.newBuilder().setOpType(full());
+                used = 0;
+            }
+            builder.addEntries(entry);
+            used += size;
+        }
+        result.add(builder.build());
         return List.copyOf(result);
     }
 
@@ -335,6 +414,9 @@ final class SessionCollectionPublication {
             validateCanonical(operations, true);
             var candidate = Candidate.empty();
             apply(candidate, operations);
+            if (candidate.animations.isEmpty()) {
+                candidate.animations.putAll(expectedAnimations);
+            }
             requireAnimationContract(candidate.animations, expectedAnimations);
             return Result.full(candidate.snapshot());
         } catch (IOException | RuntimeException invalid) {
@@ -349,6 +431,9 @@ final class SessionCollectionPublication {
             validateCanonical(operations, false);
             var candidate = Candidate.from(previous);
             var missingRemovals = apply(candidate, operations);
+            if (candidate.animations.isEmpty()) {
+                candidate.animations.putAll(expectedAnimations);
+            }
             requireAnimationContract(candidate.animations, expectedAnimations);
             try {
                 return Result.delta(candidate.snapshot(), missingRemovals);
@@ -596,8 +681,9 @@ final class SessionCollectionPublication {
             }
         }
         if (fullTransfer) {
-            for (var seen : seenCollections) {
-                if (!seen) {
+            // default_animations is optional: absence means "use the receiver's builtin contract".
+            for (var collection : CollectionKind.values()) {
+                if (collection != CollectionKind.ANIMATIONS && !seenCollections[collection.ordinal()]) {
                     throw new IOException("Full publication does not cover every collection");
                 }
             }

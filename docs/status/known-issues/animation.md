@@ -21,6 +21,8 @@
 
 - 动画求值频率阶梯只有离线与结构判断，没有游戏内 A/B：新旧默认在不同刷新率下的观感差异、"60 Hz 是否足够"都没有实机测量。
 - 求值频率上限不减少 `ModelState::Extract`：native 骨骼姿态变换仍每个渲染帧执行一次，因此该机制省下的是 controller / Molang / 物理 / 前后处理，不是全部逐帧动画成本；这是待闭合项。
+- 跳跃弧线在第 12 个滞空 tick 交给 `fall`，落地仍由主控制器的 2 tick 起始过渡接回 `walk` / `run`；没有独立的落地缓冲片段，所以从很高的地方落地时"吸收"只靠这 2 tick 混合，未做逐帧落地压缩。
+- 跳跃弧线以"起跳瞬间等于步态某帧"为前提，但 `walk` / `run` 的首帧相位与玩家实际起步相位无关；接缝的最坏情况因此是步态其他相位与起跳帧之差，实测约 9°（行走）与 20°（疾跑），由 2 tick 过渡吸收。
 - 头部朝向刻意不纳入求值门禁：`CustomHumanoidEntity.codeAnimation` 每渲染帧重写 locator 旋转，因此高频转头不会被降频影响，但也没有独立的实机验证。
 - Curios 的装备查询（`hasAnyItemEquipped*`）现在只在渲染线程上执行；`CuriosApi` 返回的
   `ItemStackHandler` 不是线程安全的，非渲染线程直接放弃判定（条件为 false）。动画求值当前走
@@ -46,6 +48,8 @@
 ## 联动与验证
 
 - 匍匐打药/换弹/持雷/投掷/挥砍已有多视角逐帧渲染与 65 帧几何检查，覆盖接地、刀尖、头侧倾、支撑臂和持雷→投掷接缝；TaCZ 本地换弹事件、gunId 失效与一次性投掷重放有自动化守护。真实客户端中的 rifle/pistol 战术与空仓换弹、三种手雷、非消耗创造投掷、连续两次投掷、副手互斥及联机高延迟仍未实机验收；离线结果不能替代这些组合。
+- ParCool 翻滚的 `AllBody.position` 已从最低 -16（整格）收到 -5/-3，允许小幅度贴地/穿地但不再把大半身体压进地面；`ParCoolRollGroundingTest` 只锁资产范围，真实翻滚的观感仍需实机确认。
+- 侧躺换弹的 `MAllBody` 侧滚已从 70° 降到 45°、横向位移 0.96→0.65，用于缓解“侧身过多、枪抬太高”；`ProneSidePoseTest` 锁的是资产数值，不是最终视觉验收。
 - 主线仍直接接线部分战斗、移动、载具和装备 adapter，大量目标未迁入；既有接线也未按统一输入边界完成线程审计与实机验收，不能视为正式支持。
 - Java/corpus 测试已覆盖 animation/controller 的 Proto 映射与字段顺序、`Program` envelope 的 oneof tag 与 source 往返、ModelData 的双 Proto codec 互操作、内置目录索引、模型导入与 raw parse、Roaming 变量存储，以及模型声音 retention/playback/handoff 的局部边界。`MolangEvaluationBenchmarkTest` 现在覆盖一个动态 query binding，并提供 opt-in 的固定表达式 parse/evaluate 微基准；仍缺少 coded / Bedrock / hybrid controller 在真实 entity 上运行、controller config、`kinetic.sync`、多人远端 `Entity`、模型热切换、同帧多 `RenderContext`、声音 once-only/音量/host adoption、第一人称共享和长期 reference convergence 的 Minecraft 端到端测试。完整测试计数见[当前支持状态](../support-and-verification.md)。表达式解释器的广泛语义仍未覆盖。
 - `BoneAttribute` 与 `BakedModel` preorder、可见性、locator 的跨语言契约缺少独立 golden 验证；布局重复定义仍有漂移风险。

@@ -1,6 +1,7 @@
 package com.kinetic.model.resource.client.render;
 
 import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
+import com.kinetic.model.domain.Hash256;
 import com.kinetic.model.resource.client.AnimationStore;
 import com.kinetic.proto.mixel.asset.model.data.Animation;
 import com.kinetic.proto.mixel.manifest.asset.RenderTarget;
@@ -13,13 +14,16 @@ import java.util.Objects;
 public final class DefaultAnimationRuntime {
     private volatile Map<String, AnimationStore> stores = Map.of();
     private final CurrentAnimationValidator validator;
+    private final PayloadCurrentAnimationValidator payloadValidator;
 
     public DefaultAnimationRuntime(BuiltinModelIndex contract) {
         this.validator = contract::requireCurrent;
+        this.payloadValidator = contract::requireCurrent;
     }
 
     DefaultAnimationRuntime() {
         validator = (target, animationSet, animation) -> { };
+        payloadValidator = (target, animationSet, name, hash) -> { };
     }
 
     public synchronized void publish(String domain, AnimationStore store) {
@@ -52,6 +56,12 @@ public final class DefaultAnimationRuntime {
         validator.requireCurrent(target, animationSet, animation);
     }
 
+    public void requireCurrent(RenderTarget target, String animationSet,
+                               String animationName, byte[] serializedPayload) throws IOException {
+        payloadValidator.requireCurrent(target, animationSet, animationName,
+                com.kinetic.model.storage.ModelHashing.blake3(serializedPayload));
+    }
+
     public synchronized void clear() {
         stores = Map.of();
     }
@@ -61,5 +71,11 @@ public final class DefaultAnimationRuntime {
         void requireCurrent(RenderTarget target,
                             String animationSet,
                             Animation animation) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface PayloadCurrentAnimationValidator {
+        void requireCurrent(RenderTarget target, String animationSet,
+                            String animationName, Hash256 payloadHash) throws IOException;
     }
 }

@@ -1,11 +1,9 @@
 package com.kinetic.event;
 
 import com.kinetic.Kinetic;
-import com.kinetic.client.command.ClientRootCommand;
-import com.kinetic.model.service.ClientModelService;
 import com.kinetic.command.RootCommand;
 import com.kinetic.model.service.ServerModelService;
-import com.google.common.collect.Sets;
+import com.kinetic.network.ClientCommandHooks;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -13,14 +11,11 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.synchronization.SuggestionProviders;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.loading.FMLEnvironment;
 
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 @Mod.EventBusSubscriber
@@ -38,22 +33,7 @@ public final class CommandRegistry {
         }
     });
 
-    public static final SuggestionProvider<CommandSourceStack> ALL_ANIMATIONS = SuggestionProviders.register(new ResourceLocation(Kinetic.MOD_ID, "animations"), (source, builder) -> {
-        if (source.getSource() instanceof SharedSuggestionProvider) {
-            if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) {
-                // Fixme: 应该为服务器后台也添加提示功能
-                return Suggestions.empty();
-            } else {
-                var main = ClientModelService.instance().defaultRenderTarget().playerResources().animations();
-                Set<String> animations = Sets.newHashSet();
-                animations.addAll(main.keySet().stream().map(CommandRegistry::filterSuggestionStr).toList());
-                animations.add("stop");
-                return SharedSuggestionProvider.suggest(animations, builder);
-            }
-        } else {
-            return Suggestions.empty();
-        }
-    });
+    public static final SuggestionProvider<CommandSourceStack> ALL_ANIMATIONS = SuggestionProviders.register(new ResourceLocation(Kinetic.MOD_ID, "animations"), ClientCommandHooks::suggestAnimations);
 
     public static final SuggestionProvider<CommandSourceStack> ALL_TEXTURES = SuggestionProviders.register(new ResourceLocation(Kinetic.MOD_ID, "textures"), (source, builder) -> {
         if (source.getSource() instanceof SharedSuggestionProvider) {
@@ -79,9 +59,6 @@ public final class CommandRegistry {
         }
 
         RootCommand.register(event.getDispatcher());
-        if (FMLEnvironment.dist == Dist.CLIENT) {
-            ClientRootCommand.register(event.getDispatcher());
-        }
     }
 
     private static String filterSuggestionStr(String str) {

@@ -1,5 +1,7 @@
 package com.kinetic.format.schema.model.views;
 
+import com.kinetic.buffer.ArrayBuffer;
+import com.kinetic.buffer.BufferType;
 import com.kinetic.format.schema.file.AssetFileView;
 import com.kinetic.format.schema.file.ChunkDataSource;
 import com.kinetic.format.schema.file.PBRImageSources;
@@ -64,6 +66,21 @@ public final class RenderTargetView {
                                                         ChunkDataSource source) throws IOException {
         return fileView.readProtoBlob(cancelled, source, descriptor.blobId(),
                 ModelData::parseFrom);
+    }
+
+    /**
+     * Returns the encoded definition for callers that can parse only the fields they need.
+     * The caller owns the returned buffer and must close it.
+     */
+    public ArrayBuffer readDefinitionPayload(BooleanSupplier cancelled,
+                                             ChunkDataSource source) throws IOException {
+        var payload = fileView.readBlobPayload(cancelled, source, descriptor.blobId(),
+                BufferType.ARRAY);
+        if (!(payload instanceof ArrayBuffer array)) {
+            payload.close();
+            throw new IOException("Model definition payload is not array-backed");
+        }
+        return array;
     }
 
     public PBRImageSources textureSources(ChunkDataSource source, String textureName)

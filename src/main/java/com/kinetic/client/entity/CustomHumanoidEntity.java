@@ -252,6 +252,22 @@ public abstract class CustomHumanoidEntity<T extends LivingEntity> extends Custo
         return getModelRenderTarget().playerResources().animations().get(name);
     }
 
+    @Nullable
+    @Override
+    public Animation requestAnimation(String name) {
+        return getModelRenderTarget().playerResources().animations().request(name);
+    }
+
+    @Override
+    public boolean hasAnimation(String name) {
+        return getModelRenderTarget().playerResources().animations().hasName(name);
+    }
+
+    @Override
+    public boolean isAnimationRequestPending(String name) {
+        return getModelRenderTarget().playerResources().animations().isRequestPending(name);
+    }
+
     @Override
     public @Nullable AnimationControllerData getAnimationControllerData(String name) {
         return getModelRenderTarget().playerResources().animationControllers().get(name);

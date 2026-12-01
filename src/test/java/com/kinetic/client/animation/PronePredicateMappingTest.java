@@ -80,6 +80,19 @@ class PronePredicateMappingTest {
     }
 
     @Test
+    void repeatedReloadAndMedicalStartAnewPlaybackOnlyOnAFreshEdge() {
+        assertTrue(PronePredicate.shouldRestartAction(ProneAction.Kind.RELOAD,
+                ProneAction.Kind.NONE, "prone:action:reload", "prone:action:reload"));
+        assertTrue(PronePredicate.shouldRestartAction(ProneAction.Kind.MEDICAL,
+                ProneAction.Kind.NONE, "prone:action:medical", "prone:action:medical"));
+        assertFalse(PronePredicate.shouldRestartAction(ProneAction.Kind.RELOAD,
+                ProneAction.Kind.RELOAD, "prone:action:reload", "prone:action:reload"),
+                "持续换弹时不能每帧重播");
+        assertFalse(PronePredicate.shouldRestartAction(ProneAction.Kind.NONE,
+                ProneAction.Kind.RELOAD, "prone:action:reload", "prone:action:reload"));
+    }
+
+    @Test
     void modelWithoutAnyProneAnimationIsLeftAlone() {
         assertNull(PronePredicate.animationNameFor(ProneAction.Kind.MEDICAL, name -> false));
         assertNull(PronePredicate.animationNameFor(ProneAction.Kind.NONE, name -> false));

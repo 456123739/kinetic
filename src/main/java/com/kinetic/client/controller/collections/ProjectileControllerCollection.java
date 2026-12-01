@@ -64,6 +64,11 @@ public class ProjectileControllerCollection {
         }
 
         @Override
+        public boolean hasAnimation(ProjectileModelResources model, CommonAsset assets, String name) {
+            return model.animations().hasName(name);
+        }
+
+        @Override
         public ConditionArmor getArmorCondition(ProjectileModelResources model, CommonAsset assets) {
             return null;
         }

@@ -1,6 +1,6 @@
 package com.kinetic.format.vfs;
 
-import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.util.Closeable;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -17,7 +17,7 @@ import java.util.Comparator;
 
 public class Directory implements VirtualFileSystem, Closeable {
     private final Path dir;
-    private NativeBuffer buffer;
+    private ArrayBuffer buffer;
     private boolean closed;
 
     public Directory(Path dir) {
@@ -62,21 +62,21 @@ public class Directory implements VirtualFileSystem, Closeable {
         return file != null && Files.isRegularFile(file);
     }
 
-    private NativeBuffer getBufferView(int size) {
+    private ArrayBuffer getBufferView(int size) {
         if (buffer != null) {
             if (buffer.size() < size) {
                 var newSize = Math.max(size, buffer.size() * 2);
                 buffer.close();
-                buffer = NativeBuffer.allocate(newSize);
+                buffer = ArrayBuffer.allocate(newSize);
             }
         } else {
-            buffer = NativeBuffer.allocate(Math.max(32 * 1024, size));
+            buffer = ArrayBuffer.allocate(Math.max(32 * 1024, size));
         }
         return buffer.slice(0, size).borrow();
     }
 
     @Override
-    public @Nullable NativeBuffer getFile(String fileName) {
+    public @Nullable ArrayBuffer getFile(String fileName) {
         var file = prependPath(fileName);
         if (file == null || !Files.isRegularFile(file)) {
             return null;

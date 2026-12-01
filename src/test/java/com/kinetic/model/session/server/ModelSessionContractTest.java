@@ -94,7 +94,7 @@ class ModelSessionContractTest {
     }
 
     @Test
-    void catalogDeltaRetainsReadyTupleAndMakesNewContentPending() {
+    void catalogDeltaRetainsReadyTupleAndDefersNewContent() {
         var first = record(1, "first", CatalogAccess.PUBLIC);
         var second = record(2, "second", CatalogAccess.PUBLIC);
         var client = activeClient(first);
@@ -108,7 +108,7 @@ class ModelSessionContractTest {
 
         assertInstanceOf(ActivationSnapshot.Ready.class,
                 client.activationSnapshot().orElseThrow().entries().get(first.entry().modelId()));
-        assertInstanceOf(ActivationSnapshot.Pending.class,
+        assertInstanceOf(ActivationSnapshot.Deferred.class,
                 client.activationSnapshot().orElseThrow().entries().get(second.entry().modelId()));
         assertEquals(Set.of(first.entry().modelId()), client.catalog().byModelId().keySet());
 
@@ -389,6 +389,24 @@ class ModelSessionContractTest {
                         restored.getModelId(), restored.getSelectTexture()),
                         restored.ignoresGrantsFor(restored.getModelId())));
         assertTrue(session.canRequest(forcedId, AssetRef.Kind.CHUNK, true));
+    }
+
+    @Test
+    void fullPublicationDefersEntriesUntilEnsureActivated() {
+        var record = record(1, "remote", CatalogAccess.PUBLIC);
+        var client = new ClientModelSession(SessionMode.AUTO, true, CatalogSnapshot.empty());
+        client.onServerHello(ProtocolVersion.TRANSPORT_VERSION, false);
+        var publication = publication(record);
+        client.publishFull(publication, Set.of());
+
+        var deferred = client.activationSnapshot().orElseThrow();
+        assertInstanceOf(ActivationSnapshot.Deferred.class,
+                deferred.entries().get(record.entry().modelId()));
+
+        var pending = client.ensureActivated(record.entry().modelId()).orElseThrow();
+        assertInstanceOf(ActivationSnapshot.Pending.class,
+                pending.entries().get(record.entry().modelId()));
+        assertTrue(client.ensureActivated(record.entry().modelId()).isEmpty());
     }
 
     private static ClientModelSession activeClient(CatalogRecord record) {

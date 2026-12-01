@@ -1,41 +1,39 @@
 package com.kinetic.natives.image;
 
 import com.kinetic.buffer.NativeBuffer;
-import com.kinetic.mixin.client.NativeImageAccessor;
-import com.mojang.blaze3d.platform.NativeImage;
 
 import java.io.IOException;
 import java.lang.ref.Reference;
 
-public class ImageEncoder {
-    public static Image encodeLossy(NativeBuffer pixels, int width, int height, int maxWidth, int maxHeight) throws IOException {
+/** Native image encoder. Minecraft NativeImage access stays in client adapters. */
+public final class ImageEncoder {
+    private ImageEncoder() {
+    }
+
+    public static Image encodeLossy(NativeBuffer pixels, int width, int height,
+                                    int maxWidth, int maxHeight) throws IOException {
         validatePixelBuffer(pixels.size(), width, height);
         return encode(pixels.ptr(), pixels, width, height, false, maxWidth, maxHeight);
     }
 
-    public static Image encodeLossless(NativeBuffer pixels, int width, int height) throws IOException {
+    public static Image encodeLossless(NativeBuffer pixels, int width, int height)
+            throws IOException {
         validatePixelBuffer(pixels.size(), width, height);
         return encode(pixels.ptr(), pixels, width, height, true, 0, 0);
     }
 
-    public static Image encodeLossy(NativeImage image, int maxWidth, int maxHeight) throws IOException {
-        if (image.format() != NativeImage.Format.RGBA) {
-            throw new UnsupportedOperationException("Image format not supported");
-        }
-        var accessor = (NativeImageAccessor) (Object) image;
-        validatePixelBuffer(accessor.kinetic$size(), image.getWidth(), image.getHeight());
-        return encode(accessor.kinetic$pixels(), image, image.getWidth(), image.getHeight(),
-                false, maxWidth, maxHeight);
+    /** Client adapter entry point; owner keeps the client pixel allocation alive. */
+    public static Image encodeLossy(long pixels, Object owner, int width, int height,
+                                    int maxWidth, int maxHeight) throws IOException {
+        validatePixelBuffer(requiredPixelBytes(width, height), width, height);
+        return encode(pixels, owner, width, height, false, maxWidth, maxHeight);
     }
 
-    public static Image encodeLossless(NativeImage image) throws IOException {
-        if (image.format() != NativeImage.Format.RGBA) {
-            throw new UnsupportedOperationException("Image format not supported");
-        }
-        var accessor = (NativeImageAccessor) (Object) image;
-        validatePixelBuffer(accessor.kinetic$size(), image.getWidth(), image.getHeight());
-        return encode(accessor.kinetic$pixels(), image, image.getWidth(), image.getHeight(),
-                true, 0, 0);
+    /** Client adapter entry point; owner keeps the client pixel allocation alive. */
+    public static Image encodeLossless(long pixels, Object owner, int width, int height)
+            throws IOException {
+        validatePixelBuffer(requiredPixelBytes(width, height), width, height);
+        return encode(pixels, owner, width, height, true, 0, 0);
     }
 
     private static Image encode(long pixels, Object pixelsOwner, int width, int height,
@@ -52,13 +50,18 @@ public class ImageEncoder {
                 Reference.reachabilityFence(dst);
             }
             if (result == 0) {
-                throw new IOException("Failed to encode lossy image");
+                throw new IOException("Failed to encode image");
             }
-            width  = (int) ((result >>> 48) & 0xFFFFL);
-            height = (int) ((result >>> 32) & 0xFFFFL);
+            var resultWidth = (int) ((result >>> 48) & 0xFFFFL);
+            var resultHeight = (int) ((result >>> 32) & 0xFFFFL);
             var format = (int) ((result >>> 28) & 0xFL);
-            var size   = (int) (result & 0x0FFFFFFFL);
-            return new Image(Image.Format.VALUES.get(format), width, height, dstScope.release().slice(0, size));
+            var size = (int) (result & 0x0FFFFFFFL);
+            if (format < 0 || format >= Image.Format.VALUES.size()
+                    || size <= 0 || size > dst.size()) {
+                throw new IOException("Native image encoder returned invalid metadata");
+            }
+            return new Image(Image.Format.VALUES.get(format), resultWidth, resultHeight,
+                    dstScope.release().slice(0, size));
         }
     }
 
@@ -69,13 +72,13 @@ public class ImageEncoder {
     }
 
     private static long requiredPixelBytes(int width, int height) {
-        if (width < 0 || height < 0) {
+        if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("Invalid image dimensions");
         }
         return Math.multiplyExact(Math.multiplyExact((long) width, height), 4L);
     }
 
     private static native long nEncode(long pixels, int width, int height,
-                                             long dst, long dst_size,
-                                             boolean lossless, int maxWidth, int maxHeight);
+                                       long dst, long dst_size,
+                                       boolean lossless, int maxWidth, int maxHeight);
 }

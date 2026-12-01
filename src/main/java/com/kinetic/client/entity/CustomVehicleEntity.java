@@ -103,6 +103,21 @@ public class CustomVehicleEntity extends CustomEntity<Entity> {
     }
 
     @Override
+    public Animation requestAnimation(String name) {
+        return vehicleResources.animations().request(name);
+    }
+
+    @Override
+    public boolean hasAnimation(String name) {
+        return vehicleResources.animations().hasName(name);
+    }
+
+    @Override
+    public boolean isAnimationRequestPending(String name) {
+        return vehicleResources.animations().isRequestPending(name);
+    }
+
+    @Override
     public @Nullable AnimationControllerData getAnimationControllerData(String animationControllerName) {
         return vehicleResources.controllers().get(animationControllerName);
     }

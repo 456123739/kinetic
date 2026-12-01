@@ -92,7 +92,7 @@ public final class PreviewStore {
                 // Full decode is the image-validity boundary.
             }
             if (image.format() == Image.Format.RGBA) {
-                try (var pixels = image.data().acquireNative();
+                try (var pixels = image.decodeToBuffer();
                      var encoded = ImageEncoder.encodeLossless(
                              pixels, image.width(), image.height())) {
                     return encoded(encoded);

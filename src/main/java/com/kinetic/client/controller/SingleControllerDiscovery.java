@@ -31,10 +31,8 @@ public class SingleControllerDiscovery<T extends CustomEntity<?>, TModel> implem
         } else if (assets.eventHandlers().containsKey(scriptName)) {
             accept = true;
         } else if (animationNames != null) {
-            var animations = resourceAdapter.getAnimations(model, assets);
             for (String animationName : animationNames) {
-                var anim = animations.get(animationName);
-                if (anim != null && !anim.isEmpty()) {
+                if (resourceAdapter.hasAnimation(model, assets, animationName)) {
                     accept = true;
                     break;
                 }

@@ -100,7 +100,7 @@ public class AssetContainerWriter implements AutoCloseable {
             encoding = "zstd";
             decodeSize = buffer.size();
             storedBuffer = Zstd.compressAndHash(
-                    buffer, hash, BufferType.NATIVE, compressLevel);
+                    buffer, hash, BufferType.ARRAY, compressLevel);
         } else {
             Blake3.computeHash(buffer, hash);
             storedBuffer = buffer.acquire();

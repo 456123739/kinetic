@@ -95,11 +95,9 @@ public final class KineticRagdollRenderer {
     /** 已经就重复问题告过警的实体，避免每帧刷屏。 */
     private static final java.util.Set<Integer> DUPLICATE_FRAMES =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
-    /** 停滞判定用的上一帧躯干位置与连续不变计数。 */
-    private static org.joml.Vector3f STALL_LAST_TORSO;
-    private static int STALL_SAMPLES;
-    private static final java.util.Set<Integer> STALL_WARNED =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Per-ragdoll stall sampling; never share frame samples across different corpses. */
+    private static final Map<Integer, StallSample> STALL_SAMPLES = new HashMap<>();
+    private record StallSample(org.joml.Vector3f torso, int frames) {}
 
     private KineticRagdollRenderer() {
     }
@@ -139,6 +137,90 @@ public final class KineticRagdollRenderer {
             // 能力可能正处于半重置状态：捕获失败只意味着退回实时能力绘制，绝不能打断客户端 tick。
             Kinetic.LOGGER.warn("Failed to capture the KINETIC death pose of {}",
                     player.getName().getString(), failure);
+        }
+    }
+
+    private static Quaternionf providerBase(AbstractClientPlayer player) {
+        return new Quaternionf().rotationXYZ(player.getXRot() * Mth.DEG_TO_RAD,
+                (180f - player.yBodyRot) * Mth.DEG_TO_RAD, 0f);
+    }
+
+    /** Six evaluated orientations, including animated parent chains; null when no KINETIC pose exists. */
+    @Nullable
+    static float[][] capturedProviderAngles(AbstractClientPlayer player) {
+        var captured = CAPTURED.get(player.getId());
+        if (captured == null) {
+            return null;
+        }
+        var names = new String[]{"AllBody", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg"};
+        var source = captured.source();
+        var rest = new com.kinetic.geckolib3.model.AnimatedGeoModel(source);
+        try (var currentState = com.kinetic.natives.render.NativeModelState.create();
+             var restState = com.kinetic.natives.render.NativeModelState.create()) {
+            if (!currentState.extract(source.bakedModel(), captured.attributes())
+                    || !restState.extract(source.bakedModel(), rest.getBoneAttributes())) {
+                return null;
+            }
+            var result = new float[names.length][3];
+            for (int part = 0; part < names.length; part++) {
+                int index = -1;
+                for (int bone = 0; bone < source.sortedBones().size(); bone++) {
+                    if (names[part].equals(source.sortedBones().get(bone).name())) {
+                        index = bone;
+                        break;
+                    }
+                }
+                if (index < 0) {
+                    return null;
+                }
+                var angles = DeathPoseProjection.providerAngles(
+                        currentState.getBonePoses().getPose(index, new org.joml.Matrix4f()),
+                        restState.getBonePoses().getPose(index, new org.joml.Matrix4f()),
+                        providerBase(player));
+                result[part][0] = angles.x;
+                result[part][1] = angles.y;
+                result[part][2] = angles.z;
+            }
+            return result;
+        }
+    }
+
+    /** World-relative centers and absolute rotations for provider placement (player position is origin). */
+    @Nullable
+    static float[][] capturedProviderPlacement(AbstractClientPlayer player) {
+        var captured = CAPTURED.get(player.getId());
+        if (captured == null) return null;
+        String[] names = {"AllBody", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg"};
+        float[] centerY = {6f, 4f, -6f, -6f, -6f, -6f};
+        var rest = new com.kinetic.geckolib3.model.AnimatedGeoModel(captured.source());
+        var providerBase = new org.joml.Quaternionf().rotationXYZ(player.getXRot() * Mth.DEG_TO_RAD,
+                (180f - player.yBodyRot) * Mth.DEG_TO_RAD, 0f);
+        var world = new Matrix4f().rotation(providerBase)
+                .scale(captured.widthScale(), captured.heightScale(), captured.widthScale());
+        try (var currentState = com.kinetic.natives.render.NativeModelState.create();
+             var restState = com.kinetic.natives.render.NativeModelState.create()) {
+            if (!currentState.extract(captured.source().bakedModel(), captured.attributes())
+                    || !restState.extract(captured.source().bakedModel(), rest.getBoneAttributes())) return null;
+            var result = new float[6][7];
+            for (int part = 0; part < names.length; part++) {
+                int index = -1;
+                for (int bone = 0; bone < captured.source().sortedBones().size(); bone++) {
+                    if (names[part].equals(captured.source().sortedBones().get(bone).name())) { index = bone; break; }
+                }
+                if (index < 0) return null;
+                var bone = captured.source().sortedBones().get(index);
+                var current = currentState.getBonePoses().getPose(index, new Matrix4f());
+                var initial = restState.getBonePoses().getPose(index, new Matrix4f());
+                var center = new org.joml.Vector3f(bone.pivot()).add(0f, centerY[part], 0f).div(16f);
+                current.transformPosition(center);
+                world.transformPosition(center);
+                var currentRotation = current.getUnnormalizedRotation(new org.joml.Quaternionf()).normalize();
+                var initialRotation = initial.getUnnormalizedRotation(new org.joml.Quaternionf()).normalize();
+                var delta = currentRotation.mul(initialRotation.invert());
+                var rotation = new org.joml.Quaternionf(providerBase).mul(delta);
+                result[part] = new float[]{center.x, center.y, center.z, rotation.x, rotation.y, rotation.z, rotation.w};
+            }
+            return result;
         }
     }
 
@@ -204,6 +286,7 @@ public final class KineticRagdollRenderer {
             // 全部原生状态与捕获快照，否则它们会一直留到下一个世界的第一帧。
             clearStates();
             CAPTURED.clear();
+            STALL_SAMPLES.clear();
             RagdollifiedCompat.clearPresence();
             return;
         }
@@ -429,20 +512,16 @@ public final class KineticRagdollRenderer {
         // 物理是否真的在推进：我们每帧都在重建（settled=false），但躯干位置一直没变。
         // 这时画面是"立着的死姿"，而问题不在 KINETIC 的绘制，而是提供方的刚体没被推进。
         var torsoPositionNow = positions[com.raiiiden.ragdollified.RagdollPart.TORSO.index];
-        if (!settled && STALL_LAST_TORSO != null
-                && STALL_LAST_TORSO.distanceSquared(torsoPositionNow) < 1.0e-8f) {
-            if (++STALL_SAMPLES == 40 && STALL_WARNED.add(ragdollId)) {
-                Kinetic.LOGGER.warn("[Ragdollified] ragdoll {}: torso has not moved for ~2s while we were "
-                        + "rebuilding every frame; the provider's bodies are not being advanced",
-                        ragdollId);
-            }
-        } else {
-            STALL_SAMPLES = 0;
+        var previousSample = STALL_SAMPLES.get(ragdollId);
+        int stalledFrames = !settled && previousSample != null
+                && previousSample.torso().distanceSquared(torsoPositionNow) < 1.0e-8f
+                ? previousSample.frames() + 1 : 0;
+        STALL_SAMPLES.put(ragdollId,
+                new StallSample(new org.joml.Vector3f(torsoPositionNow), stalledFrames));
+        if (stalledFrames == 100) {
+            Kinetic.LOGGER.warn("[Ragdollified] ragdoll {}: torso position unchanged for about 5 seconds "
+                    + "while rebuilding every frame", ragdollId);
         }
-        if (STALL_LAST_TORSO == null) {
-            STALL_LAST_TORSO = new org.joml.Vector3f();
-        }
-        STALL_LAST_TORSO.set(torsoPositionNow);
 
         // 判别用：躯干是否在动、各刚体是否在动、以及本帧是否走了"静止复用"快路径。
         // 若躯干与四肢位置几乎不变而画面立着，说明提供方的物理没有推进；
@@ -591,7 +670,7 @@ public final class KineticRagdollRenderer {
                              PoseStack poseStack, MultiBufferSource buffers,
                              net.minecraft.world.phys.Vec3 camera,
                              RagdollTransform torso) {
-        var rotation = state.partRotations()[com.raiiiden.ragdollified.RagdollPart.TORSO.index];
+        var rotation = state.renderRotation(new org.joml.Quaternionf());
 
         poseStack.pushPose();
         try {
@@ -675,7 +754,7 @@ public final class KineticRagdollRenderer {
             return null;
         }
 
-        var torso = state.partRotations()[com.raiiiden.ragdollified.RagdollPart.TORSO.index];
+        var torso = state.renderRotation(new org.joml.Quaternionf());
         var modelToWorld = new Matrix4f()
                 .translation(state.hipsX(), state.hipsY(), state.hipsZ())
                 .rotate(torso)

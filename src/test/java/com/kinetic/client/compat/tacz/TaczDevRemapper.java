@@ -36,10 +36,13 @@ final class TaczDevRemapper extends ClassLoader {
                         CLASSES.put(parts[0], parts[1]);
                     }
                 } else if (line.startsWith("MD: ")) {
-                    // MD: owner/name (desc) target/name (desc)
-                    var parts = line.substring(4).split(" ");
+                    // SRG: owner/name descriptor target/name descriptor. Key by owner/name:
+                    // remapped development descriptors can differ under Parchment names (for example
+                    // Direction#step's Vector3f return), while invocation descriptors must stay intact.
+                    var parts = line.substring(4).trim().split("\\s+");
                     if (parts.length >= 4) {
-                        MEMBERS.put(parts[0] + parts[1], parts[2]);
+                        MEMBERS.put(parts[0], parts[2]);
+                        MEMBERS.put(parts[0] + " " + parts[1], parts[2]);
                     }
                 } else if (line.startsWith("FD: ")) {
                     // FD: owner/name target/name
@@ -96,15 +99,29 @@ final class TaczDevRemapper extends ClassLoader {
                         super.visitMethod(access, methodName, descriptor, signature, exceptions)) {
                     @Override
                     public void visitMethodInsn(int opcode, String owner, String method,
-                                                String desc, boolean isInterface) {
-                        var remapped = MEMBERS.get(owner + "/" + method + desc);
-                        if (remapped == null) {
-                            super.visitMethodInsn(opcode, remapClass(owner), method, desc, isInterface);
+                                                String descriptor, boolean isInterface) {
+                        // The SRG table key is owner/name (descriptor is a separate token).
+                        // TaCZ's Direction#step call may carry a Parchment return descriptor,
+                        // so resolve by the unique SRG owner/name mapping and retain the callsite descriptor.
+                        var mapped = MEMBERS.get(owner + "/" + method + " " + descriptor);
+                        if (mapped == null) {
+                            mapped = MEMBERS.get(owner + "/" + method);
+                        }
+                        if (mapped == null) {
+                            String ownerPrefix = owner + "/" + method + " ";
+                            var candidates = MEMBERS.entrySet().stream()
+                                    .filter(entry -> entry.getKey().startsWith(ownerPrefix))
+                                    .map(Map.Entry::getValue).distinct().toList();
+                            if (candidates.size() == 1) {
+                                mapped = candidates.get(0);
+                            }
+                        }
+                        if (mapped != null) {
+                            int slash = mapped.lastIndexOf('/');
+                            super.visitMethodInsn(opcode, remapClass(mapped.substring(0, slash)),
+                                    mapped.substring(slash + 1), descriptor, isInterface);
                         } else {
-                            var slash = remapped.lastIndexOf('/');
-                            super.visitMethodInsn(opcode,
-                                    remapClass(remapped.substring(0, slash)),
-                                    remapped.substring(slash + 1), desc, isInterface);
+                            super.visitMethodInsn(opcode, remapClass(owner), method, descriptor, isInterface);
                         }
                     }
 

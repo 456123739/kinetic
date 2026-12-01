@@ -19,7 +19,7 @@
 | D-MIGRATION | [DD.semantic-freeze-at-export](../../product-decisions/decisions/model-compatibility.md#ddsemantic-freeze-at-export)：单向迁移保留可解释行为 |
 | D-SOUND | [DD.model-sounds-are-observable-content](../../product-decisions/decisions/model-sound.md#ddmodel-sounds-are-observable-content)：有效模型声音形成实际播放结果并局部隔离失败 |
 | D-IMAGE | [DD.compression-preserves-model-meaning](../../product-decisions/decisions/image-policy.md#ddcompression-preserves-model-meaning)：压缩降低重复分发成本并保真 |
-| D-GUI | [DD.visual-model-selection](../../product-decisions/decisions/selection-and-attribution.md#ddvisual-model-selection)：GUI 浏览并发起选择 |
+| D-GUI | [DD.visual-model-selection](../../product-decisions/decisions/selection-and-attribution.md#ddvisual-model-selection)：自动皮肤适配 + 服务端裁决；模型列表 GUI 已于 2026-11-30 删除 |
 | D-DEFAULT | [DD.default-model-is-reliability-baseline](../../product-decisions/decisions/model-fallback.md#dddefault-model-is-reliability-baseline)：兜底内容提前闭合 |
 | D-FALLBACK | [DD.default-model-is-reliability-baseline](../../product-decisions/decisions/model-fallback.md#dddefault-model-is-reliability-baseline)：Humanoid 默认基线 |
 | D-HOST-FALLBACK | [DD.default-model-is-reliability-baseline](../../product-decisions/decisions/model-fallback.md#dddefault-model-is-reliability-baseline)：其他目标恢复宿主 |
@@ -57,9 +57,9 @@
 | A-NATIVE | Java 领域/宿主 owner、native 计算与顶点 bytes，经 JNI 交接；[迁移理由](../../migration-overview.md#迁移方向)减少 native 业务 authority。为何 CPU renderer 必须采用当前策略没有独立性能比较。 |
 | A-CAPTURE | Scan 与 compile 分阶段消费可变来源；AP-01 用冻结 VFS 及同一 parser 解决来源漂移与双解析器风险；[capture 理由](../../architecture/model-management/design-rationale.md#capture-复用同一解析路径)。 |
 | A-IMAGE | 转换按用途处理图片：raw 与 legacy 都复用合法既有压缩表示，只对 PNG 或 RGBA32 进入重编码；成功结果不以体积比较回退，raw 的可处理 codec I/O 失败保留原图，legacy 的编码/round-trip 失败终止该 source；[转换](../../architecture/asset-pipeline/conversion-and-export.md#图像处理的位置)。 |
-| A-PAGE | 页面作为有限异步需求 owner，内部重建保持同一页面意图；[展示架构](../../architecture/client-presentation/README.md)。 |
-| A-PREVIEW | 卡片 preview-first；连续 hover 0.3 秒后才探测 cache-only target，展示图独立取得；[展示架构](../../architecture/client-presentation/README.md)。真实 3D 改善选模的理由仍为 Inference。 |
-| A-CONTINUOUS-DEMAND | 页面、hover 与实体各自只保存当前意图和连续起点；缺件 presentation/entity 超过 0.7 秒、hover 超过 0.3 秒才提交对应工作；[展示架构](../../architecture/client-presentation/README.md)与[失败恢复](../../architecture/model-management/failure-and-recovery.md)。 |
+| A-PAGE | **Retired 2026-11-30**：模型列表/预览 GUI 删除，页面需求 owner 不存在；[展示架构](../../architecture/client-presentation/README.md)。 |
+| A-PREVIEW | **Retired 2026-11-30**：卡片/preview GUI 删除；[展示架构](../../architecture/client-presentation/README.md)。 |
+| A-CONTINUOUS-DEMAND | 页面/hover 部分已随 GUI 退休；实体资源仍只保存当前意图和连续起点，缺件超过 0.7 秒才提交；[展示架构](../../architecture/client-presentation/README.md)与[失败恢复](../../architecture/model-management/failure-and-recovery.md)。 |
 | A-DIRECT-ADMISSION | Schema 接受合法无图容器，只有 resolver 已知的 direct 成品在目录准入时强制完整内嵌 preview；[转换与导出](../../architecture/asset-pipeline/conversion-and-export.md#preview-取得与显式-export)。 |
 | A-PREVIEW-CACHE | 独立 preview 只按 `ContainerId` 弱关联，坏读不删除、验证后原子覆盖，日常取得不回写容器；[存储](../../architecture/model-management/storage-and-cache.md)。 |
 | A-NOTIFY | Server 事实先提交，collection full/delta best-effort，无 ACK/history/rollback/resync；[通知理由](../../architecture/network/design-rationale.md#游戏事实与观测机会先于通知结果)。 |

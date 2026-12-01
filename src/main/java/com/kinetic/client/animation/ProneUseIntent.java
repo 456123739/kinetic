@@ -50,11 +50,8 @@ public final class ProneUseIntent {
         if (Minecraft.getInstance().player != player) {
             return;
         }
-        // 只在趴着时记录：站着时 isUsingItem 本身可靠，不必也不该扩大这条回退的适用范围。
-        // 这样"趴着右键方块"这类误触最多只是短暂的蓄力姿势，不会影响站姿行为。
-        if (!ProneAction.isProne(player)) {
-            return;
-        }
+        // 按下键的这一刻玩家可能还没完成爬行姿态切换；记录意图而不是当场要求 isProne。
+        // 真正消费它的 PronePredicate 本来就只在趴姿里运行，因此站着记录不会改变站姿行为。
         ENTRIES.put(player, new Entry(stack.getItem(), player.tickCount));
     }
 

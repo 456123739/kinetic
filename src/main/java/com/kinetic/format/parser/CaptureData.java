@@ -1,6 +1,7 @@
 package com.kinetic.format.parser;
 
-import com.kinetic.buffer.NativeBuffer;
+import com.kinetic.buffer.ArrayBuffer;
+import com.kinetic.buffer.UniBuffer;
 import com.kinetic.format.vfs.VirtualFileSystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -23,7 +24,7 @@ public interface CaptureData extends AutoCloseable {
 final class CapturedSourceData implements CaptureData, VirtualFileSystem {
     private final Map<String, DirectoryEntries> directories = new HashMap<>();
     private final Set<String> sourceFiles = new HashSet<>();
-    private final Map<String, NativeBuffer> capturedFiles = new HashMap<>();
+    private final Map<String, byte[]> capturedFiles = new HashMap<>();
     private VirtualFileSystem source;
     private State state = State.CAPTURING;
 
@@ -67,7 +68,7 @@ final class CapturedSourceData implements CaptureData, VirtualFileSystem {
     }
 
     @Override
-    public @Nullable NativeBuffer getFile(String fileName) {
+    public @Nullable UniBuffer getFile(String fileName) {
         checkOpen();
         var path = portablePath(fileName);
         if (!sourceFiles.contains(path)) {
@@ -83,10 +84,13 @@ final class CapturedSourceData implements CaptureData, VirtualFileSystem {
             if (borrowed == null) {
                 throw new IllegalStateException("Listed file disappeared during capture: " + path);
             }
-            captured = borrowed.copy();
-            capturedFiles.put(path, captured);
+            var copy = borrowed.nio().duplicate();
+            var bytes = new byte[copy.remaining()];
+            copy.get(bytes);
+            capturedFiles.put(path, bytes);
+            captured = bytes;
         }
-        return new ReadOnlyBorrow(captured);
+        return new ReadOnlyArrayBorrow(ArrayBuffer.borrow(captured));
     }
 
     @Override
@@ -97,22 +101,7 @@ final class CapturedSourceData implements CaptureData, VirtualFileSystem {
         state = State.CLOSED;
         source = null;
 
-        Throwable failure = null;
-        for (var captured : capturedFiles.values()) {
-            try {
-                captured.close();
-            } catch (Throwable error) {
-                if (failure == null) {
-                    failure = error;
-                } else {
-                    failure.addSuppressed(error);
-                }
-            }
-        }
         capturedFiles.clear();
-        if (failure != null) {
-            rethrow(failure);
-        }
     }
 
     private void snapshotDirectory(String path) {
@@ -204,38 +193,57 @@ final class CapturedSourceData implements CaptureData, VirtualFileSystem {
         }
     }
 
-    private static void rethrow(Throwable failure) {
-        if (failure instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        if (failure instanceof Error error) {
-            throw error;
-        }
-        throw new IllegalStateException("Failed to close capture data", failure);
-    }
-
     private record DirectoryEntries(String[] files, String[] directories) {
     }
 
-    private record ReadOnlyBorrow(NativeBuffer underlying) implements NativeBuffer {
-        @Override
-        public long ptr() {
-            return underlying.ptr();
+    /** Read-only borrowed heap view that remains recognizable by JNI buffer dispatch. */
+    private static final class ReadOnlyArrayBorrow implements com.kinetic.buffer.ArrayBuffer {
+        private final com.kinetic.buffer.ArrayBuffer underlying;
+
+        private ReadOnlyArrayBorrow(com.kinetic.buffer.ArrayBuffer underlying) {
+            this.underlying = underlying;
         }
 
         @Override
-        public NativeBuffer slice(int offset, int size) {
-            return new ReadOnlyBorrow(underlying.slice(offset, size));
+        public com.kinetic.buffer.ArrayBuffer slice(int offset, int size) {
+            return new ReadOnlyArrayBorrow(underlying.slice(offset, size));
         }
 
         @Override
-        public NativeBuffer acquire() {
+        public com.kinetic.buffer.ArrayBuffer acquire() {
             return underlying.copy();
         }
 
         @Override
-        public NativeBuffer borrow() {
-            return new ReadOnlyBorrow(underlying);
+        public com.kinetic.buffer.ArrayBuffer borrow() {
+            return new ReadOnlyArrayBorrow(underlying.borrow());
+        }
+
+        @Override
+        public com.kinetic.buffer.ArrayBuffer copy() {
+            return underlying.copy();
+        }
+
+        @Override
+        public byte[] array() {
+            var bytes = new byte[size()];
+            underlying.nio().get(bytes);
+            return bytes;
+        }
+
+        @Override
+        public int arrayOffset() {
+            return 0;
+        }
+
+        @Override
+        public com.kinetic.buffer.BufferType type() {
+            return com.kinetic.buffer.BufferType.ARRAY;
+        }
+
+        @Override
+        public com.kinetic.buffer.NativeBuffer acquireNative() {
+            return underlying.acquireNative();
         }
 
         @Override

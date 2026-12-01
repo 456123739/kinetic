@@ -2,7 +2,7 @@
 
 进程级 `ReloadableModelCatalog` 是 local content 的唯一 writer。构造只安装 intrinsic default 与 builtin 描述，不扫描普通目录、不访问 shared converted；client join 或 server start 在取得 converted 消费资格后调用 `startScanning()`。后续 watcher 和显式 reload 只请求同一入口；同一时刻最多一个 active scan，重入返回 `BUSY`。
 
-Catalog、client runtime 与 server runtime 各有独立有限执行容量。每个 worker task 接受冻结输入并连续执行一条 worker-safe、有限、不会等待 owner thread、其他 worker、网络或 host callback 的处理链。跨 owner queue 只运输 immutable terminal fact；长期业务状态由对应 owner 的 tick 提交。Host publication 已完成后可以产生新的独立工作，但原 worker 必须已经终态。
+Catalog、client runtime 与 server runtime 各有独立有限执行容量。每个 worker task 接受冻结输入并连续执行一条 worker-safe、有限、不会等待 owner thread、其他 worker、网络或 host callback 的处理链。客户端模型 bootstrap 的常驻 worker 数按可用处理器限制在 2 到 4 个，避免高核机器把 native bake、解码和 I/O 峰值线性放大；这不是 FPS 或 startup 时间的实机保证。跨 owner queue 只运输 immutable terminal fact；长期业务状态由对应 owner 的 tick 提交。Host publication 已完成后可以产生新的独立工作，但原 worker 必须已经终态。
 
 ## 增量 scan
 

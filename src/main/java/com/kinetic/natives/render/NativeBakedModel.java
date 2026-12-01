@@ -4,13 +4,11 @@ import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.buffer.NativeBuffer;
 import com.kinetic.buffer.UniBuffer;
 import com.kinetic.buffer.annotation.Owned;
-import com.kinetic.mixin.client.NativeImageAccessor;
 import com.kinetic.natives.NativeObject;
 import com.kinetic.natives.buffer.BufferArgument;
 import com.kinetic.natives.buffer.NativeHeapBuffer;
 import com.kinetic.proto.mixel.asset.model.data.GeoModel;
 import com.kinetic.util.ProtoUtil;
-import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
 import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
@@ -221,29 +219,43 @@ public final class NativeBakedModel extends NativeObject {
 
     @Owned
     public static BakeResult bake(GeoModel model,
-                                  NativeImage texture, int originVersion,
+                                  NativeBuffer texturePixels, int textureWidth,
+                                  int textureHeight, int originVersion,
                                   boolean forceCulling, boolean forceTranslucent,
                                   boolean hasPbr) throws IOException {
         try (var modelData = ArrayBuffer.allocateWithScope(model.getSerializedSize())) {
             model.writeTo(ProtoUtil.sink(modelData.get()));
-            return bake(modelData.get(), boneCount(model), texture, originVersion,
+            return bakeNative(modelData.get(), boneCount(model), texturePixels.ptr(),
+                    texturePixels, textureWidth, textureHeight, originVersion,
                     forceCulling, forceTranslucent, hasPbr);
         }
     }
 
+    /** Client adapter entry point; the owner is kept alive while native bake reads pixels. */
+    @Owned
+    public static BakeResult bake(GeoModel model, long texturePtr, Object textureOwner,
+                                  int textureWidth, int textureHeight, int originVersion,
+                                  boolean forceCulling, boolean forceTranslucent,
+                                  boolean hasPbr) throws IOException {
+        try (var modelData = ArrayBuffer.allocateWithScope(model.getSerializedSize())) {
+            model.writeTo(ProtoUtil.sink(modelData.get()));
+            return bake(modelData.get(), boneCount(model), texturePtr, textureOwner,
+                    textureWidth, textureHeight, originVersion, forceCulling,
+                    forceTranslucent, hasPbr);
+        }
+    }
+
+    /** Client adapter entry point; the owner is kept alive while native bake reads pixels. */
     @Owned
     public static BakeResult bake(UniBuffer modelData, int boneCount,
-                                  NativeImage texture, int originVersion,
-                                  boolean forceCulling, boolean forceTranslucent,
-                                  boolean hasPbr) {
-        if (texture.format() != NativeImage.Format.RGBA) {
-            throw new IllegalArgumentException("Texture format not supported");
-        }
-        var accessor = (NativeImageAccessor) (Object) texture;
-        validateTextureSize(accessor.kinetic$size(), texture.getWidth(), texture.getHeight());
-        return bake(modelData, boneCount, accessor.kinetic$pixels(), texture,
-                texture.getWidth(), texture.getHeight(), originVersion,
-                forceCulling, forceTranslucent, hasPbr);
+                                  long texturePtr, Object textureOwner,
+                                  int textureWidth, int textureHeight,
+                                  int originVersion, boolean forceCulling,
+                                  boolean forceTranslucent, boolean hasPbr) {
+        validateTextureDimensions(textureWidth, textureHeight);
+        return bakeNative(modelData, boneCount, texturePtr, textureOwner,
+                textureWidth, textureHeight, originVersion, forceCulling,
+                forceTranslucent, hasPbr);
     }
 
     @Owned
@@ -262,12 +274,12 @@ public final class NativeBakedModel extends NativeObject {
                                   boolean forceCulling,
                                   boolean forceTranslucent, boolean hasPbr) {
         validateTextureSize(texturePixels.size(), textureWidth, textureHeight);
-        return bake(modelData, boneCount, texturePixels.ptr(), texturePixels,
+        return bakeNative(modelData, boneCount, texturePixels.ptr(), texturePixels,
                 textureWidth, textureHeight, originVersion, forceCulling,
                 forceTranslucent, hasPbr);
     }
 
-    private static BakeResult bake(UniBuffer modelData, int boneCount,
+    private static BakeResult bakeNative(UniBuffer modelData, int boneCount,
                                    long texturePtr, Object textureOwner,
                                    int textureWidth, int textureHeight,
                                    int originVersion, boolean forceCulling,
@@ -311,17 +323,17 @@ public final class NativeBakedModel extends NativeObject {
         return new ReadResult(new NativeBakedModel(ptr), sortedBoneIndices);
     }
 
-    public static boolean tryBake(UniBuffer modelData, NativeImage texture,
+    public static boolean tryBake(GeoModel model,
+                                  long texturePtr, Object textureOwner,
+                                  int textureWidth, int textureHeight,
                                   int originVersion, boolean forceCulling,
-                                  boolean forceTranslucent, boolean hasPbr) {
-        if (texture.format() != NativeImage.Format.RGBA) {
-            throw new IllegalArgumentException("Texture format not supported");
+                                  boolean forceTranslucent, boolean hasPbr)
+            throws IOException {
+        try (var modelData = ArrayBuffer.allocateWithScope(model.getSerializedSize())) {
+            model.writeTo(ProtoUtil.sink(modelData.get()));
+            return tryBake(modelData.get(), texturePtr, textureOwner, textureWidth,
+                    textureHeight, originVersion, forceCulling, forceTranslucent, hasPbr);
         }
-        var accessor = (NativeImageAccessor) (Object) texture;
-        validateTextureSize(accessor.kinetic$size(), texture.getWidth(), texture.getHeight());
-        return tryBake(modelData, accessor.kinetic$pixels(), texture, texture.getWidth(),
-                texture.getHeight(), originVersion, forceCulling,
-                forceTranslucent, hasPbr);
     }
 
     public static boolean tryBake(GeoModel model,
@@ -343,12 +355,22 @@ public final class NativeBakedModel extends NativeObject {
                                   int originVersion, boolean forceCulling,
                                   boolean forceTranslucent, boolean hasPbr) {
         validateTextureSize(texturePixels.size(), textureWidth, textureHeight);
-        return tryBake(modelData, texturePixels.ptr(), texturePixels,
+        return tryBakeNative(modelData, texturePixels.ptr(), texturePixels,
                 textureWidth, textureHeight, originVersion, forceCulling,
                 forceTranslucent, hasPbr);
     }
 
-    private static boolean tryBake(UniBuffer modelData, long texturePtr,
+    /** Client adapter entry point; the owner is kept alive while native validation reads pixels. */
+    public static boolean tryBake(UniBuffer modelData, long texturePtr, Object textureOwner,
+                                  int textureWidth, int textureHeight,
+                                  int originVersion, boolean forceCulling,
+                                  boolean forceTranslucent, boolean hasPbr) {
+        validateTextureDimensions(textureWidth, textureHeight);
+        return tryBakeNative(modelData, texturePtr, textureOwner, textureWidth,
+                textureHeight, originVersion, forceCulling, forceTranslucent, hasPbr);
+    }
+
+    private static boolean tryBakeNative(UniBuffer modelData, long texturePtr,
                                    Object textureOwner, int textureWidth,
                                    int textureHeight, int originVersion,
                                    boolean forceCulling,
@@ -377,10 +399,14 @@ public final class NativeBakedModel extends NativeObject {
         }
     }
 
-    private static void validateTextureSize(long size, int width, int height) {
-        if (width < 0 || height < 0) {
+    private static void validateTextureDimensions(int width, int height) {
+        if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("Invalid texture dimensions");
         }
+    }
+
+    private static void validateTextureSize(long size, int width, int height) {
+        validateTextureDimensions(width, height);
         var required = Math.multiplyExact(Math.multiplyExact((long) width, height), 4L);
         if (size < required) {
             throw new IllegalArgumentException("Texture buffer is too small");

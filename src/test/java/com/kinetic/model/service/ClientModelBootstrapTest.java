@@ -12,7 +12,10 @@ import com.kinetic.model.catalog.ReloadableModelCatalog;
 import com.kinetic.model.catalog.builtin.BuiltinModelCatalog;
 import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
 import com.kinetic.model.catalog.builtin.BuiltinModelMaterializer;
+import com.kinetic.proto.mixel.asset.model.data.Animation;
+import com.kinetic.util.ProtoUtil;
 import com.kinetic.model.catalog.client.ClientCatalogManager;
+import us.hebi.quickbuf.ProtoSource;
 import com.kinetic.model.catalog.content.DefaultAnimationKey;
 import com.kinetic.model.catalog.source.CatalogModelLocation;
 import com.kinetic.model.catalog.source.CatalogRootKind;
@@ -102,6 +105,37 @@ class ClientModelBootstrapTest {
         if (current != null) {
             current.close();
         }
+    }
+
+    @Test
+    void serializedDefaultAnimationsPreserveAllContractHashes() throws Exception {
+        var count = 0;
+        for (var targetView : defaultFixture.view().getRenderTargets()) {
+            var target = targetView.descriptor();
+            var definition = targetView.readDefinition(
+                    () -> false, defaultFixture.chunks());
+            for (var entry : definition.animationFiles().object2ObjectEntrySet()) {
+                for (var original : entry.getValue().animations()) {
+                    var bytes = ProtoUtil.serializeToArray(original);
+                    var restored = Animation.parseFrom(ProtoSource.newInstance(bytes));
+                    assertEquals(BuiltinModelMaterializer.payloadHash(original),
+                            BuiltinModelMaterializer.payloadHash(restored),
+                            target.targetId() + "/" + entry.getKey() + "/" + original.name());
+                    defaultContract.requireCurrent(target, entry.getKey(), restored);
+                    count++;
+                }
+            }
+        }
+        assertEquals(363, count);
+    }
+
+    @Test
+    void clientWorkerCountIsBoundedForLowAndHighCoreHosts() {
+        assertEquals(2, ClientModelService.clientWorkerCount(1));
+        assertEquals(2, ClientModelService.clientWorkerCount(2));
+        assertEquals(2, ClientModelService.clientWorkerCount(4));
+        assertEquals(4, ClientModelService.clientWorkerCount(8));
+        assertEquals(4, ClientModelService.clientWorkerCount(64));
     }
 
     @Test

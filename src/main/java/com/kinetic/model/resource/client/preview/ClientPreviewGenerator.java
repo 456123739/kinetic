@@ -16,7 +16,7 @@ import com.kinetic.model.resource.client.ResourceRequest;
 import com.kinetic.model.resource.client.render.ModelRenderTargetLoader;
 import com.kinetic.model.service.ModelExportService;
 import com.kinetic.model.storage.PreviewStore;
-import com.kinetic.natives.image.ImageEncoder;
+import com.kinetic.client.texture.ClientImageCodec;
 import com.kinetic.natives.image.ImageSource;
 import com.kinetic.util.Closeable;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -684,7 +684,7 @@ public final class ClientPreviewGenerator implements Closeable {
     }
 
     private static PreviewStore.EncodedPreview encode(NativeImage pixels) throws IOException {
-        try (var encoded = ImageEncoder.encodeLossy(
+        try (var encoded = ClientImageCodec.encodeLossy(
                 pixels, PreviewRenderHost.WIDTH, PreviewRenderHost.HEIGHT);
              var data = encoded.data().acquireArray()) {
             var bytes = Arrays.copyOfRange(data.array(), data.arrayOffset(),

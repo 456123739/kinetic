@@ -72,6 +72,11 @@ public class VehicleControllerCollection {
         }
 
         @Override
+        public boolean hasAnimation(VehicleModelResources model, CommonAsset assets, String name) {
+            return model.animations().hasName(name);
+        }
+
+        @Override
         public ConditionArmor getArmorCondition(VehicleModelResources model, CommonAsset assets) {
             return null;
         }

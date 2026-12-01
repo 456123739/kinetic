@@ -1,6 +1,7 @@
 package com.kinetic.model.resource.client.render;
 
 import com.kinetic.model.domain.Hash256;
+import com.kinetic.model.resource.client.AnimationStore;
 import com.kinetic.model.resource.client.ModelResourceFailureGate;
 import com.kinetic.model.storage.AtomicSharedCache;
 import com.kinetic.proto.mixel.asset.model.data.Animation;
@@ -43,6 +44,32 @@ class BakedAnimationCacheTest {
                 ignored -> ModelResourceFailureGate.none()))) {
             assertEquals(1, store.size());
             assertTrue(store.containsKey("parallel0"));
+        }
+    }
+
+    @Test
+    void residentBindingRetainsAllNamesAndBindsPayloadOnlyOnDemand() throws Exception {
+        var original = Animation.newBuilder().setName("walk").setLength(1.0f)
+                .setLoop(LoopType.LOOP_TYPE_LOOP).build();
+        var animations = List.of(Map.entry("main", AnimationFile.newBuilder()
+                .addAnimations(original).build()));
+        var observed = new java.util.ArrayList<Animation>();
+        var store = BakedAnimationCache.bindResident(animations,
+                (source, bound) -> observed.add(source));
+        try {
+            assertEquals(List.of("walk"), store.keySet().stream().sorted().toList());
+            assertEquals(AnimationStore.State.UNLOADED, store.state("walk"));
+            assertTrue(observed.isEmpty());
+
+            var bound = store.get("walk");
+
+            assertEquals("walk", bound.name);
+            assertEquals(AnimationStore.State.READY, store.state("walk"));
+            assertEquals(1, observed.size());
+            assertEquals("walk", observed.get(0).name());
+            assertEquals(original.length(), observed.get(0).length(), 0.0001f);
+        } finally {
+            store.close();
         }
     }
 
@@ -111,6 +138,18 @@ class BakedAnimationCacheTest {
                 containerId, "player/arm", textureHash));
         assertNotEquals(base, BakedModelCache.bakeHash(
                 containerId, "player/main", hash(4).bytes()));
+        assertNotEquals(base, BakedModelCache.bakeHash(
+                containerId, "player/main", textureHash,
+                BakeConstants.CURRENT_RAW_UV_VERSION + 1, false, false, false));
+        assertNotEquals(base, BakedModelCache.bakeHash(
+                containerId, "player/main", textureHash,
+                BakeConstants.CURRENT_RAW_UV_VERSION, true, false, false));
+        assertNotEquals(base, BakedModelCache.bakeHash(
+                containerId, "player/main", textureHash,
+                BakeConstants.CURRENT_RAW_UV_VERSION, false, true, false));
+        assertNotEquals(base, BakedModelCache.bakeHash(
+                containerId, "player/main", textureHash,
+                BakeConstants.CURRENT_RAW_UV_VERSION, false, false, true));
 
         var cacheRoot = temp.resolve("cache");
         var cache = new BakedModelCache(cacheRoot, new AtomicSharedCache(cacheRoot));

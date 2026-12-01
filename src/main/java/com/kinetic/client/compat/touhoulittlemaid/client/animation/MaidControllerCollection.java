@@ -110,6 +110,11 @@ public class MaidControllerCollection {
         }
 
         @Override
+        public boolean hasAnimation(PlayerModelResources model, CommonAsset assets, String name) {
+            return model.animations().hasName(name);
+        }
+
+        @Override
         public ConditionArmor getArmorCondition(PlayerModelResources model, CommonAsset assets) {
             return model.conditionManager().getArmor();
         }

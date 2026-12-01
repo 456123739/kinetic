@@ -19,9 +19,11 @@ class MinecraftStateHandlerTest {
         var variables = new Object2FloatOpenHashMap<String>();
         variables.put("query.test", 1.5F);
         var projectile = new ProjectileModelInfoCapability();
-        projectile.init(hash, variables);
+        assertTrue(projectile.initIfChanged(hash, variables));
         var vehicle = new VehicleModelInfoCapability();
-        vehicle.update(hash, variables);
+        assertTrue(vehicle.updateIfChanged(hash, variables));
+        assertTrue(!projectile.initIfChanged(hash, variables));
+        assertTrue(!vehicle.updateIfChanged(hash, variables));
 
         var projectileMessage = MinecraftStateHandler.projectile(7, projectile);
         var vehicleMessage = MinecraftStateHandler.vehicle(9, vehicle);

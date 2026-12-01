@@ -44,6 +44,12 @@ import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
 
 /** Owns render-target loading, lease retention, builtin initialization and catalog invalidation. */
 public final class ClientModelRenderTargetManager implements AutoCloseable {
+    private static final List<String> DEFAULT_ANIMATION_PREWARM = List.of(
+            "idle", "walk", "run", "sneak", "sneaking",
+            "jump", "walking_jump", "sprint_jump", "swim", "climb", "climbing", "death");
+    private static final List<String> FIRST_PERSON_ANIMATION_PREWARM = List.of("parallel0");
+    private static final Duration ANIMATION_PREWARM_DELAY = Duration.ofSeconds(3);
+
     private final ClientCatalogManager catalogs;
     private final ModelRenderTargetLoader loader;
     private final DefaultAnimationRuntime defaultAnimations;
@@ -59,8 +65,10 @@ public final class ClientModelRenderTargetManager implements AutoCloseable {
 
     private volatile CompletableFuture<Void> defaultInitialization;
     private volatile ModelRenderTarget defaultRenderTarget;
+    private volatile StartupMemorySampler startupMemorySampler;
+    private volatile java.util.concurrent.ScheduledFuture<?> defaultAnimationPrewarm;
     private SessionOwner sessionOwner;
-    private boolean closed;
+    private volatile boolean closed;
 
     public ClientModelRenderTargetManager(ClientCatalogManager catalogs,
                          ModelRenderTargetLoader loader,
@@ -97,10 +105,14 @@ public final class ClientModelRenderTargetManager implements AutoCloseable {
         if (defaultInitialization != null) {
             throw new IllegalStateException("Builtin initialization has already started");
         }
+        var sampler = StartupMemorySampler.start();
+        startupMemorySampler = sampler;
         var defaultAndCatalog = localInitialization.thenComposeAsync(state ->
                 initializeDefault(state).thenApply(ignored -> state), workers);
         defaultInitialization = defaultAndCatalog.thenAccept(ignored -> { });
         defaultInitialization.whenComplete((ignored, error) -> {
+            sampler.close();
+            startupMemorySampler = null;
             if (error != null) {
                 Kinetic.LOGGER.error(
                         "Failed to initialize the builtin default model", unwrap(error));
@@ -366,11 +378,16 @@ public final class ClientModelRenderTargetManager implements AutoCloseable {
                     publishRequiredDefault(publication);
                     var elapsed = Duration.ofNanos(
                             System.nanoTime() - startedAt).toMillis();
-                    var runtime = Runtime.getRuntime();
+                    var memory = RuntimeMemorySnapshot.capture();
                     Kinetic.LOGGER.info(
-                            "Finished builtin default model initialization targets={} elapsedMs={} heapUsedMb={}",
-                            loaded.size(), elapsed,
-                            (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024));
+                            "Finished builtin default model initialization targets={} elapsedMs={} "
+                                    + "heapUsedMb={} heapCommittedMb={} heapMaxMb={} "
+                                    + "directBufferUsedMb={} mappedBufferUsedMb={} "
+                                    + "gcCollections={} gcTimeMs={}",
+                            loaded.size(), elapsed, memory.heapUsedMb(), memory.heapCommittedMb(),
+                            memory.heapMaxMb(), memory.directBufferUsedMb(), memory.mappedBufferUsedMb(),
+                            memory.gcCollections(), memory.gcTimeMs());
+                    scheduleDefaultAnimationPrewarm(publication.animations());
                 });
     }
 
@@ -397,6 +414,41 @@ public final class ClientModelRenderTargetManager implements AutoCloseable {
         }
         defaultAnimations.publishAll(publication.animations());
         defaultRenderTarget = publication.selectedTarget();
+    }
+
+    private void scheduleDefaultAnimationPrewarm(Map<String, AnimationStore> animations) {
+        var main = animations.get("player/main");
+        var firstPerson = animations.get("player/first-person");
+        try {
+            var scheduled = workers.schedule(() -> {
+                synchronized (this) {
+                    if (closed) {
+                        return;
+                    }
+                    defaultAnimationPrewarm = null;
+                }
+                try {
+                    if (main != null) {
+                        main.prewarm(DEFAULT_ANIMATION_PREWARM);
+                    }
+                    if (firstPerson != null) {
+                        firstPerson.prewarm(FIRST_PERSON_ANIMATION_PREWARM);
+                    }
+                } catch (IllegalStateException closedStore) {
+                    // Target teardown may race the delayed task after the synchronized gate.
+                    Kinetic.LOGGER.debug("Default animation prewarm skipped after target close", closedStore);
+                }
+            }, ANIMATION_PREWARM_DELAY.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+            synchronized (this) {
+                if (closed) {
+                    scheduled.cancel(false);
+                } else {
+                    defaultAnimationPrewarm = scheduled;
+                }
+            }
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            Kinetic.LOGGER.debug("Default animation prewarm was rejected", rejected);
+        }
     }
 
     private CompletableFuture<DefaultTargetLoad> loadDefaultTarget(
@@ -641,6 +693,19 @@ public final class ClientModelRenderTargetManager implements AutoCloseable {
             }
             closed = true;
             defaultRenderTarget = null;
+        }
+        java.util.concurrent.ScheduledFuture<?> prewarm;
+        synchronized (this) {
+            prewarm = defaultAnimationPrewarm;
+            defaultAnimationPrewarm = null;
+        }
+        if (prewarm != null) {
+            prewarm.cancel(false);
+        }
+        var sampler = startupMemorySampler;
+        startupMemorySampler = null;
+        if (sampler != null) {
+            sampler.close();
         }
         leaseOwnership.close();
         defaultAnimations.clear();

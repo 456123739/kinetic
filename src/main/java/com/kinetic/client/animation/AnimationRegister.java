@@ -1,6 +1,7 @@
 package com.kinetic.client.animation;
 
 import com.kinetic.capability.PlayerAnimatableCapability;
+import com.kinetic.capability.PlayerStateTracker;
 import com.kinetic.client.animation.predicate.PlayerMainPredicate;
 import com.kinetic.client.compat.ragdollified.RagdollifiedCompat;
 import com.kinetic.client.entity.CustomPlayerEntity;
@@ -61,12 +62,43 @@ public class AnimationRegister {
         register("elytra_fly", Priority.HIGH, (player, event) -> player.getPose() == Pose.FALL_FLYING && player.isFallFlying());
 
         register("swim_stand", Priority.NORMAL, (player, event) -> player.isInWater() && !player.onGround());
+        // Sample jump style at takeoff. The latch prevents a decelerating airborne player
+        // from restarting the main controller with a different jump animation.
+        //
+        // The jump variants stay on Priority.NORMAL, exactly like the legacy generic jump, so
+        // ParCool / TaCZ / gun controllers still win when they claim the player. The arc is a
+        // one-shot (PLAY_ONCE) that hands over to the looping fall state after JUMP_ARC_TICKS:
+        // long falls therefore never replay a jump cycle.
+        register("sprint_jump", LoopType.PLAY_ONCE, Priority.NORMAL, (player, event) -> {
+            var state = movementAnimationState(event);
+            return !player.onGround() && !player.isInWater()
+                    && state.insideJumpArc()
+                    && state.jumpStyle() == MovementAnimationState.JumpStyle.SPRINT;
+        });
+        register("walking_jump", LoopType.PLAY_ONCE, Priority.NORMAL, (player, event) -> {
+            var state = movementAnimationState(event);
+            return !player.onGround() && !player.isInWater()
+                    && state.insideJumpArc()
+                    && state.jumpStyle() == MovementAnimationState.JumpStyle.WALKING;
+        });
         // 受击动画已按要求移除：受击时保持当前动作，不再切到 attacked。
-        register("jump", Priority.NORMAL, (player, event) -> !player.onGround() && !player.isInWater());
+        register("jump", Priority.NORMAL, (player, event) -> {
+            var state = movementAnimationState(event);
+            return !player.onGround() && !player.isInWater()
+                    && state.insideJumpArc()
+                    && state.jumpStyle() == MovementAnimationState.JumpStyle.GENERIC;
+        });
+        // Looping airborne state for long falls. Registered after the jump variants so that a
+        // same-priority tie can never let the fall win over an active jump arc.
+        register("fall", Priority.NORMAL, (player, event) -> {
+            var state = movementAnimationState(event);
+            return !player.onGround() && !player.isInWater() && !state.insideJumpArc();
+        });
         register("sneak", Priority.NORMAL, (player, event) -> player.onGround() && player.getPose() == Pose.CROUCHING && Math.abs(event.getLimbSwingAmount()) > MIN_SPEED);
         register("sneaking", Priority.NORMAL, (player, event) -> player.onGround() && player.getPose() == Pose.CROUCHING);
 
-        register("run", Priority.LOW, (player, event) -> player.onGround() && player.isSprinting());
+        register("run", Priority.LOW, (player, event) -> player.onGround()
+                && movementAnimationState(event).isMeasuredSprinting());
         register("walk", Priority.LOW, (player, event) -> player.onGround() && event.getLimbSwingAmount() > MIN_SPEED);
 
         register(IDLE, Priority.LOWEST, (player, event) -> true);
@@ -78,6 +110,14 @@ public class AnimationRegister {
 
     private static void register(String animationName, int priority, BiPredicate<Player, AnimationEvent<CustomPlayerEntity>> predicate) {
         register(animationName, LoopType.LOOP, priority, predicate);
+    }
+
+    private static MovementAnimationState movementAnimationState(
+            AnimationEvent<CustomPlayerEntity> event) {
+        var tracker = event.getAnimatableEntity().getStateTracker();
+        return tracker instanceof PlayerStateTracker playerTracker
+                ? playerTracker.movementAnimationState()
+                : MovementAnimationState.FALLBACK;
     }
 
     /**

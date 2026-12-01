@@ -42,7 +42,7 @@ public class ArmorPredicate implements IAnimationPredicate<CustomHumanoidEntity<
         }
 
         String defaultName = slot.getName() + ":default";
-        if (event.getAnimatableEntity().getAnimation(defaultName) != null) {
+        if (event.getAnimatableEntity().hasAnimation(defaultName)) {
             return playAnimation(event, defaultName, LoopType.LOOP);
         }
         return PlayState.STOP;

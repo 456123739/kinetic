@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -42,6 +43,13 @@ final class RealCameraBindingInner {
 
     /** 已经就「找不到面」报过日志的「贴图 + 模型」组合，避免逐帧刷屏。 */
     private static final Set<String> LOGGED_UNRESOLVED = ConcurrentHashMap.newKeySet();
+
+    /** 自动回退到真实相机默认头部目标时只提示一次。 */
+    private static final Set<String> LOGGED_AUTO_BIND = ConcurrentHashMap.newKeySet();
+
+    /** 模型重载/动画切换的瞬间可能拿不到本帧数据；短暂沿用上一帧结果，避免绑定失败累计。 */
+    private static final long HOLD_NANOS = 150_000_000L;
+    private static Cached lastBind;
 
     /** 解算抛出过异常后整个会话让位，见 {@link #computeBindResult}。 */
     private static volatile boolean disabledByFailure;
@@ -84,25 +92,31 @@ final class RealCameraBindingInner {
         }
         var source = RealCameraBindSource.resolve(minecraft, partialTick);
         if (source == null) {
-            return BindResult.EMPTY;
+            return recentOrEmpty();
         }
 
         String renderedTexture = source.texture().toString();
-        for (BindTarget target : ConfigFile.config().getBindTargetList()) {
-            if (target.isEmpty()) {
-                continue;
+        var configured = evaluateAll(source, ConfigFile.config().getBindTargetList(),
+                renderedTexture, true);
+        if (configured != null) {
+            return configured;
+        }
+        // 没有配置目标时也要能自动绑定：KINETIC 的头部是固定立方体，真实相机默认头部目标
+        // （头骨正面/头顶）对任何 KINETIC 玩家模型都成立。只在配置里完全找不到匹配时回退，
+        // 不覆盖用户已经点选的目标。
+        // KINETIC 的玩家头部是固定的立方体；没有匹配配置时直接按默认头部 UV 自动绑定，
+        // 不再要求用户先进入真实相机的模型视图点一次。UV 找不到面时 evaluate 会返回空，
+        // 不会把半个结果交给相机。
+        var automatic = evaluateAll(source, BindTarget.defaultTargets, renderedTexture, false);
+        if (automatic != null) {
+            if (LOGGED_AUTO_BIND.add(renderedTexture + '|' + source.modelId())) {
+                Kinetic.LOGGER.info("[RealCamera] auto-bound {} using Real Camera's default "
+                        + "head target", source.modelId());
             }
-            String wantedTexture = target.textureId();
-            if (wantedTexture == null || !renderedTexture.contains(wantedTexture)) {
-                continue;
-            }
-            var result = evaluate(source, target);
-            if (result != null) {
-                return result;
-            }
+            return automatic;
         }
         logUnresolved(renderedTexture, source.modelId());
-        return BindResult.EMPTY;
+        return recentOrEmpty();
     }
 
     /**
@@ -118,6 +132,56 @@ final class RealCameraBindingInner {
         Kinetic.LOGGER.info("[RealCamera] none of the configured bind targets match texture {} "
                 + "(model {}); re-pick the binding point in Real Camera's model view screen",
                 renderedTexture, modelId);
+    }
+
+    private static BindResult evaluateAll(RealCameraBindSource.Source source,
+                                          Iterable<BindTarget> targets,
+                                          String renderedTexture,
+                                          boolean requireTexture) {
+        for (BindTarget target : targets) {
+            if (target.isEmpty()) {
+                continue;
+            }
+            String wantedTexture = target.textureId();
+            if (requireTexture && (wantedTexture == null
+                    || !renderedTexture.contains(wantedTexture))) {
+                continue;
+            }
+            var result = evaluate(source, target);
+            if (result != null) {
+                remember(result);
+                return result;
+            }
+        }
+        return null;
+    }
+
+    private static void remember(BindResult result) {
+        var cameraEntity = Minecraft.getInstance().getCameraEntity();
+        lastBind = new Cached(cameraEntity == null ? null : cameraEntity.getUUID(),
+                result.target, result.getPosition(), result.getForward(),
+                result.getUpward(), System.nanoTime());
+    }
+
+    private static BindResult recentOrEmpty() {
+        var cached = lastBind;
+        var cameraEntity = Minecraft.getInstance().getCameraEntity();
+        var currentId = cameraEntity == null ? null : cameraEntity.getUUID();
+        if (cached == null || !Objects.equals(cached.playerId, currentId)
+                || System.nanoTime() - cached.nanos > HOLD_NANOS) {
+            return BindResult.EMPTY;
+        }
+        var result = new BindResult(cached.target, false);
+        result.setPosition(cached.position);
+        result.setForward(cached.forward);
+        result.setUpward(cached.upward);
+        return result.available() ? result : BindResult.EMPTY;
+    }
+
+    private record Cached(java.util.UUID playerId, BindTarget target,
+                          net.minecraft.world.phys.Vec3 position,
+                          net.minecraft.world.phys.Vec3 forward,
+                          net.minecraft.world.phys.Vec3 upward, long nanos) {
     }
 
     private static BindResult evaluate(RealCameraBindSource.Source source, BindTarget target) {

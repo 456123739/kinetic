@@ -82,18 +82,12 @@ public final class RagdollifiedCompat {
      * {@code RagdollSpawnPacket} 各一处 {@code MobPoseCapture.getPose}），采用窗口 50ms。
      * 续写的作用是把新鲜度拖过"服务器包在路上"的那段时间；一旦布娃娃真的出现，续写就没有意义了。
      *
-     * <p>{@code hasRagdoll(int)} 查的是按布娃娃实体 id 索引的表，传玩家 id 恒为 false，
-     * 所以这里必须有独立的停止条件（渲染路径上报的存活事实），否则会一直续写到窗口结束。
-     * 那不会改变已有尸体的物理，但会白白占用姿态表并让 {@code cleanup} 反复扫描。
+     * <p>续写会在布娃娃实际被渲染或 TTL 到期时停止。提供方的 {@code hasRagdoll(int)} 也按原实体 id
+     * 查询，不能仅根据方法名推断其键语义；布娃娃的出现以渲染侧事实确认。
      */
     private static final long PENDING_POSE_TTL_MS = 2_000L;
 
-    /**
-     * 已经在渲染的布娃娃的原实体 id。
-     *
-     * <p>这是 KINETIC 自己的存活事实：只要本帧真的画到了这具布娃娃，就没有必要再给提供方喂姿态。
-     * 不依赖提供方任何反射入口，也不会因为 id 语义（原实体 id / 布娃娃 id）不一致而失灵。
-     */
+    /** 本客户端本帧已实际渲染的布娃娃原实体 id，用于停止死亡姿态续写。 */
     private static final java.util.Set<Integer> RAGDOLL_PRESENT =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -529,6 +523,35 @@ public final class RagdollifiedCompat {
     /** 用 vanilla 玩家模型在「此刻」求值，产出 Ragdollified 的 {@code MobPose}。 */
     @Nullable
     private static Object capturePose(AbstractClientPlayer player) throws ReflectiveOperationException {
+        var projected = KineticRagdollRenderer.capturedProviderAngles(player);
+        if (projected != null) {
+            String[] names = {"TORSO", "HEAD", "LEFT_ARM", "RIGHT_ARM", "LEFT_LEG", "RIGHT_LEG"};
+            Map<Object, Object> poses = new LinkedHashMap<>(6);
+            for (int part = 0; part < names.length; part++) {
+                poses.put(ragdollPart(names[part]), partPoseConstructor.newInstance(
+                        projected[part][0], projected[part][1], projected[part][2]));
+            }
+            var placement = KineticRagdollRenderer.capturedProviderPlacement(player);
+            if (placement != null) {
+                var transformClass = Class.forName("com.raiiiden.ragdollified.MobPoseCapture$PartTransform");
+                var vectorClass = Class.forName("javax.vecmath.Vector3f");
+                var quaternionClass = Class.forName("javax.vecmath.Quat4f");
+                var vector = vectorClass.getConstructor(float.class, float.class, float.class);
+                var quaternion = quaternionClass.getConstructor(float.class, float.class, float.class, float.class);
+                var transform = transformClass.getConstructor(vectorClass, quaternionClass, vectorClass);
+                Map<Object, Object> transforms = new LinkedHashMap<>(6);
+                for (int part = 0; part < names.length; part++) {
+                    float[] value = placement[part];
+                    transforms.put(ragdollPart(names[part]), transform.newInstance(
+                            vector.newInstance(value[0], value[1], value[2]),
+                            quaternion.newInstance(value[3], value[4], value[5], value[6]), null));
+                }
+                var origin = vector.newInstance((float)player.getX(), (float)player.getY(), (float)player.getZ());
+                return mobPoseConstructor.getDeclaringClass().getConstructor(Map.class, Map.class, vectorClass)
+                        .newInstance(poses, transforms, origin);
+            }
+            return mobPoseConstructor.newInstance(poses);
+        }
         boolean slim = "slim".equals(player.getModelName());
         PlayerModel<AbstractClientPlayer> model = new PlayerModel<>(
                 Minecraft.getInstance().getEntityModels()
@@ -715,11 +738,10 @@ public final class RagdollifiedCompat {
     /**
      * 该**玩家实体 id** 是否已经有布娃娃在画。
      *
-     * <p>{@code RagdollifiedApi.hasRagdoll(int)} 查的是按**布娃娃实体 id** 索引的表
-     * （提供方的冲量队列也按那个 id 查），传玩家 id 恒为 false。用它判断"服务端布娃娃来了没有"
-     * 会让三条路径同时出错：到期后又 spawn 一份客户端布娃娃、把已存在的布娃娃登记成回退、
-     * 于是死亡动画和布娃娃同时画。这里以渲染路径的一手事实（本帧确实画到了这具布娃娃）为准，
-     * 再叠加提供方按 id 的查询（万一调用方传的本来就是布娃娃 id）。
+     * <p>Ragdollified 1.2.2 的实际实现用 {@code SpawnData.originalEntityId} 作为
+     * {@code ragdolls} map 的 key；{@code hasRagdollFor(int)} 与冲量队列均按该原实体 id 查询。
+     * 不再假定玩家 id 恒为 false；渲染路径上报的 {@code RAGDOLL_PRESENT} 仍作为独立事实，
+     * 避免把错误版本的 API 语义当成唯一存活依据。
      */
     /**
      * 布娃娃**真的存在**（本帧画到了，或提供方按 id 能查到）。

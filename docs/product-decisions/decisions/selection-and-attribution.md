@@ -1,7 +1,7 @@
 # selection-and-attribution
 
 - Requirement: [REQ.create-and-select-models](../requirements/req-create-and-select-models.md#reqcreate-and-select-models)
-- Select: GUI 模型选择、模型列表与创作者署名
+- Select: 自动选择（皮肤适配）、服务端命令/强制指定与创作者署名
 - Needs:
   - 处理模型许可与内容责任: [DD.mod-and-model-licenses-are-independent](content-rights.md#ddmod-and-model-licenses-are-independent)
   - 联机浏览或选择: [DD.selection-permission-is-separate-from-asset-access](model-authorization.md#ddselection-permission-is-separate-from-asset-access)
@@ -15,18 +15,18 @@
 
 ## DD.visual-model-selection
 
-- Claim: 模型选择是面向普通玩家的 GUI 能力。
-- Rationale: 玩家需要理解当前有哪些模型并主动切换外观；把日常选择交给直观列表和交互，比要求了解文件组织、内部标识或调试命令更符合这一使用场景。
+- Claim: 模型选择不由玩家 GUI 发起；普通玩家的内置宽/细模型由客户端皮肤适配自动选择，其余选择由服务端命令或强制指定决定。
+- Rationale: 所有者决策（2026-11-30）：模型列表、预览与手动切换界面已整体删除，避免界面驱动的带宽、页面状态与维护复杂度。皮肤适配必须保留，因为服务端无法读取 1.20.1 的皮肤模型名。
 
-### BC.gui-selects-available-model
+### BC.selection-is-automatic-or-server-driven
 
-- Claim: GUI 展示当前模型列表并允许玩家发起选择；多人模式的最终可用性和选择结果服从服务端裁决，不以打开列表为由加载全部模型内容。卡片优先展示有效 preview 或已就绪的 3D target；缓存未命中时，连续悬停同一模型超过 0.3 秒才尝试离线取得完整 target。
+- Claim: 客户端只在“本地是内置默认模型且皮肤要求另一种手臂”时发送一次自动选择，目标仍是本地 steve/alex；不提供浏览、翻页、预览或手动切换入口。其余选择只由服务端命令或强制指定发起，客户端不枚举可选列表，也不因打开界面加载模型内容。
 
-### BC.gui-demand-follows-current-intent
+### BC.continuous-intent-still-bounds-resource-requests
 
-- Claim: GUI 翻页与每个玩家实体的模型需求分别按当前连续意图计时。当前缺件且上一页面或选择持续不超过 0.7 秒时，本次必须连续停留超过 0.7 秒才发送对应页面媒体、selection 或运行资源请求；首次没有前项、前项已持续更久以及已有有效内容不增加等待。内部页面重建、异步 miss 或无关目录发布不重置同一真实意图；快速切换只保留当前尚未发送的效果。Selection 与资源请求可以独立推进，不得彼此等待或共享一份可变状态机。
+- Claim: 选择以外的 remote entity 资源请求仍按连续意图计时：缺件且前项持续不超过 0.7 秒时，新项必须连续停留严格超过 0.7 秒才发出资源请求；首次无前项、前项已持续更久或已有有效内容立即推进。Local player 与每个 remote entity 独立计时；selection 的发送终态不成为资源请求门禁。
 
-模型展示、资产取得和自行选择的权限见[分发与选择权限](model-authorization.md#ddselection-permission-is-separate-from-asset-access)；GUI 不得把可浏览或已取得资产的模型误示为玩家有权选择。
+模型展示、资产取得和自行选择的权限见[分发与选择权限](model-authorization.md#ddselection-permission-is-separate-from-asset-access)。界面已删除，因此不存在“把可浏览模型误示为可选择”的 GUI 风险。
 
 ## DD.visible-creator-attribution
 
@@ -35,7 +35,7 @@
 
 ### BC.attribution-travels-with-model
 
-- Claim: 对输入中已有的来源创作者署名，模组控制的导入、转换、加载、导出、分享和 GUI 展示必须保留其归属含义，不得擅自改写、替换、丢弃或让无关设置与内容覆盖；内部表示变化不能成为丢失署名的理由。
+- Claim: 对输入中已有的来源创作者署名，模组控制的导入、转换、加载、导出、分享和任何玩家可见展示必须保留其归属含义，不得擅自改写、替换、丢弃或让无关设置与内容覆盖；内部表示变化不能成为丢失署名的理由。
 
 ### BC.attribution-protection-has-an-input-boundary
 

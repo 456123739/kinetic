@@ -135,6 +135,30 @@ class RemoteCatalogActivationTest {
     }
 
     @Test
+    void deferredPublicationDoesNotFetchUntilExplicitlyActivated() throws Exception {
+        var fetches = new AtomicInteger();
+        var pub = publication(identity.modelId(), identity.containerId(), "remote");
+        var activation = new RemoteCatalogActivation(CatalogIndexSnapshot::empty,
+                CatalogSnapshot.empty(), new RemoteModelStore(temp.resolve("deferred")),
+                metadata(ignored -> {
+                    fetches.incrementAndGet();
+                    return CompletableFuture.completedFuture(prefix());
+                }), Runnable::run);
+
+        var deferred = activation.activate(ActivationSnapshot.deferred(pub, Set.of())).join();
+        assertEquals(0, fetches.get());
+        assertInstanceOf(ActivationSnapshot.Deferred.class,
+                deferred.entries().get(identity.modelId()));
+
+        var pending = new ActivationSnapshot(pub, Map.of(identity.modelId(),
+                new ActivationSnapshot.Pending(pub.entries().get(identity.modelId()))));
+        var ready = activation.activate(pending).join();
+        assertEquals(1, fetches.get());
+        assertInstanceOf(ActivationSnapshot.Ready.class,
+                ready.entries().get(identity.modelId()));
+    }
+
+    @Test
     void sameModelLocalContainerSkipsNetworkAndPreservesBothIdentities() throws Exception {
         var localFile = repacked("same-model-local.mxc", (byte) 'L');
         var localEntry = indexEntry(localFile);
@@ -425,6 +449,53 @@ class RemoteCatalogActivationTest {
         } finally {
             workers.shutdownNow();
         }
+    }
+
+    @Test
+    void replacedDeferredDemandNeverStartsMetadataFetch() throws Exception {
+        var queue = new ArrayDeque<Runnable>();
+        var fetches = new AtomicInteger();
+        var owner = new RemoteCatalogActivation(CatalogIndexSnapshot::empty,
+                CatalogSnapshot.empty(), new RemoteModelStore(temp.resolve("deferred-replaced")),
+                metadata(ignored -> {
+                    fetches.incrementAndGet();
+                    return CompletableFuture.completedFuture(prefix());
+                }), queue::add);
+        var before = publication(identity.modelId(), identity.containerId(), "before");
+        var after = publication(identity.modelId(), identity.containerId(), "after");
+
+        var stale = owner.activate(ActivationSnapshot.deferred(before, Set.of()));
+        var current = owner.activate(ActivationSnapshot.deferred(after, Set.of()));
+        while (!queue.isEmpty()) {
+            queue.remove().run();
+        }
+
+        assertEquals(0, fetches.get());
+        assertInstanceOf(ActivationSnapshot.Deferred.class,
+                current.join().entries().get(identity.modelId()));
+        assertTrue(stale.join().entries().get(identity.modelId())
+                instanceof ActivationSnapshot.Deferred);
+        owner.close();
+    }
+
+    @Test
+    void cancelledMetadataOwnerIsNotReportedAsRetryableFailure() throws Exception {
+        var transfer = new CompletableFuture<UniBuffer>();
+        var owner = new RemoteCatalogActivation(CatalogIndexSnapshot::empty,
+                CatalogSnapshot.empty(), new RemoteModelStore(temp.resolve("cancel-not-failure")),
+                metadata(ignored -> transfer), Runnable::run);
+        var result = owner.activate(publication(
+                identity.modelId(), identity.containerId(), "remote"));
+        owner.close();
+        assertTrue(transfer.isCancelled());
+        assertThrows(CompletionException.class, result::join);
+        assertFalse(result.isCompletedExceptionally() && result.handle((state, failure) -> {
+            if (failure == null) {
+                return state.failures().stream().anyMatch(failed ->
+                        failed.failure().kind() == ActivationFailure.Kind.TRANSIENT_ACCESS);
+            }
+            return false;
+        }).join());
     }
 
     @Test

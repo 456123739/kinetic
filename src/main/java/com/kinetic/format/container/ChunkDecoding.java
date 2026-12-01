@@ -40,7 +40,7 @@ public final class ChunkDecoding {
                                       AssetContainerView.ChunkInfo chunk) throws IOException {
         validateStoredSize(source, chunk);
         if (isZstd(chunk)) {
-            try (var ignored = decodeZstd(source, chunk, BufferType.NATIVE)) {
+            try (var ignored = decodeZstd(source, chunk, BufferType.ARRAY)) {
                 return;
             }
         }

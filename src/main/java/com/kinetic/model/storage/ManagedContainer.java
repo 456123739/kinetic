@@ -2,7 +2,6 @@ package com.kinetic.model.storage;
 
 import com.kinetic.buffer.ArrayBuffer;
 import com.kinetic.buffer.BufferType;
-import com.kinetic.buffer.NativeBuffer;
 import com.kinetic.buffer.UniBuffer;
 import com.kinetic.format.AssetLoadException;
 import com.kinetic.format.container.AssetContainerConstant;
@@ -188,13 +187,13 @@ public final class ManagedContainer implements ModelContent {
         }
     }
 
-    private static NativeBuffer readMetadataPrefix(
+    private static ArrayBuffer readMetadataPrefix(
             SeekableByteChannel channel, ModelFileView view)
             throws IOException {
         var manifest = ModelFileView.requireMetadataLayout(
                 view.getFileView().getAssetView());
         var size = Math.addExact(manifest.offset(), manifest.size());
-        var result = NativeBuffer.allocate(size);
+        var result = ArrayBuffer.allocate(size);
         var target = result.nio();
         try {
             channel.position(0);

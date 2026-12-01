@@ -73,6 +73,12 @@ public class TlmClientCompat {
         return isInstalled() && TlmClientCompatInner.isMaid(entity);
     }
 
+    public static void handleExecuteMolang(Entity entity, String expression) {
+        if (isInstalled()) {
+            TlmClientCompatInner.handleExecuteMolang(entity, expression);
+        }
+    }
+
     public static boolean hasMaidCap(Entity entity) {
         return isInstalled() && TlmClientCompatInner.hasMaidCap(entity);
     }

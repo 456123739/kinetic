@@ -14,10 +14,7 @@ import com.kinetic.model.session.client.state.RemotePublicationSnapshot;
 import com.kinetic.network.NetworkHandler;
 import com.kinetic.network.protocol.NegotiatedSessionPolicy;
 import com.kinetic.proto.network.ChunkFragment;
-import com.kinetic.proto.network.IconFragment;
 import com.kinetic.proto.network.MetadataPrefixFragment;
-import com.kinetic.proto.network.PackCoverFragment;
-import com.kinetic.proto.network.PreviewFragment;
 import com.kinetic.proto.network.ResourceTransferFailure;
 import com.kinetic.proto.network.SessionDeltaFragment;
 import com.kinetic.proto.network.SessionFullFragment;
@@ -176,33 +173,6 @@ public final class ClientSessionRuntime {
         }
     }
 
-    static synchronized void acceptPreviewFragment(
-            Connection connection, PreviewFragment message,
-            UniBuffer data) {
-        var owner = owner(connection);
-        if (owner != null && owner.assetTransfer != null) {
-            owner.assetTransfer.acceptPreview(message, data);
-        }
-    }
-
-    static synchronized void acceptIconFragment(
-            Connection connection, IconFragment message,
-            UniBuffer data) {
-        var owner = owner(connection);
-        if (owner != null && owner.assetTransfer != null) {
-            owner.assetTransfer.acceptIcon(message, data);
-        }
-    }
-
-    static synchronized void acceptPackCoverFragment(
-            Connection connection, PackCoverFragment message,
-            UniBuffer data) {
-        var owner = owner(connection);
-        if (owner != null && owner.assetTransfer != null) {
-            owner.assetTransfer.acceptPackCover(message, data);
-        }
-    }
-
     private static void applyCollectionResult(
             ConnectionState owner, long transferId,
             SessionCollectionPublication.Result result) {
@@ -226,7 +196,9 @@ public final class ClientSessionRuntime {
         }
         try {
             if (result.status() == SessionCollectionPublication.Status.FULL) {
-                owner.session.publishFull(result.publication());
+                owner.session.publishFull(result.publication(),
+                        owner.activation == null ? Set.of()
+                                : owner.activation.locallyAvailable(result.publication()));
             } else {
                 if (result.missingRemovals() != 0) {
                     Kinetic.LOGGER.debug(
@@ -312,7 +284,7 @@ public final class ClientSessionRuntime {
             return;
         }
         if (failure != null) {
-            if (!superseded(failure)) {
+            if (!superseded(connection, activation, failure)) {
                 failCatalogSession(connection);
             }
             return;
@@ -326,6 +298,25 @@ public final class ClientSessionRuntime {
         }
     }
 
+    /** Requests activation of one deferred model (selection, forced selection, or visible entity). */
+    static synchronized void ensureActivated(Hash256 modelId) {
+        var connection = current;
+        if (connection == null || connection.activation == null || connection.closed
+                || connection.session.state() != ClientModelSession.State.ACTIVE) {
+            return;
+        }
+        var next = connection.session.ensureActivated(modelId);
+        if (next.isEmpty()) {
+            return;
+        }
+        var expectedEntries = next.get().publication().entries();
+        var activation = connection.activation;
+        activation.activate(next.get()).whenComplete((result, failure) ->
+                Minecraft.getInstance().execute(() ->
+                        completeActivation(connection, activation,
+                                expectedEntries, result, failure)));
+    }
+
     static boolean superseded(Throwable failure) {
         for (var current = failure; current != null; current = current.getCause()) {
             if (current instanceof CancellationException) {
@@ -333,6 +324,13 @@ public final class ClientSessionRuntime {
             }
         }
         return false;
+    }
+
+    /** Late completion of an older connection must never retire the replacement connection. */
+    static boolean superseded(ConnectionState connection, RemoteCatalogActivation activation,
+                              Throwable failure) {
+        return current != connection || connection.closed
+                || connection.activation != activation || superseded(failure);
     }
 
     public static synchronized void reopenCatalog() {

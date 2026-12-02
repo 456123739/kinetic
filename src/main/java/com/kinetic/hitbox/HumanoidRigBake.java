@@ -25,13 +25,18 @@ import java.util.Set;
 public final class HumanoidRigBake {
 
     /**
-     * 原版玩家模型的渲染缩放：模型 32 单位高，渲染时乘 0.9375 得到 1.875 格的视觉高度
-     * （碰撞箱仍是 1.8）。命中形状必须用同一个换算，否则会与画面对不上。
+     * 模型单位到格的换算：基岩几何是 `1/16` 格一个单位，**没有**额外系数。
      *
-     * <p>注意这是"原版玩家"这一条渲染路径的系数；带 {@code height_scale}/{@code width_scale}
-     * 的模型还有自己的一层缩放，必须用 {@link #bake(String, List, double, double, double)} 传入。
+     * <p>原版玩家看起来矮一点，是因为 {@code PlayerRenderer.scale} 又乘了 {@code 0.9375}
+     * （32 单位 × 0.9375 / 16 = 1.875 格）。KINETIC 在 {@code RenderPlayerEvent.Pre} 取消原版绘制后
+     * 不再走那条路径，替换渲染只按 {@code width_scale}/{@code height_scale} 缩放，所以画出来是
+     * `32 / 16 = 2.0` 格。命中形状必须跟画面对齐，因此这里**不带** `0.9375`；早先按它烘焙的
+     * 结果整体小了 `6.25%`。
+     *
+     * <p>带 {@code height_scale}/{@code width_scale} 的模型另有一层缩放，见
+     * {@link #bake(String, List, double, double)}。
      */
-    public static final double VANILLA_MODEL_SCALE = 0.9375 / 16.0;
+    public static final double MODEL_UNITS_TO_BLOCKS = 1.0 / 16.0;
 
     /** 一个部件：骨骼名候选、所属分区。骨骼名按归一化比较（忽略大小写与分隔符）。 */
     private record Part(String label, String[] boneNames, HitPart hitPart) {
@@ -71,10 +76,17 @@ public final class HumanoidRigBake {
             throw new IllegalArgumentException("scale must be positive: "
                     + widthScale + "×" + heightScale);
         }
+        if (Math.abs(widthScale - heightScale) > 1e-9) {
+            // 非均匀缩放时，真实形状是 S·R 作用在静止形状上；构建器给的是 R·S（先缩放半长、
+            // 再按未缩放的旋转基摆放）。两者在部件转过角度后角点不同，会同时出现漏判与误判。
+            // 与其悄悄给出错形状，不如整组判不可用，交给调用方回退。
+            throw new IllegalArgumentException("non-uniform model scale is unsupported: "
+                    + widthScale + "×" + heightScale + " in " + modelKey);
+        }
         return bakeScaled(modelKey, modelBones,
-                VANILLA_MODEL_SCALE * widthScale,
-                VANILLA_MODEL_SCALE * heightScale,
-                VANILLA_MODEL_SCALE * widthScale);
+                MODEL_UNITS_TO_BLOCKS * widthScale,
+                MODEL_UNITS_TO_BLOCKS * heightScale,
+                MODEL_UNITS_TO_BLOCKS * widthScale);
     }
 
     /**

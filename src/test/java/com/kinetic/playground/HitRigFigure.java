@@ -15,7 +15,9 @@ import com.kinetic.hitbox.RigTemplate;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
+import java.awt.BasicStroke;
 import java.awt.Graphics2D;
+import java.awt.Stroke;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -54,14 +56,14 @@ public final class HitRigFigure {
         g.fillRect(0, 0, image.getWidth(), image.getHeight());
 
         // 第一行：站立（正面 / 侧面 / 顶视）
-        drawCell(g, 0, 0, "站立 正面", stand, 0, -0.6, 0.6, -0.15, 1.95);
-        drawCell(g, 1, 0, "站立 侧面", stand, 1, -0.6, 0.6, -0.15, 1.95);
-        drawCell(g, 2, 0, "站立 顶视", stand, 2, -0.6, 0.6, -0.6, 0.6);
+        drawCell(g, 0, 0, "站立 正面", stand, 0, -0.6, 0.6, -0.15, 2.15, 0.6, 1.8, "0.6×1.8×0.6");
+        drawCell(g, 1, 0, "站立 侧面", stand, 1, -0.6, 0.6, -0.15, 2.15, 0.6, 1.8, "0.6×1.8×0.6");
+        drawCell(g, 2, 0, "站立 顶视", stand, 2, -0.6, 0.6, -0.6, 0.6, 0.6, 0.6, "0.6×1.8×0.6");
 
         // 第二行：趴下（迎面 / 侧面 / 顶视）
-        drawCell(g, 0, 1, "趴下 迎面", prone, 0, -0.6, 0.6, -0.15, 0.8);
-        drawCell(g, 1, 1, "趴下 侧面", prone, 1, -1.0, 1.0, -0.15, 0.8);
-        drawCell(g, 2, 1, "趴下 顶视", prone, 2, -0.6, 0.6, -1.0, 1.0);
+        drawCell(g, 0, 1, "趴下 迎面", prone, 0, -0.6, 0.6, -0.15, 0.8, 0.6, 0.6, "0.6×0.6×0.6");
+        drawCell(g, 1, 1, "趴下 侧面", prone, 1, -1.0, 1.0, -0.15, 0.8, 0.6, 0.6, "0.6×0.6×0.6");
+        drawCell(g, 2, 1, "趴下 顶视", prone, 2, -0.6, 0.6, -1.0, 1.0, 0.6, 0.6, "0.6×0.6×0.6");
 
         g.dispose();
         File out = new File("build/figures/hit-shape-views.png");
@@ -71,7 +73,8 @@ public final class HitRigFigure {
     }
 
     private static void drawCell(Graphics2D g, int col, int row, String title, HitRig rig, int axis,
-                                 double uMin, double uMax, double vMin, double vMax) {
+                                 double uMin, double uMax, double vMin, double vMax,
+                                 double boxWidth, double boxHeight, String boxLabel) {
         int ox = col * CELL_W;
         int oy = row * CELL_H;
 
@@ -106,29 +109,35 @@ public final class HitRigFigure {
                     continue;
                 }
                 g.setColor(rig.hitPart() == HitPart.HEAD
-                        ? new Color(0xff, 0x6b, 0x5c)
+                        ? new Color(0xf2, 0xb3, 0x3d)
                         : new Color(0x4f, 0x9d, 0xff));
                 g.fillRect(gx0 + px, gy0 + py, 1, 1);
             }
         }
 
-        // 原版碰撞箱轮廓：站立 0.6×1.8×0.6，趴下 0.6×0.6×0.6，水平居中于脚底。
-        boolean prone = rig.maxY() < 0.9;
-        double half = 0.3;
-        double height = prone ? 0.6 : 1.8;
+        // 原版碰撞箱轮廓：水平居中于脚底，尺寸由调用方给出（站立 0.6×1.8×0.6，趴下 0.6×0.6×0.6）。
+        // 必须画在填充之后，否则会被实心像素整片盖掉。
         double[] frame = switch (axis) {
-            case 0 -> new double[]{-half, 0, half, height};
-            case 1 -> new double[]{-half, 0, half, height};
-            default -> new double[]{-half, -half, half, half};
+            case 0, 1 -> new double[]{-boxWidth / 2, 0, boxWidth / 2, boxHeight};
+            default -> new double[]{-boxWidth / 2, -boxWidth / 2, boxWidth / 2, boxWidth / 2};
         };
-        g.setColor(new Color(0xff, 0x30, 0x30));
         int bx0 = (int) Math.round(gx0 + (frame[0] - uMin) * scale);
         int bx1 = (int) Math.round(gx0 + (frame[2] - uMin) * scale);
         int by0 = (int) Math.round(gy0 + (vMax - frame[3]) * scale);
         int by1 = (int) Math.round(gy0 + (vMax - frame[1]) * scale);
+        Stroke previous = g.getStroke();
+        g.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                10f, new float[]{5f, 3f}, 0f));
+        g.setColor(new Color(0xff, 0x4d, 0x4d));
         g.drawRect(bx0, by0, bx1 - bx0, by1 - by0);
-        g.setColor(new Color(0xff, 0x30, 0x30));
-        g.drawString("红框 = 原版碰撞箱", ox + 16, oy + CELL_H - 12);
+        g.setStroke(previous);
+
+        g.setColor(new Color(0xf2, 0xb3, 0x3d));
+        g.drawString("■ 头部", ox + 16, oy + CELL_H - 26);
+        g.setColor(new Color(0x4f, 0x9d, 0xff));
+        g.drawString("■ 躯体", ox + 76, oy + CELL_H - 26);
+        g.setColor(new Color(0xff, 0x4d, 0x4d));
+        g.drawString("┅ 原版碰撞箱 " + boxLabel, ox + 16, oy + CELL_H - 12);
     }
 
     private static List<Bone> loadBones() throws Exception {

@@ -86,11 +86,11 @@ class HitRigRayTest {
     @Test
     void translatingTheRootLowersTheWholeBody() {
         HitRigBuilder builder = new HitRigBuilder(BuiltinHitboxFixture.template(BuiltinHitboxFixture.STEVE));
-        // 下沉 8 个模型单位 = 0.469 格：原本 1.62 的眼高落到 1.15，仍在躯干与头之间。
+        // 下沉 8 个模型单位 = 0.5 格（1/16 换算）：原本 1.62 的眼高落到 1.12，落在头部与躯干之间。
         assertTrue(builder.translate("Root", 0, -8, 0));
         HitRig lowered = builder.rebuild();
-        assertTrue(lowered.maxY() < 1.875 - 0.4);
-        assertTrue(lowered.raycast(0, 1.62 - 0.469, -5, 0, 0, 1, 10));
+        assertTrue(lowered.maxY() < 2.0 - 0.4);
+        assertTrue(lowered.raycast(0, 1.62 - 0.5, -5, 0, 0, 1, 10));
     }
 
     @Test

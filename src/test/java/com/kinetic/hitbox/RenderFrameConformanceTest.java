@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class RenderFrameConformanceTest {
 
-    private static final double SCALE = HumanoidRigBake.VANILLA_MODEL_SCALE;
+    private static final double SCALE = HumanoidRigBake.MODEL_UNITS_TO_BLOCKS;
     private static final double EPS = 1e-6;
 
     @Test

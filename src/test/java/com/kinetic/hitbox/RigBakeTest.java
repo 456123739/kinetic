@@ -59,8 +59,8 @@ class RigBakeTest {
         double steveArm = armHalfWidth(BuiltinHitboxFixture.template(BuiltinHitboxFixture.STEVE));
         double alexArm = armHalfWidth(BuiltinHitboxFixture.template(BuiltinHitboxFixture.ALEX));
         assertTrue(alexArm < steveArm, "alex=" + alexArm + " steve=" + steveArm);
-        assertEquals(0.1172, steveArm, 1e-3);
-        assertEquals(0.0879, alexArm, 1e-3);
+        assertEquals(0.1250, steveArm, 1e-6);   // 2 单位
+        assertEquals(0.09375, alexArm, 1e-9);   // 1.5 单位
     }
 
     @Test
@@ -81,7 +81,7 @@ class RigBakeTest {
     }
 
     @Test
-    void headAndTorsoFitInsideTheVanillaPlayerBox() {
+    void headAndTorsoMatchTheRenderedEnvelope() {
         for (String variant : List.of(BuiltinHitboxFixture.STEVE, BuiltinHitboxFixture.ALEX)) {
             RigTemplate template = BuiltinHitboxFixture.template(variant);
             double scale = template.unitsToBlocks();
@@ -99,8 +99,9 @@ class RigBakeTest {
             assertTrue(rig.minX() >= -0.5 - EPS, variant + " minX=" + rig.minX());
             assertTrue(rig.maxX() <= 0.5 + EPS, variant + " maxX=" + rig.maxX());
             assertTrue(rig.minY() >= -EPS, variant + " minY=" + rig.minY());
-            // 原版玩家模型渲染高度 32*0.9375/16 = 1.875。
-            assertEquals(1.875, rig.maxY(), 1e-6, variant);
+            // KINETIC 取消原版绘制后不再乘 0.9375：模型 32 单位即 2.0 格。
+            // 原版渲染是 32*0.9375/16 = 1.875，所以 KINETIC 的玩家模型比原版高 6.67%。
+            assertEquals(2.0, rig.maxY(), 1e-6, variant);
         }
     }
 

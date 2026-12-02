@@ -264,6 +264,8 @@ public final class HitRigBuilder {
             minX = minY = minZ = maxX = maxY = maxZ = 0;
         }
         rig.setBounds(minX, minY, minZ, maxX, maxY, maxZ);
+        // 整组盒都写完之后才发布：在此之前 rig() 拿到的形状必须被判为不可查询。
+        rig.markBuilt();
         return rig;
     }
 

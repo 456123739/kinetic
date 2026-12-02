@@ -22,6 +22,13 @@ public final class HitRig {
     private double hitT;
     private int hitBox;
     private HitPart hitPart;
+    /**
+     * 是否已经成功重建过。
+     *
+     * <p>没有这个标记，首次 {@code rebuild()} 之前的数组全是零，位于原点的盒会被当成有效形状，
+     * 任何穿过原点的射线都判命中并归到 {@link HitPart#HEAD}（枚举序数 0）——一份凭空出现的爆头。
+     */
+    private boolean built;
 
     HitRig(RigTemplate template) {
         this.template = template;
@@ -45,6 +52,16 @@ public final class HitRig {
 
     byte[] parts() {
         return parts;
+    }
+
+    /** 由构建器在整组盒写完后调用；在此之前任何查询都必须判未命中。 */
+    void markBuilt() {
+        built = true;
+    }
+
+    /** 是否已经有一副可用于求交的形状。 */
+    public boolean isBuilt() {
+        return built;
     }
 
     void setBounds(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
@@ -150,7 +167,7 @@ public final class HitRig {
     public boolean raycast(double ox, double oy, double oz,
                            double dx, double dy, double dz, double maxT) {
         double lengthSqr = dx * dx + dy * dy + dz * dz;
-        if (!(lengthSqr > 1e-12) || !(maxT > 0)) {
+        if (!built || !(lengthSqr > 1e-12) || !(maxT > 0)) {
             // 方向必须已归一化；零方向或非正射程直接判空，不猜调用方意图。
             clearHit();
             return false;
@@ -163,8 +180,9 @@ public final class HitRig {
         int bestBox = -1;
         for (int i = 0; i < parts.length; i++) {
             double t = rayBox(ox, oy, oz, dx, dy, dz, i, best);
-            // 相等时保留先命中的那个盒：命中点在盒面上时不该因遍历顺序换分区。
-            if (t >= 0 && (bestBox < 0 || t < best)) {
+            // 严格开区间：与 TaCZ 使用的 AABB.clip 一致（要求 0 < d0 < 射程）。
+            // 起点在盒内、或终点正好贴面，都必须判未命中——否则穿甲子弹会在目标体内连续命中。
+            if (t > 0 && t < maxT && (bestBox < 0 || t < best)) {
                 best = t;
                 bestBox = i;
             }
@@ -192,16 +210,10 @@ public final class HitRig {
         double dz = ez - oz;
         double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (length < 1e-9) {
-            // 起点终点重合：退化成"点是否在形状里"，命中距离为 0。
-            int index = firstBoxContaining(ox, oy, oz);
-            if (index < 0) {
-                clearHit();
-                return false;
-            }
-            hitT = 0;
-            hitBox = index;
-            hitPart = HitPart.of(parts[index]);
-            return true;
+            // 起点终点重合：AABB.clip 对零长线段返回空，这里同样判未命中。
+            // "点是否在形状内"是另一个问题，用 contains()，不要混进命中路径。
+            clearHit();
+            return false;
         }
         return raycast(ox, oy, oz, dx / length, dy / length, dz / length, length);
     }
@@ -230,6 +242,9 @@ public final class HitRig {
 
     /** 点是否落在某个分区的命中形状内。 */
     public boolean containsPart(HitPart part, double x, double y, double z) {
+        if (!built) {
+            return false;
+        }
         for (int i = 0; i < parts.length; i++) {
             if (HitPart.of(parts[i]) == part && containsBox(x, y, z, i)) {
                 return true;
@@ -240,6 +255,9 @@ public final class HitRig {
 
     /** 点是否落在命中形状内（贴合度校验用）。 */
     public boolean contains(double x, double y, double z) {
+        if (!built) {
+            return false;
+        }
         for (int i = 0; i < parts.length; i++) {
             if (containsBox(x, y, z, i)) {
                 return true;
@@ -359,7 +377,8 @@ public final class HitRig {
                 return -1;
             }
         }
-        return tmin;
+        // tmin 仍是 0 说明起点就在盒内：TaCZ 的 AABB.clip 在同样情况下返回空，这里必须一致。
+        return tmin > 0 ? tmin : -1;
     }
 
     private boolean containsBox(double x, double y, double z, int i) {

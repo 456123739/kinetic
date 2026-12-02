@@ -32,6 +32,9 @@ final class AnimationPoseSampler {
     private final Map<String, String> unsupported = new LinkedHashMap<>();
     /** 混合进度（{@code kinetic.prone_roll} 之类）。 */
     private double progress = 1.0;
+    /** 头部朝向：烘焙包络时按区间扫过，避免把"头一转就漏 0.3 格"留成验收缺口。 */
+    private double headYaw;
+    private double headPitch;
 
     AnimationPoseSampler(JsonObject animationFile) {
         this.animations = animationFile;
@@ -39,6 +42,12 @@ final class AnimationPoseSampler {
 
     void progress(double value) {
         this.progress = value;
+    }
+
+    /** 设定头部朝向（模型空间度数）。头部转动不属于身体轮廓，但会改变头部盒的占位。 */
+    void head(double yaw, double pitch) {
+        this.headYaw = yaw;
+        this.headPitch = pitch;
     }
 
     boolean has(String animation) {
@@ -187,7 +196,7 @@ final class AnimationPoseSampler {
         }
         AnimationPoseSampler source = upstream == null ? this : upstream;
         try {
-            return new PoseExpression(text, source::pose, progress).evaluate();
+            return new PoseExpression(text, source::pose, progress, headYaw, headPitch).evaluate();
         } catch (RuntimeException e) {
             // 不认识的写法一律记下来：上层据此整组回退，绝不静默当成 0。
             unsupported.put(text, e.getMessage() == null ? text : e.getMessage());

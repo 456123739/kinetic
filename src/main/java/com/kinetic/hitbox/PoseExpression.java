@@ -24,12 +24,16 @@ final class PoseExpression {
     private final String text;
     private final BoneLookup bones;
     private final double progress;
+    private final double headYaw;
+    private final double headPitch;
     private int at;
 
-    PoseExpression(String text, BoneLookup bones, double progress) {
+    PoseExpression(String text, BoneLookup bones, double progress, double headYaw, double headPitch) {
         this.text = text;
         this.bones = bones;
         this.progress = progress;
+        this.headYaw = headYaw;
+        this.headPitch = headPitch;
     }
 
     /** 求值；任何不认识的写法都抛 {@link IllegalArgumentException}。 */
@@ -151,7 +155,8 @@ final class PoseExpression {
             }
             return switch (member) {
                 case "prone_roll" -> progress;
-                case "head_yaw", "head_pitch" -> 0;
+                case "head_yaw" -> headYaw;
+                case "head_pitch" -> headPitch;
                 default -> throw new IllegalArgumentException("kinetic." + member);
             };
         }

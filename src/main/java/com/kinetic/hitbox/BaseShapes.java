@@ -205,6 +205,21 @@ public final class BaseShapes {
         return builder.rebuild();
     }
 
+    /**
+     * 把某个动画在给定相位下的姿态施加到任意模板上并重建。
+     *
+     * <p>给探针与出图用：网格模板（每立方体一盒）与部件模板（每部件一盒）必须走同一套姿态，
+     * 否则两者的差异里会混进姿态差，看不出"盒拟合立方体"这一步本身的误差。
+     */
+    public static HitRig poseRig(RigTemplate template, JsonObject animations,
+                                 String animation, double phase) {
+        HitRigBuilder builder = new HitRigBuilder(template);
+        builder.reset();
+        new AnimationPoseSampler(animations).apply(builder, animation,
+                length(animations, animation) * phase, null);
+        return builder.rebuild();
+    }
+
     private static boolean absorb(HitRigBuilder builder, double[] min, double[] max) {
         HitRig rig = builder.rebuild();
         if (!rig.isBuilt()) {

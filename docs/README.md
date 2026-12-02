@@ -22,7 +22,7 @@
   - [模组动画联动](future/mod-animation-integration.md)
   - [联机网络预算与优化计划](future/network-bandwidth-budget.md)
   - [GPU Compute Renderer](future/gpu-compute-renderer.md)
-  - [命中形状（实验）](future/hit-shape.md)
+  - [玩家受击箱实验计划](future/hit-shape.md)
   - [枪械 LOD 裁决材料](future/gun-lod-decision.md)
   - [TaCZ 渲染优化实验与验收背景](future/tacz-render-optimization.md)
   - 当前独立 TaCZ 附属模组位于 `tacz-kinetic-addon/README.md`；[实机清单](future/tacz-mesh-handoff.md)与[证据矩阵](future/tacz-render-evidence.md)记录本仓验收边界

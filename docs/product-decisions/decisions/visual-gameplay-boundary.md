@@ -9,6 +9,7 @@
 - Landing:
   - [concept](../../concepts/rendering.md#设计目标)
   - [architecture](../../architecture/integration/tacz-hit-detection.md)
+  - [future](../../future/hit-shape.md)
   - [status](../../status/known-issues/animation.md#tacz-player-projectile-hit-detection)
 
 ## DD.rendering-only-replacement
@@ -23,4 +24,4 @@
 
 ### BC.tacz-player-bullet-model-hitbox
 
-- Claim: 仅 TaCZ 子弹对玩家的命中窄相可使用由服务端验证的完整模型几何与服务端可确定性重建的姿态生成的 OBB；原版玩家物理 bounding box、移动与阻挡逻辑保持不变。姿态或模型选择不得依赖客户端上传的骨骼矩阵或 hitbox。模型/姿态不受支持、缺少必要区域、数据或变换缺失/越界/非有限、计算失败或历史样本不可用时，整组 OBB 不可用并沿用 TaCZ 原 AABB 命中路径。此例外不适用于 TaCZ 非玩家目标、近战或爆炸处理、其他模组的弹药/武器、其他实体或通用物理；headshot 只由同一历史时刻实际命中的头部 OBB 区域决定。
+- Claim: 仅 TaCZ 子弹对玩家的命中窄相可使用由服务端验证的完整模型几何与服务端可确定性重建的姿态生成的 OBB；原版玩家物理 bounding box、移动与阻挡逻辑保持不变。姿态或模型选择不得依赖客户端上传的骨骼矩阵或 hitbox。模型/姿态不受支持、缺少必要区域、数据或变换缺失/越界/非有限、计算失败或历史样本不可用时，整组 OBB 不可用并沿用 TaCZ 原 AABB 命中路径。此例外不适用于 TaCZ 非玩家目标、近战或爆炸处理、其他模组的弹药/武器、其他实体或通用物理；headshot 只由同一历史时刻实际命中的头部 OBB 区域决定。玩家保留整体血量，头部与身体分区沿用 TaCZ 既有伤害流程与倍率；手臂按受支持模型的实际粗细计入身体分区，手持物品不计入受击形状，侧面按身体轮廓判定且不追加额外的轮廓补偿几何。

@@ -94,8 +94,27 @@ public final class BaseShapes {
         return bake(animated, animations, kind, animated);
     }
 
+    /**
+     * 只覆盖侧滚区间 {@code [rollFrom, rollTo]} 的匍匐包络。
+     *
+     * <p>为什么需要它：把 {@code prone_roll} 从平躺到侧躺整段并成一副形状时，体积会涨到静止姿态的
+     * 6.7 倍——腿、臂、头在这两个极端位置各扫一遍，并集自然肥。按侧滚分段后，每段只覆盖
+     * 一小段摆幅，形状能贴着身体走，代价是要多副形状并按 {@code prone_roll} 选。
+     *
+     * <p>当前不接入运行期，只用于对比出图与评审。
+     */
+    public static RigTemplate bakeProneBand(RigTemplate animated, JsonObject animations,
+                                            double rollFrom, double rollTo) {
+        return bake(animated, animations, Kind.PRONE, animated, rollFrom, rollTo);
+    }
+
     private static RigTemplate bake(RigTemplate source, JsonObject animations, Kind kind,
                                     RigTemplate animated) {
+        return bake(animated, animations, kind, animated, 0.0, 1.0);
+    }
+
+    private static RigTemplate bake(RigTemplate source, JsonObject animations, Kind kind,
+                                    RigTemplate animated, double rollFrom, double rollTo) {
         AnimationPoseSampler sampler = new AnimationPoseSampler(animations);
         if (!sampler.has(kind.base)) {
             return null;
@@ -136,7 +155,8 @@ public final class BaseShapes {
             AnimationPoseSampler upstream = new AnimationPoseSampler(animations);
             upstream.snapshot(upstreamBuilder);
             for (int step = 0; step <= ROLL_STEPS; step++) {
-                overlay.progress((double) step / ROLL_STEPS);
+                double roll = rollFrom + (rollTo - rollFrom) * step / ROLL_STEPS;
+                overlay.progress(roll);
                 builder.reset();
                 sampler.apply(builder, kind.base, t, null);
                 overlay.apply(builder, kind.overlay, t, upstream);

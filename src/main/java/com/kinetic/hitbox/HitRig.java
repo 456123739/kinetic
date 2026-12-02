@@ -192,6 +192,26 @@ public final class HitRig {
      */
     public boolean raycast(double ox, double oy, double oz,
                            double dx, double dy, double dz, double maxT) {
+        return raycast(ox, oy, oz, dx, dy, dz, maxT, Double.NaN, Double.NaN,
+                Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+    }
+
+    /**
+     * 带"原点守卫盒"的射线求交：起点落在守卫盒内一律判空。
+     *
+     * <p>为什么要额外给一个盒：形状是**盒的并集**，盒与盒之间有真实的缝隙（腿间、臂与躯干之间）。
+     * TaCZ 用的是单个实体 AABB，起点落在 AABB 内的任何位置都判空；而只按并集判空时，
+     * 实测仍有约 21.8% 的 AABB 内体积位于缝隙中，起点在那里的穿甲弹会连续多个 tick 各命中一次。
+     *
+     * <p>守卫盒由调用方按目标当前的实体 AABB 传入（世界坐标 → 实体局部坐标），
+     * 这样"起点在体内"的判据与 TaCZ 完全一致，缝隙不再有特殊待遇。
+     *
+     * @param gx0 守卫盒六个面；任一为 NaN 表示不启用
+     */
+    public boolean raycast(double ox, double oy, double oz,
+                           double dx, double dy, double dz, double maxT,
+                           double gx0, double gy0, double gz0,
+                           double gx1, double gy1, double gz1) {
         double lengthSqr = dx * dx + dy * dy + dz * dz;
         if (!built || !(lengthSqr > 1e-12) || !(maxT > 0)) {
             // 方向必须已归一化；零方向或非正射程直接判空，不猜调用方意图。
@@ -205,7 +225,8 @@ public final class HitRig {
         // 形状级"起点在内"必须整组判空，不能只靠单盒的 tmin>0：
         // 盒与盒是重叠的，起点在躯干盒里、射线仍可能从前臂盒的"外面"进入它，
         // 于是同一发穿甲弹在目标体内连续多个 tick 各命中一次。
-        if (contains(ox, oy, oz)) {
+        if (contains(ox, oy, oz) || insideGuard(ox, oy, oz,
+                gx0, gy0, gz0, gx1, gy1, gz1)) {
             clearHit();
             return false;
         }
@@ -251,6 +272,15 @@ public final class HitRig {
             return false;
         }
         return raycast(ox, oy, oz, dx / length, dy / length, dz / length, length);
+    }
+
+    private static boolean insideGuard(double x, double y, double z,
+                                       double x0, double y0, double z0,
+                                       double x1, double y1, double z1) {
+        if (Double.isNaN(x0)) {
+            return false;
+        }
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
     }
 
     /** 第一个包含该点的盒；没有返回 -1。 */

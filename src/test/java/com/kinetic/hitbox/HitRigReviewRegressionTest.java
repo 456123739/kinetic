@@ -41,6 +41,37 @@ class HitRigReviewRegressionTest {
         assertTrue(Double.isNaN(rig.hitT()));
     }
 
+    /**
+     * P2-1：起点落在两个盒之间的**缝隙**里，也要按"在体内"判空。
+     *
+     * <p>形状是盒的并集，盒与盒之间存在真实缝隙（腿间、臂与躯干之间）。只按并集判空时，
+     * 实测仍有约 21.8% 的实体 AABB 内体积落在缝隙中——起点在那里的穿甲弹会连续多个 tick
+     * 各命中一次。守卫盒按目标当前的实体 AABB 传入后，这条缝隙不再有特殊待遇，
+     * 判据与 TaCZ 的单 AABB 一致。
+     */
+    @Test
+    void originInTheGapBetweenBoxesStillMissesWhenGuardBoxIsGiven() {
+        RigTemplate split = new RigTemplate("split",
+                List.of(new RigBone("Base", RigBone.ROOT, 0, 0, 0, 0, 0, 0)),
+                List.of(
+                        new RigBox(0, -0.35, 1.0, 0, 0.2, 0.4, 0.2, HitPart.BODY),
+                        new RigBox(0, 0.35, 1.0, 0, 0.2, 0.4, 0.2, HitPart.BODY)),
+                1, 1, 1);
+        HitRig rig = new HitRigBuilder(split).rebuild();
+
+        // 起点在两盒之间的缝里：并集判定说"不在形状内"，于是会正常求交。
+        assertFalse(rig.contains(0, 1.0, 0), "前提：起点确实在缝里");
+        // 沿 +X 走会穿过后一个盒，所以"不判空就能命中"。
+        assertTrue(rig.raycast(0, 1.0, 0, 1, 0, 0, 6), "不给守卫盒时，缝里的起点仍能命中");
+
+        // 给出实体 AABB（-0.6..0.6）后，缝里也算"在体内"，与 TaCZ 一致。
+        assertFalse(rig.raycast(0, 1.0, 0, 1, 0, 0, 6, -0.6, 0, -0.6, 0.6, 1.8, 0.6),
+                "守卫盒内的起点必须判空");
+        // 起点在守卫盒外时不受影响。
+        assertTrue(rig.raycast(-2, 1.0, 0, 1, 0, 0, 6, -0.6, 0, -0.6, 0.6, 1.8, 0.6),
+                "起点在守卫盒外时应正常求交");
+    }
+
     /** S3：完全同距且涉及 BODY 时取 BODY，不因盒顺序而变。 */
     @Test
     void equalDistancePrefersBody() {

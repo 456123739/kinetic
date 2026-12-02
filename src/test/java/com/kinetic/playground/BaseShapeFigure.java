@@ -58,14 +58,16 @@ public final class BaseShapeFigure {
                 continue;
             }
             HitRig rig = new HitRigBuilder(template).rebuild();
+            // 模型侧：动画在代表相位下的真实盒，用来和形状叠在一起判读漏判/多判。
+            HitRig model = BaseShapes.sampleRig(animated, animations, kinds[row], 0.25, 1.0);
             boolean horizontal = rig.maxY() - rig.minY() < 1.2;
             double height = horizontal ? 0.6 : 1.8;
             double zMin = Math.floor(rig.minZ() * 10) / 10 - 0.2;
             double zMax = Math.ceil(rig.maxZ() * 10) / 10 + 0.2;
             String name = kinds[row].name();
-            drawCell(g, 0, row, name + " 正面", rig, 0, -1.0, 1.0, -0.2, 2.2, height);
-            drawCell(g, 1, row, name + " 侧面", rig, 1, zMin, zMax, -0.2, 2.2, height);
-            drawCell(g, 2, row, name + " 顶视", rig, 2, -1.2, 1.2, zMin, zMax, height);
+            drawCell(g, 0, row, name + " 正面", rig, model, 0, -1.0, 1.0, -0.2, 2.2, height);
+            drawCell(g, 1, row, name + " 侧面", rig, model, 1, zMin, zMax, -0.2, 2.2, height);
+            drawCell(g, 2, row, name + " 顶视", rig, model, 2, -1.2, 1.2, zMin, zMax, height);
         }
         g.dispose();
 
@@ -77,6 +79,8 @@ public final class BaseShapeFigure {
                 continue;
             }
             HitRig rig = new HitRigBuilder(template).rebuild();
+            // 模型侧：动画在代表相位下的真实盒，用来和形状叠在一起判读漏判/多判。
+            HitRig model = BaseShapes.sampleRig(animated, animations, kinds[row], 0.25, 1.0);
             StringBuilder line = new StringBuilder("  " + kinds[row] + " 正面扫描: ");
             for (double y : new double[]{0.2, 0.6, 1.0, 1.4, 1.8}) {
                 int hit = 0;
@@ -97,7 +101,8 @@ public final class BaseShapeFigure {
         System.out.println("wrote " + out.getAbsolutePath());
     }
 
-    private static void drawCell(Graphics2D g, int col, int row, String title, HitRig rig, int axis,
+    private static void drawCell(Graphics2D g, int col, int row, String title, HitRig rig, HitRig model,
+                                 int axis,
                                  double uMin, double uMax, double vMin, double vMax, double boxHeight) {
         int ox = col * CELL_W;
         int oy = row * CELL_H;
@@ -125,12 +130,22 @@ public final class BaseShapeFigure {
                     case 1 -> rig.raycast(-8, v, u, 1, 0, 0, 16);
                     default -> rig.raycast(u, 8, v, 0, -1, 0, 16);
                 };
-                if (!hit) {
+                HitPart shapePart = hit ? rig.hitPart() : null;
+                boolean body = switch (axis) {
+                    case 0 -> model.raycast(u, v, -8, 0, 0, 1, 16);
+                    case 1 -> model.raycast(-8, v, u, 1, 0, 0, 16);
+                    default -> model.raycast(u, 8, v, 0, -1, 0, 16);
+                };
+                if (!hit && !body) {
                     continue;
                 }
-                g.setColor(rig.hitPart() == HitPart.HEAD
-                        ? new Color(0xf2, 0xb3, 0x3d)
-                        : new Color(0x4f, 0x9d, 0xff));
+                // 三种语义一眼可分：命中且模型也在＝正常；只有形状＝多判；只有模型＝漏判（最危险）。
+                g.setColor(!hit
+                        ? new Color(0xd0, 0x3a, 0x3a)
+                        : (body
+                            ? (shapePart == HitPart.HEAD
+                                ? new Color(0xf2, 0xb3, 0x3d) : new Color(0x4f, 0x9d, 0xff))
+                            : new Color(0x7a, 0x86, 0x99)));
                 g.fillRect(gx0 + px, gy0 + py, 1, 1);
             }
         }
@@ -150,7 +165,10 @@ public final class BaseShapeFigure {
         g.setStroke(previous);
 
         g.setColor(new Color(0x6b, 0x74, 0x84));
-        g.drawString("缺口＝两腿之间的真实空气（已用 0.02 格字符图核对）", ox + 16, oy + CELL_H - 26);
+        g.setColor(new Color(0xd0, 0x3a, 0x3a));
+        g.drawString("■ 漏判(模型有/形状无)", ox + 16, oy + CELL_H - 40);
+        g.setColor(new Color(0x7a, 0x86, 0x99));
+        g.drawString("■ 多判(形状有/模型无)", ox + 170, oy + CELL_H - 40);
         g.setColor(new Color(0x8a, 0x94, 0xa6));
         g.drawString(String.format("形状 %.2f×%.2f×%.2f 格",
                         rig.maxX() - rig.minX(), rig.maxY() - rig.minY(), rig.maxZ() - rig.minZ()),

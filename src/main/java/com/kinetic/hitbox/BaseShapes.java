@@ -158,6 +158,33 @@ public final class BaseShapes {
         return envelopeTemplate(animated, sampled, min, max);
     }
 
+    /**
+     * 按某副基形的层叠方式，算出**动画在给定相位／侧滚下的真实盒**。
+     *
+     * <p>供包含性校验与出图使用：图上要把"形状"和"模型"画在一起才能判读漏判与多判，
+     * 而模型侧必须走与烘焙相同的采样路径，不能另写一套。
+     */
+    public static HitRig sampleRig(RigTemplate animated, JsonObject animations, Kind kind,
+                                   double phase, double roll) {
+        double length = length(animations, kind.base);
+        double time = length * phase;
+        HitRigBuilder builder = new HitRigBuilder(animated);
+        builder.reset();
+        AnimationPoseSampler sampler = new AnimationPoseSampler(animations);
+        sampler.apply(builder, kind.base, time, null);
+        if (kind.overlay != null) {
+            HitRigBuilder upstreamBuilder = new HitRigBuilder(animated);
+            upstreamBuilder.reset();
+            new AnimationPoseSampler(animations).apply(upstreamBuilder, kind.base, time, null);
+            AnimationPoseSampler upstream = new AnimationPoseSampler(animations);
+            upstream.snapshot(upstreamBuilder);
+            AnimationPoseSampler overlay = new AnimationPoseSampler(animations);
+            overlay.progress(roll);
+            overlay.apply(builder, kind.overlay, time, upstream);
+        }
+        return builder.rebuild();
+    }
+
     private static boolean absorb(HitRigBuilder builder, double[] min, double[] max) {
         HitRig rig = builder.rebuild();
         if (!rig.isBuilt()) {

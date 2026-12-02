@@ -78,6 +78,13 @@ final class AnimationPoseSampler {
         }
     }
 
+    /**
+     * 取某个通道在 {@code time} 时刻的值。
+     *
+     * <p>关键帧之间**线性插值**。这一点不能省：早先取"最近关键帧"，采样器在时间上就是分段常数，
+     * 相位网格加密到 96 或 960 都只访问到同一批关键帧（实测 walk 三种密度去重后都是 20 个姿态），
+     * 于是"包含所有相位"变成了空话——真实动画在关键帧之间是连续插值的，那些帧从未被覆盖。
+     */
     private double[] channel(JsonObject channels, String name, double time, AnimationPoseSampler upstream) {
         if (!channels.has(name)) {
             return null;
@@ -90,8 +97,9 @@ final class AnimationPoseSampler {
             return null;
         }
         JsonObject keys = element.getAsJsonObject();
-        String nearest = null;
         double best = Double.MAX_VALUE;
+        double before = Double.NaN;
+        double after = Double.NaN;
         for (String key : keys.keySet()) {
             double t;
             try {
@@ -99,19 +107,61 @@ final class AnimationPoseSampler {
             } catch (NumberFormatException e) {
                 continue;
             }
-            if (Math.abs(t - time) < best) {
-                best = Math.abs(t - time);
-                nearest = key;
+            double distance = Math.abs(t - time);
+            if (distance < best) {
+                best = distance;
+            }
+            if (t <= time && (Double.isNaN(before) || t > before)) {
+                before = t;
+            }
+            if (t >= time && (Double.isNaN(after) || t < after)) {
+                after = t;
             }
         }
-        if (nearest == null) {
+        if (Double.isNaN(before) && Double.isNaN(after)) {
             return null;
         }
-        JsonElement value = keys.get(nearest);
+        if (Double.isNaN(before)) {
+            return valueAt(keys, after, upstream);
+        }
+        if (Double.isNaN(after) || before == after) {
+            return valueAt(keys, before, upstream);
+        }
+        double[] a = valueAt(keys, before, upstream);
+        double[] b = valueAt(keys, after, upstream);
+        if (a == null || b == null) {
+            return a != null ? a : b;
+        }
+        double k = (time - before) / (after - before);
+        return new double[]{
+                a[0] + (b[0] - a[0]) * k,
+                a[1] + (b[1] - a[1]) * k,
+                a[2] + (b[2] - a[2]) * k};
+    }
+
+    private double[] valueAt(JsonObject keys, double key, AnimationPoseSampler upstream) {
+        String name = formatKey(keys, key);
+        if (name == null) {
+            return null;
+        }
+        JsonElement value = keys.get(name);
         if (value.isJsonObject() && value.getAsJsonObject().has("post")) {
             value = value.getAsJsonObject().get("post");
         }
         return value.isJsonArray() ? triple(value.getAsJsonArray(), upstream) : null;
+    }
+
+    private static String formatKey(JsonObject keys, double key) {
+        for (String candidate : keys.keySet()) {
+            try {
+                if (Double.compare(Double.parseDouble(candidate), key) == 0) {
+                    return candidate;
+                }
+            } catch (NumberFormatException ignored) {
+                // 非数值键（如元数据）直接跳过。
+            }
+        }
+        return null;
     }
 
     private double[] triple(JsonArray array, AnimationPoseSampler upstream) {

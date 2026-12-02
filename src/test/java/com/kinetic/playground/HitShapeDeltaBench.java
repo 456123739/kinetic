@@ -5,10 +5,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kinetic.format.parser.pojo.model.Bone;
 import com.kinetic.format.parser.pojo.model.Geometry;
+import com.kinetic.hitbox.BaseShapes;
 import com.kinetic.hitbox.HitRig;
 import com.kinetic.hitbox.HitRigBuilder;
 import com.kinetic.hitbox.HumanoidRigBake;
 import com.kinetic.hitbox.RigPoses;
+import com.kinetic.hitbox.RotatedHitQuery;
 import com.kinetic.hitbox.RigTemplate;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -67,6 +69,11 @@ public final class HitShapeDeltaBench {
 
         HitRigBuilder[] builders = new HitRigBuilder[PLAYERS];
         HitRig[] rigs = new HitRig[PLAYERS];
+        RotatedHitQuery[] queries = new RotatedHitQuery[PLAYERS];
+        // 四副基形轮换使用：真实服务器上玩家姿态各不相同，全用站立会低估分支预测的运气。
+        List<RigTemplate> shapes = BaseShapes.bakeAll(template,
+                BaseShapes.readAnimationsFromClasspath(
+                        "/assets/kinetic/builtin/misc/2_steve/animations/main.animation.json"));
         AABB[] boxes = new AABB[PLAYERS];
         double[][] rotations = new double[PLAYERS][9];
         double[] playerX = new double[PLAYERS];
@@ -74,7 +81,9 @@ public final class HitShapeDeltaBench {
         for (int i = 0; i < PLAYERS; i++) {
             // 每个玩家一个构建器：构建器复用同一个 HitRig，共用会让所有玩家指向同一份形状。
             builders[i] = new HitRigBuilder(template);
-            rigs[i] = RigPoses.standing(builders[i]);
+            RigTemplate base = shapes.get(i % shapes.size());
+            rigs[i] = new HitRigBuilder(base).rebuild();
+            queries[i] = new RotatedHitQuery(rigs[i], PIVOT_Y);
             double x = (i % 8) * 4.0;
             double z = (i / 8) * 4.0;
             // TaCZ 的补偿箱：站立时 0.6 宽、1.8 高，向上扩 1/16。
@@ -99,29 +108,17 @@ public final class HitShapeDeltaBench {
         }
 
         long rotated = measure(() -> {
-            // 当前设计：形状是常量。每名被查玩家每 tick 最多建一次旋转矩阵（此处按需、含 sin/cos），
+            // 当前设计：形状是常量。每名被查玩家每 tick 设一次朝向（两次三角函数），
             // 每次查询只把射线逆变换进身体坐标系，不重建任何盒。
             int hits = 0;
             for (int i = 0; i < TOUCHED_PLAYERS; i++) {
-                buildRot(rotations[candidatePlayer[i]], 1.15, 0.35);
+                queries[candidatePlayer[i]].setAngles(65.0, 20.0);
             }
             for (int k = 0; k < candidatePlayer.length; k++) {
                 int p = candidatePlayer[k];
-                double[] m = rotations[p];
-                double ox = from[k].x - playerX[p];
-                double oy = from[k].y - PIVOT_Y;
-                double oz = from[k].z - playerZ[p];
-                double ex = to[k].x - playerX[p];
-                double ey = to[k].y - PIVOT_Y;
-                double ez = to[k].z - playerZ[p];
-                double lox = m[0] * ox + m[3] * oy + m[6] * oz;
-                double loy = m[1] * ox + m[4] * oy + m[7] * oz;
-                double loz = m[2] * ox + m[5] * oy + m[8] * oz;
-                double lex = m[0] * ex + m[3] * ey + m[6] * ez;
-                double ley = m[1] * ex + m[4] * ey + m[7] * ez;
-                double lez = m[2] * ex + m[5] * ey + m[8] * ez;
-                hits += rigs[p].raycastSegment(lox, loy + PIVOT_Y, loz,
-                        lex, ley + PIVOT_Y, lez) ? 1 : 0;
+                hits += queries[p].querySegment(
+                        from[k].x - playerX[p], from[k].y, from[k].z - playerZ[p],
+                        to[k].x - playerX[p], to[k].y, to[k].z - playerZ[p]) ? 1 : 0;
             }
             return hits;
         });

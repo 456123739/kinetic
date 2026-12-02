@@ -70,6 +70,20 @@ public final class HitRigBuilder {
         euler[i + 2] = Math.toRadians(zDegrees);
     }
 
+    /**
+     * 读出某根骨骼当前的旋转，单位与符号都还原成**模型 JSON 的原始度数**。
+     *
+     * <p>供动画层叠使用：{@code prone} 那类动作会写 {@code bone_rot('X').x*(1-roll)+c*roll}，
+     * 下游层必须先读到上游层留下的角度。
+     */
+    public double[] rotationOf(int bone) {
+        int i = bone * 3;
+        return new double[]{
+                -Math.toDegrees(euler[i]),
+                -Math.toDegrees(euler[i + 1]),
+                Math.toDegrees(euler[i + 2])};
+    }
+
     /** 按名字设置骨骼旋转；名字不存在时返回 false，调用方据此决定是否降级。 */
     public boolean rotate(String bone, double xDegrees, double yDegrees, double zDegrees) {
         int index = template.indexOf(bone);

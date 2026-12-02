@@ -133,11 +133,20 @@ public final class HitRigFigure {
         g.setStroke(previous);
 
         g.setColor(new Color(0xf2, 0xb3, 0x3d));
-        g.drawString("■ 头部", ox + 16, oy + CELL_H - 26);
+        g.drawString("■ 头部", ox + 16, oy + CELL_H - 40);
         g.setColor(new Color(0x4f, 0x9d, 0xff));
-        g.drawString("■ 躯体", ox + 76, oy + CELL_H - 26);
+        g.drawString("■ 躯体", ox + 76, oy + CELL_H - 40);
         g.setColor(new Color(0xff, 0x4d, 0x4d));
-        g.drawString("┅ 原版碰撞箱 " + boxLabel, ox + 16, oy + CELL_H - 12);
+        g.drawString("┅ 原版碰撞箱 " + boxLabel, ox + 16, oy + CELL_H - 26);
+        g.setColor(new Color(0x8a, 0x94, 0xa6));
+        // 关键前提：KINETIC 取消原版绘制后不再乘 PlayerRenderer 的 0.9375，模型按 1/16 画，
+        // 32 单位 = 2.0 格（原版渲染 1.875）。所以站立时头顶超出 1.8 的箱子 0.2 格是真实结果。
+        g.drawString("模型 y 跨度 " + fmt2(rig.maxY() - rig.minY()) + " 格，未乘 0.9375",
+                ox + 16, oy + CELL_H - 12);
+    }
+
+    private static String fmt2(double v) {
+        return String.valueOf(Math.round(v * 100) / 100.0);
     }
 
     private static List<Bone> loadBones() throws Exception {

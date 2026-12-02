@@ -118,6 +118,13 @@ public final class HitRigBuilder {
      * <p>坐标从模型单位换算成格，结果位于实体局部空间（原点在脚底）。调用方如需世界空间，
      * 只需在求交前把射线搬进这个空间，不必再变换整副形状。
      */
+    /**
+     * 按当前欧拉角重算整副形状。
+     *
+     * <p><b>不会自动 {@link #reset()}</b>：新建的构建器欧拉角全为零，直接 rebuild 会**忽略骨骼
+     * 自带的静止旋转**，得到一副"所有骨骼都不转"的形状。要用静止姿态就必须先 reset——
+     * 这个坑在旋转交叉校验里踩过一次，症状是参考实现永远返回未旋转的结果。
+     */
     public HitRig rebuild() {
         RigBone[] bones = template.boneArray();
         for (int i = 0; i < bones.length; i++) {

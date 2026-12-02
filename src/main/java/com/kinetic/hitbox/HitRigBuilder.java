@@ -126,6 +126,8 @@ public final class HitRigBuilder {
      * 这个坑在旋转交叉校验里踩过一次，症状是参考实现永远返回未旋转的结果。
      */
     public HitRig rebuild() {
+        // 先失效：重建失败时绝不能留着上一次的 built=true，否则上层会拿一副过期形状继续判定。
+        rig.invalidate();
         RigBone[] bones = template.boneArray();
         for (int i = 0; i < bones.length; i++) {
             RigBone bone = bones[i];
@@ -284,10 +286,24 @@ public final class HitRigBuilder {
         if (boxes.length == 0) {
             minX = minY = minZ = maxX = maxY = maxZ = 0;
         }
-        rig.setBounds(minX, minY, minZ, maxX, maxY, maxZ);
-        // 整组盒都写完之后才发布：在此之前 rig() 拿到的形状必须被判为不可查询。
-        rig.markBuilt();
+        // 任何非有限值（NaN / ±Inf）都让整副形状不可用：NaN 会让线段求交全部返回未命中，
+        // 上层看到 isBuilt=true 就会跳过 TaCZ 回退，表现正是"打中模型却没伤害"。
+        if (allFinite(data)) {
+            rig.setBounds(minX, minY, minZ, maxX, maxY, maxZ);
+            // 整组盒都写完之后才发布：在此之前 rig() 拿到的形状必须被判为不可查询。
+            rig.markBuilt();
+        }
         return rig;
+    }
+
+    /** 整副形状里出现任何非有限值都不可用（NaN 会让求交全部判空，上层却以为形状正常）。 */
+    private static boolean allFinite(double[] values) {
+        for (double value : values) {
+            if (!Double.isFinite(value)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private double transformX(int w, double x, double y, double z) {

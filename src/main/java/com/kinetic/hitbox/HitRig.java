@@ -59,6 +59,12 @@ public final class HitRig {
         built = true;
     }
 
+    /** 作废当前形状：重建开始时先调用，重建失败（非有限值等）就不再发布。 */
+    void invalidate() {
+        built = false;
+        clearHit();
+    }
+
     /** 是否已经有一副可用于求交的形状。 */
     public boolean isBuilt() {
         return built;
@@ -196,13 +202,22 @@ public final class HitRig {
             clearHit();
             return false;
         }
+        // 形状级"起点在内"必须整组判空，不能只靠单盒的 tmin>0：
+        // 盒与盒是重叠的，起点在躯干盒里、射线仍可能从前臂盒的"外面"进入它，
+        // 于是同一发穿甲弹在目标体内连续多个 tick 各命中一次。
+        if (contains(ox, oy, oz)) {
+            clearHit();
+            return false;
+        }
         double best = maxT;
         int bestBox = -1;
         for (int i = 0; i < parts.length; i++) {
             double t = rayBox(ox, oy, oz, dx, dy, dz, i, best);
             // 严格开区间：与 TaCZ 使用的 AABB.clip 一致（要求 0 < d0 < 射程）。
             // 起点在盒内、或终点正好贴面，都必须判未命中——否则穿甲子弹会在目标体内连续命中。
-            if (t > 0 && t < maxT && (bestBox < 0 || t < best)) {
+            if (t > 0 && t < maxT && (bestBox < 0 || t < best
+                    || (t == best && parts[i] == HitPart.BODY.ordinal()
+                        && parts[bestBox] == HitPart.HEAD.ordinal()))) {
                 best = t;
                 bestBox = i;
             }

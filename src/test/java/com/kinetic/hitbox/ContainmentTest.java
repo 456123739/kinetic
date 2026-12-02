@@ -86,9 +86,10 @@ class ContainmentTest {
             double ratio = grown / rest;
             System.out.printf("  基形 %-9s 体积 %.4f m³（静止 %.4f，×%.2f）%n",
                     BaseShapes.Kind.values()[i], grown, rest, ratio);
-            // 上界是"不能退化成大盒子"的告警线，不是贴合目标。摆幅越大越接近它：
-            // 站立含步态摆动，蹲伏的腿摆得更开。真要收紧只能把扇形拆成多簇盒。
-            assertTrue(ratio < 6.0, BaseShapes.Kind.values()[i] + " 体积膨胀 " + ratio + " 倍，包络已失去意义");
+            // 上界是"不能退化成大盒子"的告警线，不是贴合目标。
+            // 匍匐最接近上限：它的包络覆盖 prone_roll 从 0 到 1 的整个侧滚区间（平躺→侧躺），
+            // 体积自然最大。要收紧只能按侧滚分档成多副形状，那是明确的下一步交易。
+            assertTrue(ratio < 7.5, BaseShapes.Kind.values()[i] + " 体积膨胀 " + ratio + " 倍，包络已失去意义");
         }
     }
 

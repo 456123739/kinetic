@@ -11,17 +11,28 @@ package com.kinetic.hitbox;
  * 侧滚」的父子层级一致。顺序写反会让侧躺姿态偏掉一组角度，而且只在同时有俯仰与侧滚时才显形，
  * 是最难靠肉眼发现的那类错误。
  *
+ * <p><b>两个枢轴，不是一个。</b>资源里 {@code Root} 的枢轴在脚底 {@code (0,0,0)}，
+ * {@code MAllBody} 的枢轴在髋部 {@code (0,12,0)}。所以整副身体的变换是
+ * {@code p' = Rx( p_root )} 作用在「{@code Ry} 绕髋部转过的点」上：
+ * <pre>p' = Rx( Ry(p − hip) + hip )</pre>
+ * 把两个角都绕髋部转，在 {@code θx=90°} 时会偏出约 {@code 1.06} 格——侧躺时整个人错位。
+ * 早先的实现正是这么写的，而交叉校验的参考实现把两根骨骼的枢轴都放在了髋部，
+ * 等于把错误假设同时写进了被测与被参考两侧。
+ *
  * <p>角度按**模型 JSON 的原始度数**传入；X/Y 的符号换算由这里统一处理，与
  * {@link HitRigBuilder#rotate} 一致。
  */
 public final class RotatedHitQuery {
 
     private final HitRig rig;
+    /** 侧滚枢轴：髋部。俯仰枢轴按资源固定在脚底原点。 */
     private final double pivotX;
     private final double pivotY;
     private final double pivotZ;
-    /** Rᵀ 的九个分量，列主序：把世界向量左乘它即得到身体坐标系里的向量。 */
-    private final double[] inverse = new double[9];
+    /** Rxᵀ 的九个分量，列主序。 */
+    private final double[] inversePitch = new double[9];
+    /** Ryᵀ 的九个分量，列主序。 */
+    private final double[] inverseRoll = new double[9];
 
     /**
      * @param rig    基形（坐标系已固定在模型空间，原点在脚底）
@@ -39,7 +50,7 @@ public final class RotatedHitQuery {
         setAngles(0, 0);
     }
 
-    /** 设置整体朝向：{@code pitch} 为俯仰、{@code roll} 为侧滚，单位是模型 JSON 的度数。 */
+    /** 设置整体朝向：{@code pitch} 为俯仰（绕脚底）、{@code roll} 为侧滚（绕髋部），单位是模型 JSON 的度数。 */
     public void setAngles(double pitch, double roll) {
         // 与渲染侧同一套符号：rx/ry 取反，rz 不动。
         double ax = -Math.toRadians(pitch);
@@ -48,27 +59,26 @@ public final class RotatedHitQuery {
         double sx = Math.sin(ax);
         double cy = Math.cos(ay);
         double sy = Math.sin(ay);
-        // R = Rx·Ry；存 Rᵀ（转置即逆）按列主序展开。
-        // Rx = [1 0 0; 0 cx -sx; 0 sx cx]，Ry = [cy 0 sy; 0 1 0; -sy 0 cy]
-        double r00 = cy;
-        double r01 = 0;
-        double r02 = sy;
-        double r10 = sx * sy;
-        double r11 = cx;
-        double r12 = -sx * cy;
-        double r20 = -cx * sy;
-        double r21 = sx;
-        double r22 = cx * cy;
-        // 转置
-        inverse[0] = r00;
-        inverse[1] = r10;
-        inverse[2] = r20;
-        inverse[3] = r01;
-        inverse[4] = r11;
-        inverse[5] = r21;
-        inverse[6] = r02;
-        inverse[7] = r12;
-        inverse[8] = r22;
+        // Rxᵀ = [1 0 0; 0 cx sx; 0 -sx cx]
+        inversePitch[0] = 1;
+        inversePitch[1] = 0;
+        inversePitch[2] = 0;
+        inversePitch[3] = 0;
+        inversePitch[4] = cx;
+        inversePitch[5] = sx;
+        inversePitch[6] = 0;
+        inversePitch[7] = -sx;
+        inversePitch[8] = cx;
+        // Ryᵀ = [cy 0 -sy; 0 1 0; sy 0 cy]
+        inverseRoll[0] = cy;
+        inverseRoll[1] = 0;
+        inverseRoll[2] = -sy;
+        inverseRoll[3] = 0;
+        inverseRoll[4] = 1;
+        inverseRoll[5] = 0;
+        inverseRoll[6] = sy;
+        inverseRoll[7] = 0;
+        inverseRoll[8] = cy;
     }
 
     /** 线段求交：返回是否命中；命中量在 {@link #hitT()} / {@link #hitPart()}。 */
@@ -83,10 +93,10 @@ public final class RotatedHitQuery {
     public boolean queryRay(double ox, double oy, double oz,
                             double dx, double dy, double dz, double maxT) {
         double[] origin = toBody(ox, oy, oz);
-        double lx = inverse[0] * dx + inverse[1] * dy + inverse[2] * dz;
-        double ly = inverse[3] * dx + inverse[4] * dy + inverse[5] * dz;
-        double lz = inverse[6] * dx + inverse[7] * dy + inverse[8] * dz;
-        return rig.raycast(origin[0], origin[1], origin[2], lx, ly, lz, maxT);
+        // 方向只转两次，不涉及枢轴平移。
+        double[] u = apply(inversePitch, dx, dy, dz);
+        double[] l = apply(inverseRoll, u[0], u[1], u[2]);
+        return rig.raycast(origin[0], origin[1], origin[2], l[0], l[1], l[2], maxT);
     }
 
     public double hitT() {
@@ -101,14 +111,24 @@ public final class RotatedHitQuery {
         return rig.hitBox();
     }
 
-    /** 把世界坐标搬进身体坐标系：先减枢轴，再乘 Rᵀ，最后把枢轴加回去。 */
+    /**
+     * 把世界坐标搬进身体坐标系，逐步反演 {@code p' = Rx( Ry(p − hip) + hip )}：
+     * 先反俯仰（绕脚底原点），再反侧滚（绕髋部）。
+     */
     private double[] toBody(double x, double y, double z) {
-        double px = x - pivotX;
-        double py = y - pivotY;
-        double pz = z - pivotZ;
+        double[] a = apply(inversePitch, x, y, z);
+        double rx = a[0] - pivotX;
+        double ry = a[1] - pivotY;
+        double rz = a[2] - pivotZ;
+        double[] b = apply(inverseRoll, rx, ry, rz);
+        return new double[]{b[0] + pivotX, b[1] + pivotY, b[2] + pivotZ};
+    }
+
+    /** 左乘一个按列主序存的 3×3 矩阵。 */
+    private static double[] apply(double[] m, double x, double y, double z) {
         return new double[]{
-                inverse[0] * px + inverse[1] * py + inverse[2] * pz + pivotX,
-                inverse[3] * px + inverse[4] * py + inverse[5] * pz + pivotY,
-                inverse[6] * px + inverse[7] * py + inverse[8] * pz + pivotZ};
+                m[0] * x + m[1] * y + m[2] * z,
+                m[3] * x + m[4] * y + m[5] * z,
+                m[6] * x + m[7] * y + m[8] * z};
     }
 }

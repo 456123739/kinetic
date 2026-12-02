@@ -37,8 +37,9 @@ class RotatedHitQueryTest {
 
     /** 参考实现：把同样的盒挂到"父俯仰 + 子侧滚"的骨骼上，交给前向运动学真转。 */
     private static HitRig referenceRig(RigTemplate base, double pivotY, double pitch, double roll) {
+        // 与资源一致的两级枢轴：Root 在脚底 (0,0,0) 做俯仰，MAllBody 在髋部 (0,pivotY,0) 做侧滚。
         List<RigBone> bones = List.of(
-                new RigBone("Pitch", RigBone.ROOT, 0, pivotY, 0, -Math.toRadians(pitch), 0, 0),
+                new RigBone("Pitch", RigBone.ROOT, 0, 0, 0, -Math.toRadians(pitch), 0, 0),
                 new RigBone("Roll", 0, 0, pivotY, 0, 0, -Math.toRadians(roll), 0));
         List<RigBox> boxes = new ArrayList<>();
         for (RigBox box : base.boxes()) {
@@ -67,12 +68,21 @@ class RotatedHitQueryTest {
             query.setAngles(pitch, roll);
             HitRig reference = referenceRig(base, PIVOT_Y, pitch, roll);
 
-            double ox = random.nextDouble() * 6 - 3;
-            double oy = random.nextDouble() * 4 - 1;
-            double oz = random.nextDouble() * 6 - 3;
-            double ex = random.nextDouble() * 6 - 3;
-            double ey = random.nextDouble() * 4 - 1;
-            double ez = random.nextDouble() * 6 - 3;
+            // 射线必须穿过参考形状的包围盒中心，否则两枢轴旋转会把身体甩到采样区外，
+            // 大量样本变成"两边都空"，断言就退化成恒真。
+            double cx = (reference.minX() + reference.maxX()) / 2 + (random.nextDouble() - 0.5) * 0.6;
+            double cy = (reference.minY() + reference.maxY()) / 2 + (random.nextDouble() - 0.5) * 0.6;
+            double cz = (reference.minZ() + reference.maxZ()) / 2 + (random.nextDouble() - 0.5) * 0.6;
+            double dx = random.nextDouble() * 2 - 1;
+            double dy = random.nextDouble() * 2 - 1;
+            double dz = random.nextDouble() * 2 - 1;
+            double len = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9;
+            double ox = cx - dx / len * 6;
+            double oy = cy - dy / len * 6;
+            double oz = cz - dz / len * 6;
+            double ex = cx + dx / len * 6;
+            double ey = cy + dy / len * 6;
+            double ez = cz + dz / len * 6;
 
             boolean a = query.querySegment(ox, oy, oz, ex, ey, ez);
             boolean b = reference.raycastSegment(ox, oy, oz, ex, ey, ez);
@@ -92,7 +102,7 @@ class RotatedHitQueryTest {
     private static HitRig referenceReversed(RigTemplate base, double pivotY, double pitch, double roll) {
         List<RigBone> bones = List.of(
                 new RigBone("Roll", RigBone.ROOT, 0, pivotY, 0, 0, -Math.toRadians(roll), 0),
-                new RigBone("Pitch", 0, 0, pivotY, 0, -Math.toRadians(pitch), 0, 0));
+                new RigBone("Pitch", 0, 0, 0, 0, -Math.toRadians(pitch), 0, 0));
         List<RigBox> boxes = new ArrayList<>();
         for (RigBox box : base.boxes()) {
             boxes.add(new RigBox(1, box.cx(), box.cy(), box.cz(),
@@ -128,12 +138,16 @@ class RotatedHitQueryTest {
 
         int agree = 0;
         int differFromReversed = 0;
+        double cx = (expected.minX() + expected.maxX()) / 2;
+        double cy = (expected.minY() + expected.maxY()) / 2;
+        double cz = (expected.minZ() + expected.maxZ()) / 2;
         for (int i = 0; i < 600; i++) {
-            double a = i * 0.01 - 3;
-            double b = (i % 17) * 0.1 - 0.8;
-            boolean q = query.querySegment(a, 0.75, b, -b, 0.75, a);
-            boolean e = expected.raycastSegment(a, 0.75, b, -b, 0.75, a);
-            boolean r = reversed.raycastSegment(a, 0.75, b, -b, 0.75, a);
+            double a = cx + (i % 25) * 0.06 - 0.72;
+            double b = cz + (i % 19) * 0.06 - 0.54;
+            double y = cy + ((i / 25) % 7) * 0.08 - 0.24;
+            boolean q = query.querySegment(a, y, b - 4, a, y, b + 4);
+            boolean e = expected.raycastSegment(a, y, b - 4, a, y, b + 4);
+            boolean r = reversed.raycastSegment(a, y, b - 4, a, y, b + 4);
             assertEquals(e, q, "与资源层级不一致: i=" + i);
             if (q) {
                 agree++;

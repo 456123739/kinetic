@@ -135,49 +135,16 @@ final class AnimationPoseSampler {
         if (NUMBER.matcher(text).matches()) {
             return Double.parseDouble(text);
         }
-        Matcher blend = BLEND.matcher(text.replace(" ", ""));
-        if (blend.matches() && blend.group(2).equals(blend.group(4))) {
-            double constant = Double.parseDouble(blend.group(3));
-            return expression(blend.group(1), upstream) * (1 - progress) + constant * progress;
-        }
-        if (text.contains("kinetic.head_yaw") || text.contains("kinetic.head_pitch")) {
+        AnimationPoseSampler source = upstream == null ? this : upstream;
+        try {
+            return new PoseExpression(text, source::pose, progress).evaluate();
+        } catch (RuntimeException e) {
+            // 不认识的写法一律记下来：上层据此整组回退，绝不静默当成 0。
+            unsupported.put(text, e.getMessage() == null ? text : e.getMessage());
             return 0;
         }
-        Matcher bone = BONE_ROT.matcher(text);
-        if (bone.matches()) {
-            return expression(text, upstream);
-        }
-        unsupported.put(text, text);
-        return 0;
     }
 
-    /** 解析 `kinetic.bone_rot('X').a` 这类基值；解析不了就记一笔并按 0。 */
-    private double expression(String text, AnimationPoseSampler upstream) {
-        Matcher bone = BONE_ROT.matcher(text.trim());
-        if (bone.matches() && upstream != null) {
-            double[] rot = upstream.pose(bone.group(1));
-            if (rot != null) {
-                return switch (bone.group(2)) {
-                    case "x" -> rot[0];
-                    case "y" -> rot[1];
-                    default -> rot[2];
-                };
-            }
-            return 0;
-        }
-        if (NUMBER.matcher(text.trim()).matches()) {
-            return Double.parseDouble(text.trim());
-        }
-        unsupported.put(text, text);
-        return 0;
-    }
-
-    /**
-     * 上游姿态里某根骨骼的角度（模型 JSON 原始度数）。
-     *
-     * <p>这里不缓存：一次采样的骨骼数只有十几根，为它维护一张表反而容易忘记清空。
-     * 需要时由 {@link #snapshot(HitRigBuilder)} 在应用整层之后取。
-     */
     private double[] pose(String bone) {
         return cached == null ? null : cached.get(bone);
     }

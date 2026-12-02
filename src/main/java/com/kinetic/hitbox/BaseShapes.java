@@ -145,6 +145,12 @@ public final class BaseShapes {
         if (!any) {
             return null;
         }
+        if (!sampler.unsupported().isEmpty()
+                || (overlay != null && !overlay.unsupported().isEmpty())) {
+            // 有表达式没法确定性求值：整组判不可用，绝不静默把它当成 0 继续。
+            // 早先 prone 层的 70° 侧滚与侧移就是这样丢的，形状与画面对不上而测试全绿。
+            return null;
+        }
         return envelopeTemplate(animated, sampled, min, max);
     }
 

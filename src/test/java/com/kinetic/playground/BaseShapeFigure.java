@@ -149,6 +149,8 @@ public final class BaseShapeFigure {
         g.drawRect(bx0, by0, bx1 - bx0, by1 - by0);
         g.setStroke(previous);
 
+        g.setColor(new Color(0x6b, 0x74, 0x84));
+        g.drawString("缺口＝两腿之间的真实空气（已用 0.02 格字符图核对）", ox + 16, oy + CELL_H - 26);
         g.setColor(new Color(0x8a, 0x94, 0xa6));
         g.drawString(String.format("形状 %.2f×%.2f×%.2f 格",
                         rig.maxX() - rig.minX(), rig.maxY() - rig.minY(), rig.maxZ() - rig.minZ()),

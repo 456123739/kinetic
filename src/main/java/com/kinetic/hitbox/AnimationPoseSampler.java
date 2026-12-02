@@ -32,7 +32,10 @@ final class AnimationPoseSampler {
     private final Map<String, String> unsupported = new LinkedHashMap<>();
     /** 混合进度（{@code kinetic.prone_roll} 之类）。 */
     private double progress = 1.0;
-    /** 头部朝向：烘焙包络时按区间扫过，避免把"头一转就漏 0.3 格"留成验收缺口。 */
+    /**
+     * 头部朝向。求值器支持它（{@code kinetic.head_yaw} / {@code head_pitch}），但包络**暂不使用**：
+     * 烘进包络会把匍匐体积推到 17 倍，正确修法是运行期第三旋转。见计划里的已知缺口条目。
+     */
     private double headYaw;
     private double headPitch;
 
@@ -42,12 +45,6 @@ final class AnimationPoseSampler {
 
     void progress(double value) {
         this.progress = value;
-    }
-
-    /** 设定头部朝向（模型空间度数）。头部转动不属于身体轮廓，但会改变头部盒的占位。 */
-    void head(double yaw, double pitch) {
-        this.headYaw = yaw;
-        this.headPitch = pitch;
     }
 
     boolean has(String animation) {

@@ -173,15 +173,6 @@ public final class HitShapeDeltaBench {
         System.out.printf("（校验和 %d，防止死代码消除）%n", sink);
     }
 
-    /** R = Rx(pitch)·Ry(roll)，列主序存转置，供把世界射线搬进身体坐标系。 */
-    private static void buildRot(double[] m, double pitch, double roll) {
-        double cp = Math.cos(pitch), sp = Math.sin(pitch);
-        double cr = Math.cos(roll), sr = Math.sin(roll);
-        m[0] = cr;      m[1] = 0;   m[2] = -sr;
-        m[3] = sp * sr; m[4] = cp;  m[5] = sp * cr;
-        m[6] = cp * sr; m[7] = -sp; m[8] = cp * cr;
-    }
-
     private static void print(String label, long nanosPerTick) {
         System.out.printf("%-32s %8.2f µs/tick%n", label, nanosPerTick / 1000.0);
     }

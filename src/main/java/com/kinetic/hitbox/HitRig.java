@@ -283,16 +283,6 @@ public final class HitRig {
         return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
     }
 
-    /** 第一个包含该点的盒；没有返回 -1。 */
-    private int firstBoxContaining(double x, double y, double z) {
-        for (int i = 0; i < parts.length; i++) {
-            if (containsBox(x, y, z, i)) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
     /**
      * 清空上一次命中的结果。
      *

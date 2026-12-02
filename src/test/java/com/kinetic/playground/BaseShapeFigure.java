@@ -121,6 +121,9 @@ public final class BaseShapeFigure {
         int gx0 = ox + (CELL_W - gridW) / 2;
         int gy0 = oy + PAD + 8 + (availH - gridH) / 2;
 
+        int redPixels = 0;
+        double redU0 = Double.MAX_VALUE, redU1 = -Double.MAX_VALUE;
+        double redV0 = Double.MAX_VALUE, redV1 = -Double.MAX_VALUE;
         for (int py = 0; py < gridH; py++) {
             double v = vMax - (py + 0.5) / scale;
             for (int px = 0; px < gridW; px++) {
@@ -140,8 +143,15 @@ public final class BaseShapeFigure {
                     continue;
                 }
                 // 三种语义一眼可分：命中且模型也在＝正常；只有形状＝多判；只有模型＝漏判（最危险）。
+                if (!hit) {
+                    redPixels++;
+                    redU0 = Math.min(redU0, u);
+                    redU1 = Math.max(redU1, u);
+                    redV0 = Math.min(redV0, v);
+                    redV1 = Math.max(redV1, v);
+                }
                 g.setColor(!hit
-                        ? new Color(0xd0, 0x3a, 0x3a)
+                        ? new Color(0xe0, 0x4a, 0xc0)
                         : (body
                             ? (shapePart == HitPart.HEAD
                                 ? new Color(0xf2, 0xb3, 0x3d) : new Color(0x4f, 0x9d, 0xff))
@@ -165,7 +175,11 @@ public final class BaseShapeFigure {
         g.setStroke(previous);
 
         g.setColor(new Color(0x6b, 0x74, 0x84));
-        g.setColor(new Color(0xd0, 0x3a, 0x3a));
+        if (redPixels > 0) {
+            System.out.printf("  红像素 %s: %d 个，u∈[%.3f,%.3f] v∈[%.3f,%.3f]%n",
+                    title, redPixels, redU0, redU1, redV0, redV1);
+        }
+        g.setColor(new Color(0xe0, 0x4a, 0xc0));
         g.drawString("■ 漏判(模型有/形状无)", ox + 16, oy + CELL_H - 40);
         g.setColor(new Color(0x7a, 0x86, 0x99));
         g.drawString("■ 多判(形状有/模型无)", ox + 170, oy + CELL_H - 40);

@@ -33,9 +33,11 @@ class HitRigReviewRegressionTest {
                 1, 1, 1);
         HitRig rig = new HitRigBuilder(overlapping).rebuild();
 
-        // 起点在 HEAD 盒内，射线朝 +Z 仍会进入 BODY 盒的"外面"那一侧。
-        assertTrue(rig.contains(0, 1.0, 0), "前提：起点确实落在形状内");
-        assertFalse(rig.raycast(0, 1.0, -0.05, 0, 0, 1, 3), "起点在形状内必须整组判未命中");
+        // 起点必须**只**在 BODY 内、在 HEAD 外：射线朝 +Z 会从外面进入 HEAD。
+        // 若起点同时落在两个盒内，逐盒 tmin>0 规则本来就会拒绝，测例就变成恒真（踩过）。
+        assertTrue(rig.contains(0, 1.0, -0.45), "前提：起点落在形状内");
+        assertFalse(rig.containsPart(HitPart.HEAD, 0, 1.0, -0.45), "前提：起点不在 HEAD 盒内");
+        assertFalse(rig.raycast(0, 1.0, -0.45, 0, 0, 1, 3), "起点在形状内必须整组判未命中");
         assertTrue(Double.isNaN(rig.hitT()));
     }
 
@@ -66,5 +68,33 @@ class HitRigReviewRegressionTest {
         HitRig rig = builder.rebuild();
         assertFalse(rig.isBuilt(), "含 NaN 的形状不得标记为可用");
         assertFalse(rig.raycast(0, 1, -3, 0, 0, 1, 6));
+    }
+
+    /**
+     * S4 的第二半：**曾经可用的形状**在重建失败后必须失效。
+     *
+     * <p>只测"新建就是 NaN"抓不到这条：新对象的 built 初值本来就是 false，
+     * 把 {@code rebuild()} 开头的 {@code invalidate()} 删掉，那种测例依然全绿。
+     * 真正危险的是先成功、再失败——旧的 built=true 会留着，上层据此跳过回退，
+     * 而形状已经全是 NaN（打中没伤害）。
+     *
+     * <p>用姿态注入 NaN：{@code rotate(∞)} 让弧度溢出成 Inf，三角函数给出 NaN，
+     * 于是同一副模板、同一个构建器、同一个 HitRig 上出现"上一次可用、这一次失败"。
+     */
+    @Test
+    void previouslyPublishedShapeIsInvalidatedWhenARebuildFails() {
+        RigTemplate good = new RigTemplate("good",
+                List.of(new RigBone("Base", RigBone.ROOT, 0, 1.0, 0, 0, 0, 0)),
+                List.of(new RigBox(0, 0, 1.0, 0, 0.3, 0.3, 0.3, HitPart.BODY)), 1, 1, 1);
+        HitRigBuilder builder = new HitRigBuilder(good);
+        builder.reset();
+        HitRig rig = builder.rebuild();
+        assertTrue(rig.isBuilt(), "前提：先要有一副可用形状");
+        assertTrue(rig.raycast(0, 1, -3, 0, 0, 1, 6), "前提：这副形状真的能命中");
+
+        builder.rotate(0, Double.POSITIVE_INFINITY, 0, 0);
+        rig = builder.rebuild();
+        assertFalse(rig.isBuilt(), "重建失败必须让上一次的可用标记失效");
+        assertFalse(rig.raycast(0, 1, -3, 0, 0, 1, 6), "失效后不得再给出命中");
     }
 }

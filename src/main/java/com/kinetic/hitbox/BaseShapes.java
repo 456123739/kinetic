@@ -122,7 +122,9 @@ public final class BaseShapes {
             if (overlay == null) {
                 builder.reset();
                 sampler.apply(builder, kind.base, t, null);
-                absorb(builder, min, max);
+                if (!absorb(builder, min, max)) {
+                    return null;
+                }
                 any = true;
                 continue;
             }
@@ -138,7 +140,9 @@ public final class BaseShapes {
                 builder.reset();
                 sampler.apply(builder, kind.base, t, null);
                 overlay.apply(builder, kind.overlay, t, upstream);
-                absorb(builder, min, max);
+                if (!absorb(builder, min, max)) {
+                    return null;
+                }
                 any = true;
             }
         }
@@ -154,8 +158,12 @@ public final class BaseShapes {
         return envelopeTemplate(animated, sampled, min, max);
     }
 
-    private static void absorb(HitRigBuilder builder, double[] min, double[] max) {
+    private static boolean absorb(HitRigBuilder builder, double[] min, double[] max) {
         HitRig rig = builder.rebuild();
+        if (!rig.isBuilt()) {
+            // 重建因非有限值未发布：整组判不可用，别拿半份或 NaN 形状继续。
+            return false;
+        }
         for (int i = 0; i < rig.boxCount(); i++) {
             int b = i * 3;
             min[b] = Math.min(min[b], rig.boxCenterX(i) - rig.boxHalfX(i));
@@ -165,6 +173,7 @@ public final class BaseShapes {
             max[b + 1] = Math.max(max[b + 1], rig.boxCenterY(i) + rig.boxHalfY(i));
             max[b + 2] = Math.max(max[b + 2], rig.boxCenterZ(i) + rig.boxHalfZ(i));
         }
+        return true;
     }
 
     /** 把每个盒沿最长轴切成若干段：段越小，摆幅下的轴对齐包络越贴合。 */

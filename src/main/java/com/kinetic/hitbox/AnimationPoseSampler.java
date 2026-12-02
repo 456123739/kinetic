@@ -196,7 +196,15 @@ final class AnimationPoseSampler {
         }
         AnimationPoseSampler source = upstream == null ? this : upstream;
         try {
-            return new PoseExpression(text, source::pose, progress, headYaw, headPitch).evaluate();
+            double value = new PoseExpression(text, source::pose, progress, headYaw, headPitch)
+                    .evaluate();
+            if (!Double.isFinite(value)) {
+                // `1/0`、`0/0` 语法合法但结果是 Inf/NaN：必须当作"求不出来"，
+                // 否则它会一路流进盒尺寸，最后在 RigBox 的校验里抛异常而不是回退。
+                unsupported.put(text, "non-finite: " + value);
+                return 0;
+            }
+            return value;
         } catch (RuntimeException e) {
             // 不认识的写法一律记下来：上层据此整组回退，绝不静默当成 0。
             unsupported.put(text, e.getMessage() == null ? text : e.getMessage());

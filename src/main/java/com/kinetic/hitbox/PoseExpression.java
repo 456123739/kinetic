@@ -12,7 +12,7 @@ import java.util.Map;
  *
  * <p>支持：数值、四则运算、括号、{@code kinetic.bone_rot('X').a}、{@code kinetic.prone_roll}、
  * {@code kinetic.head_yaw}/{@code head_pitch}（恒为 0，头部朝向不属于身体轮廓）、
- * {@code math.pow}/{@code math.min}/{@code math.max}、{@code math.pi}。
+ * {@code math.pow}/{@code math.min}/{@code math.max}（{@code math.pi} 未实现，遇到会按未知函数报错）。
  */
 final class PoseExpression {
 

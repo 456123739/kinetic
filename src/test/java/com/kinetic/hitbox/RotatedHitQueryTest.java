@@ -171,27 +171,47 @@ class RotatedHitQueryTest {
     }
 
     @Test
-    void pivotOffsetIsHonoured() {
-        // 枢轴在髋部与在脚底会给出不同的旋转结果：这一条锁住"别把枢轴忘了"。
+    void pitchTurnsAboutTheFeetNotTheHip() {
+        // 资源层级是 Root(枢轴在脚底) 俯仰、MAllBody(枢轴在髋部) 侧滚。把俯仰也绕髋部转，
+        // θx=90° 时整副身体偏出约 1.06 格。注意不能用"绕 Y 轴"测枢轴——Y 轴上的点是不动点，
+        // 俯仰与侧滚会给出完全一样的结果，那正是这条测例上一版写成空断言的原因。
         RigTemplate base = asymmetricBase();
         HitRig baseRig = new HitRigBuilder(base).rebuild();
-        RotatedHitQuery hip = new RotatedHitQuery(baseRig, PIVOT_Y);
-        RotatedHitQuery foot = new RotatedHitQuery(baseRig, 0);
-        hip.setAngles(90, 0);
-        foot.setAngles(90, 0);
-        int hipHits = 0;
-        int footHits = 0;
-        for (int i = 0; i < 400; i++) {
-            double y = i / 100.0;
-            if (hip.querySegment(0, y, -3, 0, y, 3)) {
-                hipHits++;
+        RotatedHitQuery query = new RotatedHitQuery(baseRig, PIVOT_Y);
+        query.setAngles(90, 0);
+
+        HitRig correct = referenceRig(base, PIVOT_Y, 90, 0);
+        HitRig wrongPivot = referencePitchAboutHip(base, PIVOT_Y, 90);
+
+        int agreeCorrect = 0;
+        int differWrong = 0;
+        for (int i = 0; i < 800; i++) {
+            double x = (i % 20) * 0.1 - 1.0;
+            double z = (i / 20) * 0.12 - 2.4;
+            boolean q = query.querySegment(x, 0.75, z, -x, 0.75, -z);
+            if (q == correct.raycastSegment(x, 0.75, z, -x, 0.75, -z)) {
+                agreeCorrect++;
             }
-            if (foot.querySegment(0, y, -3, 0, y, 3)) {
-                footHits++;
+            if (q != wrongPivot.raycastSegment(x, 0.75, z, -x, 0.75, -z)) {
+                differWrong++;
             }
         }
-        assertTrue(hipHits > 0 && footHits > 0);
-        assertTrue(hipHits != footHits || hip.hitT() != foot.hitT(),
-                "枢轴位置不同却给出了完全一样的结果，说明枢轴没有参与变换");
+        assertEquals(800, agreeCorrect, "与\"俯仰绕脚底\"的参考不一致");
+        assertTrue(differWrong > 0, "绕髋部的反例结果完全相同，测例对枢轴位置不敏感");
+    }
+
+    /** 反例：俯仰也绕髋部（错误层级），用来证明测例能区分枢轴。 */
+    private static HitRig referencePitchAboutHip(RigTemplate base, double pivotY, double pitch) {
+        List<RigBone> bones = List.of(
+                new RigBone("Pitch", RigBone.ROOT, 0, pivotY, 0, -Math.toRadians(pitch), 0, 0));
+        List<RigBox> boxes = new ArrayList<>();
+        for (RigBox box : base.boxes()) {
+            boxes.add(new RigBox(0, box.cx(), box.cy(), box.cz(),
+                    box.hx(), box.hy(), box.hz(), box.part()));
+        }
+        HitRigBuilder builder = new HitRigBuilder(new RigTemplate("hip", bones, boxes,
+                base.scaleX(), base.scaleY(), base.scaleZ()));
+        builder.reset();
+        return builder.rebuild();
     }
 }

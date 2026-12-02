@@ -124,7 +124,7 @@ public final class RotatedHitQuery {
         return new double[]{b[0] + pivotX, b[1] + pivotY, b[2] + pivotZ};
     }
 
-    /** 左乘一个按列主序存的 3×3 矩阵。 */
+    /** 左乘一个 3×3 矩阵：m 按行展开，{@code apply} 用的是行主序（注释曾误写为列主序）。 */
     private static double[] apply(double[] m, double x, double y, double z) {
         return new double[]{
                 m[0] * x + m[1] * y + m[2] * z,

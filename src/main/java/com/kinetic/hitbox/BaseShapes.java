@@ -24,11 +24,32 @@ import java.util.List;
  */
 public final class BaseShapes {
 
-    /** 每副基形采样多少个相位。24 个相位对 1 秒循环约合每 42 ms 一个，够密。 */
-    private static final int PHASES = 24;
+    /** 每副基形采样多少个相位。24 相位曾漏掉关键帧之间的极值（实测越界 0.005 格），现在加密。 */
+    private static final int PHASES = 96;
 
-    /** 侧滚参数离散成几档；匍匐的 {@code prone_roll} 从 0 到 1，取 4 档足够。 */
-    private static final int ROLL_STEPS = 4;
+    /**
+     * 每个肢体盒沿最长轴切成几段再做包络。
+     *
+     * <p>实测过 3 段：体积反而从 2.3 倍涨到 3.1 倍。原因是膨胀的主因不是盒太长，而是**摆幅**——
+     * 每段的轴对齐包络仍然罩住各自的扇形，三段相加自然更胖。所以保持不分段；
+     * 要真正收紧只能把扇形拆成多簇盒（更多盒、更贵），那是另一笔交易。
+     */
+    private static final int SEGMENTS = 1;
+
+    /** 侧滚参数离散成几档；匍匐的 {@code prone_roll} 从 0 到 1，取 10 档（4 档时实测会漏 0.01 格）。 */
+    private static final int ROLL_STEPS = 10;
+
+    /**
+     * 包络在每根轴上额外放宽的量（格）。
+     *
+     * <p>两件事都靠它兜住：一是采样极值角点正好落在包络面上，而运行期还要经过一次旋转与一次
+     * 逆变换，浮点误差足以把它推到面外一个 ulp；二是侧滚这类连续参数只能离散采样，两个采样点
+     * 之间的真实姿态会略微越过包络——实测 11 档侧滚时最远 0.0062 格。
+     *
+     * <p>取 `0.008` 格（约 1/125 格，0.5% 个方块）同时覆盖两者，肉眼与手感上都不可见。
+     * 这是**代价明确**的保守：宁可每个盒大一点，也不要出现偶发的"打中却没伤害"。
+     */
+    private static final double SLACK = 0.008;
 
     private BaseShapes() {
     }
@@ -70,6 +91,11 @@ public final class BaseShapes {
 
     /** 烘焙单副基形；资源缺少对应动作时返回 {@code null}。 */
     public static RigTemplate bake(RigTemplate animated, JsonObject animations, Kind kind) {
+        return bake(animated, animations, kind, animated);
+    }
+
+    private static RigTemplate bake(RigTemplate source, JsonObject animations, Kind kind,
+                                    RigTemplate animated) {
         AnimationPoseSampler sampler = new AnimationPoseSampler(animations);
         if (!sampler.has(kind.base)) {
             return null;
@@ -81,13 +107,15 @@ public final class BaseShapes {
         }
 
         double length = length(animations, kind.base);
-        int boxes = animated.boxCount();
+        RigTemplate sampledForSize = split(animated);
+        int boxes = sampledForSize.boxCount();
         double[] min = new double[boxes * 3];
         double[] max = new double[boxes * 3];
         java.util.Arrays.fill(min, Double.MAX_VALUE);
         java.util.Arrays.fill(max, -Double.MAX_VALUE);
 
-        HitRigBuilder builder = new HitRigBuilder(animated);
+        RigTemplate sampled = sampledForSize;
+        HitRigBuilder builder = new HitRigBuilder(sampled);
         boolean any = false;
         for (int phase = 0; phase < PHASES; phase++) {
             double t = length * phase / PHASES;
@@ -100,7 +128,7 @@ public final class BaseShapes {
             }
             // 覆盖层里的 `bone_rot('X')` 读的是**上游层**在同一时刻留下的角度，
             // 所以先单独把上游层算一遍，做成只读快照，再逐档侧滚叠加。
-            HitRigBuilder upstreamBuilder = new HitRigBuilder(animated);
+            HitRigBuilder upstreamBuilder = new HitRigBuilder(sampled);
             upstreamBuilder.reset();
             sampler.apply(upstreamBuilder, kind.base, t, null);
             AnimationPoseSampler upstream = new AnimationPoseSampler(animations);
@@ -117,7 +145,7 @@ public final class BaseShapes {
         if (!any) {
             return null;
         }
-        return envelopeTemplate(animated, min, max);
+        return envelopeTemplate(animated, sampled, min, max);
     }
 
     private static void absorb(HitRigBuilder builder, double[] min, double[] max) {
@@ -133,8 +161,30 @@ public final class BaseShapes {
         }
     }
 
+    /** 把每个盒沿最长轴切成若干段：段越小，摆幅下的轴对齐包络越贴合。 */
+    private static RigTemplate split(RigTemplate source) {
+        List<RigBox> boxes = new ArrayList<>(source.boxes().length * SEGMENTS);
+        for (RigBox box : source.boxes()) {
+            int axis = box.hx() >= box.hy() && box.hx() >= box.hz() ? 0
+                    : (box.hy() >= box.hz() ? 1 : 2);
+            double[] half = {box.hx(), box.hy(), box.hz()};
+            double[] center = {box.cx(), box.cy(), box.cz()};
+            double step = half[axis] * 2 / SEGMENTS;
+            for (int i = 0; i < SEGMENTS; i++) {
+                double[] c = center.clone();
+                double[] h = half.clone();
+                c[axis] = center[axis] - half[axis] + step * (i + 0.5);
+                h[axis] = half[axis] / SEGMENTS;
+                boxes.add(new RigBox(box.bone(), c[0], c[1], c[2], h[0], h[1], h[2], box.part()));
+            }
+        }
+        return new RigTemplate(source.modelKey() + "/split", List.of(source.bones()),
+                boxes, source.scaleX(), source.scaleY(), source.scaleZ());
+    }
+
     /** 把格单位的包络换回模型单位，装成一副"单根骨骼、盒已固定"的模板。 */
-    private static RigTemplate envelopeTemplate(RigTemplate animated, double[] min, double[] max) {
+    private static RigTemplate envelopeTemplate(RigTemplate animated, RigTemplate sampled,
+                                                double[] min, double[] max) {
         double sx = animated.scaleX();
         double sy = animated.scaleY();
         double sz = animated.scaleZ();
@@ -142,13 +192,19 @@ public final class BaseShapes {
         List<RigBox> boxes = new ArrayList<>(min.length / 3);
         for (int i = 0; i < min.length / 3; i++) {
             int b = i * 3;
+            min[b] -= SLACK;
+            max[b] += SLACK;
+            min[b + 1] -= SLACK;
+            max[b + 1] += SLACK;
+            min[b + 2] -= SLACK;
+            max[b + 2] += SLACK;
             double cx = (min[b] + max[b]) / 2 / sx;
             double cy = (min[b + 1] + max[b + 1]) / 2 / sy;
             double cz = (min[b + 2] + max[b + 2]) / 2 / sz;
             double hx = (max[b] - min[b]) / 2 / sx;
             double hy = (max[b + 1] - min[b + 1]) / 2 / sy;
             double hz = (max[b + 2] - min[b + 2]) / 2 / sz;
-            HitPart part = animated.boxes()[i].part();
+            HitPart part = sampled.boxes()[i].part();
             boxes.add(new RigBox(0, cx, cy, cz, Math.max(hx, 1e-4), Math.max(hy, 1e-4),
                     Math.max(hz, 1e-4), part));
         }

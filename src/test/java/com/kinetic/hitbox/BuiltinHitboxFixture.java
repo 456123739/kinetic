@@ -38,6 +38,20 @@ final class BuiltinHitboxFixture {
         }
     }
 
+    /** 主动画表（walk / sneak / ride / climbing / prone 层都在这个文件里）。 */
+    static com.google.gson.JsonObject animations(String variant) {
+        String path = "/assets/kinetic/builtin/misc/" + variant + "/animations/main.animation.json";
+        var stream = BuiltinHitboxFixture.class.getResourceAsStream(path);
+        if (stream == null) {
+            throw new IllegalStateException("missing builtin animations: " + path);
+        }
+        try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot read builtin animations: " + path, e);
+        }
+    }
+
     static RigTemplate template(String variant) {
         return HumanoidRigBake.bake(variant, bones(variant));
     }

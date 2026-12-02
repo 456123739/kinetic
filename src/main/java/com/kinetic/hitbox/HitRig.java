@@ -151,6 +151,26 @@ public final class HitRig {
                 + Math.abs(data[row + 2]) * data[b + 14];
     }
 
+    /**
+     * 某个盒的真实角点（盒自身坐标系里的 ±半长，经它的旋转基变换到实体局部空间）。
+     *
+     * <p>不能用"中心 ± 各轴半长"代替：那是盒的**轴对齐包围盒**角点，盒一转过角度就会落到
+     * 盒外面。贴合校验若拿它比，会把合格的形状判成越界。
+     *
+     * @param index 盒下标
+     * @param sx    X 方向符号，取值 {@code -1} 或 {@code 1}
+     */
+    public double[] boxCorner(int index, int sx, int sy, int sz) {
+        int b = index * STRIDE;
+        double hx = data[b + 12] * sx;
+        double hy = data[b + 13] * sy;
+        double hz = data[b + 14] * sz;
+        double x = data[b + 3] * hx + data[b + 4] * hy + data[b + 5] * hz;
+        double y = data[b + 6] * hx + data[b + 7] * hy + data[b + 8] * hz;
+        double z = data[b + 9] * hx + data[b + 10] * hy + data[b + 11] * hz;
+        return new double[]{data[b] + x, data[b + 1] + y, data[b + 2] + z};
+    }
+
     /** 某个盒的分区。 */
     public HitPart boxPart(int index) {
         return HitPart.of(parts[index]);

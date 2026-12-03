@@ -94,17 +94,42 @@ class PerBoneBoxesTest {
     }
 
     @Test
-    void headBoneIsTheOnlyHeadPart() {
-        RigTemplate template = PerBoneBoxes.bake("2_steve", bones());
+    void headPartCoversTheWholeHeadSubtree() {
+        // 头部分区 = Head 骨骼**及其所有后代**（Hat、头发等）。
+        // 只认精确名 "Head" 会让爆头永远落在被 Hat 包住的那一层上，见 headshotResolvesToHeadNotHat。
+        List<Bone> bones = bones();
+        java.util.Map<String, String> parents = new java.util.HashMap<>();
+        for (Bone bone : bones) {
+            parents.put(bone.name, bone.parent);
+        }
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
         HitRig rig = new HitRigBuilder(template).rebuild();
+
         int head = 0;
+        int body = 0;
         for (int i = 0; i < rig.boxCount(); i++) {
-            if (rig.boxPart(i) == HitPart.HEAD) {
+            String bone = rig.boxBoneName(i);
+            boolean inSubtree = false;
+            String current = bone;
+            for (int depth = 0; depth < 16 && current != null; depth++) {
+                if ("Head".equals(current)) {
+                    inSubtree = true;
+                    break;
+                }
+                current = parents.get(current);
+            }
+            if (inSubtree) {
+                assertEquals(HitPart.HEAD, rig.boxPart(i),
+                        bone + " 属于 Head 子树，必须是 HEAD 分区");
                 head++;
-                assertEquals("Head", rig.boxBoneName(i), "只有 Head 骨骼能算作 HEAD 分区");
+            } else {
+                assertEquals(HitPart.BODY, rig.boxPart(i),
+                        bone + " 不在 Head 子树里，不能算 HEAD");
+                body++;
             }
         }
-        assertEquals(1, head, "头部盒应当有且只有一个");
+        assertTrue(head > 1, "Head 子树应当有不止一个盒（Head 本体 + Hat 等），实际 " + head);
+        assertTrue(body > 0, "必须还有躯干/四肢的 BODY 盒");
     }
 
     @Test
@@ -268,6 +293,38 @@ class PerBoneBoxesTest {
             }
         }
         assertTrue(corners > 300, "样本量太小：只有 " + corners + " 个角点");
+    }
+
+    @Test
+    void headshotResolvesToHeadNotHat() {
+        // 审查发现的真 bug：Hat 是 Head 的子骨骼，inflate 0.5 后严格包住 Head 的盒；
+        // 求交取最近入射盒，于是任何方向打头都命中 Hat。若只认精确名 "Head" 判分区，
+        // 爆头永远不生效。本用例断言的是**求交结局**，不是盒数。
+        for (java.util.function.Function<java.util.List<Bone>, RigTemplate> bake
+                : java.util.List.<java.util.function.Function<java.util.List<Bone>, RigTemplate>>of(
+                        b -> PerBoneBoxes.bake("2_steve", b),
+                        b -> PerBoneBoxes.bakeClustered("2_steve", b, 1.0, 1.0),
+                        b -> PerBoneBoxes.bakePerCube("2_steve", b))) {
+            HitRig rig = new HitRigBuilder(bake.apply(bones())).rebuild();
+            double[][] rays = {
+                    {0, 1.75, -3, 0, 0, 1},   // 正面
+                    {0, 1.75, 3, 0, 0, -1},   // 背面
+                    {0, 3, 0, 0, -1, 0},      // 上方
+                    {3, 1.75, 0, -1, 0, 0}};  // 侧面
+            for (double[] r : rays) {
+                boolean hit = rig.raycast(r[0], r[1], r[2], r[3], r[4], r[5], 10);
+                assertTrue(hit, "头部区域必须有命中");
+                assertEquals(HitPart.HEAD, rig.hitPart(),
+                        "打头必须判成 HEAD，实际命中盒 " + rig.boxBoneName(rig.hitBox()));
+            }
+        }
+    }
+
+    @Test
+    void nonUniformScaleIsRejected() {
+        // 与 HumanoidRigBake 一致：非均匀缩放下 R·S 与 S·R 不同，静默接受会让形状偏 0.075 格。
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PerBoneBoxes.bake("2_steve", bones(), 0.7, 1.0));
     }
 
     private static boolean hasUsableCube(Bone bone) {

@@ -23,8 +23,36 @@ import java.util.Map;
  */
 public final class PerBoneBoxes {
 
-    /** 头部骨骼（归一化比较）。只有它算 HEAD，其余一律 BODY。 */
+    /** 头部骨骼（归一化比较）。它**及其所有后代**都算 HEAD。 */
     private static final String HEAD_BONE = "head";
+
+    /**
+     * 分区判定：骨骼本身或任一祖先归一化后等于 {@code head}，就算 HEAD。
+     *
+     * <p>为什么不能只认精确名：`2_steve` 里 `Hat` 是 `Head` 的子骨骼，同一立方体带
+     * `inflate: 0.5`，格上严格包住 Head 的盒。求交取最近入射盒，于是从任何方向打头
+     * 命中的都是 Hat——按精确名判定就永远是 BODY，**爆头永远不生效**。
+     * 头发、帽子这类挂在头下面的几何本来就该算头。
+     */
+    private static HitPart partOf(String boneName, java.util.Map<String, String> parentOf) {
+        String current = boneName;
+        for (int depth = 0; depth < 16 && current != null; depth++) {
+            if (HEAD_BONE.equals(normalize(current))) {
+                return HitPart.HEAD;
+            }
+            current = parentOf.get(current);
+        }
+        return HitPart.BODY;
+    }
+
+    /** 骨骼名 → 父骨骼名。 */
+    private static java.util.Map<String, String> parentMap(java.util.List<Bone> bones) {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        for (Bone bone : bones) {
+            map.put(bone.name, bone.parent);
+        }
+        return map;
+    }
 
     private PerBoneBoxes() {
     }
@@ -38,6 +66,7 @@ public final class PerBoneBoxes {
      */
     public static RigTemplate bake(String key, List<Bone> bones,
                                    double widthScale, double heightScale) {
+        requireUniform(widthScale, heightScale);
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
@@ -52,13 +81,14 @@ public final class PerBoneBoxes {
                     Math.toRadians(rotation[2])));
         }
 
+        java.util.Map<String, String> parents = parentMap(bones);
         List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
             double[] union = union(bone);
             if (union == null) {
                 continue;
             }
-            HitPart part = HEAD_BONE.equals(normalize(bone.name)) ? HitPart.HEAD : HitPart.BODY;
+            HitPart part = partOf(bone.name, parents);
             boxes.add(new RigBox(index.get(bone.name),
                     (union[0] + union[3]) / 2, (union[1] + union[4]) / 2, (union[2] + union[5]) / 2,
                     (union[3] - union[0]) / 2, (union[4] - union[1]) / 2, (union[5] - union[2]) / 2,
@@ -86,6 +116,7 @@ public final class PerBoneBoxes {
      */
     public static RigTemplate bakeClustered(String key, List<Bone> bones,
                                             double widthScale, double heightScale) {
+        requireUniform(widthScale, heightScale);
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
@@ -100,13 +131,14 @@ public final class PerBoneBoxes {
                     Math.toRadians(rotation[2])));
         }
 
+        java.util.Map<String, String> parents = parentMap(bones);
         List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
             List<double[]> ranges = ranges(bone);
             if (ranges.isEmpty()) {
                 continue;
             }
-            HitPart part = HEAD_BONE.equals(normalize(bone.name)) ? HitPart.HEAD : HitPart.BODY;
+            HitPart part = partOf(bone.name, parents);
             for (double[] cluster : clusters(ranges)) {
                 boxes.add(new RigBox(index.get(bone.name),
                         (cluster[0] + cluster[3]) / 2, (cluster[1] + cluster[4]) / 2,
@@ -134,6 +166,7 @@ public final class PerBoneBoxes {
      */
     public static RigTemplate bakePerCube(String key, List<Bone> bones,
                                           double widthScale, double heightScale) {
+        requireUniform(widthScale, heightScale);
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
@@ -148,9 +181,10 @@ public final class PerBoneBoxes {
                     Math.toRadians(rotation[2])));
         }
 
+        java.util.Map<String, String> parents = parentMap(bones);
         List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
-            HitPart part = HEAD_BONE.equals(normalize(bone.name)) ? HitPart.HEAD : HitPart.BODY;
+            HitPart part = partOf(bone.name, parents);
             for (double[] range : ranges(bone)) {
                 boxes.add(new RigBox(index.get(bone.name),
                         (range[0] + range[3]) / 2, (range[1] + range[4]) / 2,
@@ -250,6 +284,20 @@ public final class PerBoneBoxes {
             }
         }
         return out;
+    }
+
+    /**
+     * 非均匀缩放必须拒绝。
+     *
+     * <p>盒在骨骼空间里是轴对齐的，非均匀缩放后再旋转，{@code R·S} 与渲染侧的
+     * {@code S·R} 不是同一个变换——实测头转 45° 时角点差 0.075 格（盒半长才 0.25 格）。
+     * {@link HumanoidRigBake} 对同一输入是抛异常的，这里必须一致，不能静默接受。
+     */
+    private static void requireUniform(double widthScale, double heightScale) {
+        if (Math.abs(widthScale - heightScale) > 1e-9) {
+            throw new IllegalArgumentException(
+                    "non-uniform model scale is unsupported: " + widthScale + " vs " + heightScale);
+        }
     }
 
     /** 该骨骼全部立方体在渲染空间的并集；没有可用立方体返回 null。 */

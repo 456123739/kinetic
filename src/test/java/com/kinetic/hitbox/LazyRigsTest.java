@@ -59,6 +59,10 @@ class LazyRigsTest {
         HitRig second = lazy.rig(0, 7, builder -> { });
         assertSame(first, second, "同一 tick 同一槽位必须返回同一个形状");
         assertEquals(1, lazy.builtThisTick(7));
+        // 关键：assertSame 会被"构建器原地重写同一个 HitRig"满足，builtThisTick 数的是槽位，
+        // 两者都抓不到"守卫被删掉"。审查轮次里把守卫改成 if (true) 后本用例仍然全绿，
+        // 所以必须直接断言重建次数。
+        assertEquals(1, lazy.rebuilds(), "同一 tick 同一槽位只能重建一次");
     }
 
     @Test

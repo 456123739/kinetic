@@ -37,8 +37,15 @@ public final class DiagFilter {
     public static boolean isCoveredByOther(HitRig rig, int index) {
         HitPart part = rig.boxPart(index);
         double[][] corners = Compare.corners(rig, index);
+        double own = volume(rig, index);
         for (int j = 0; j < rig.boxCount(); j++) {
             if (j == index || rig.boxPart(j) != part) {
+                continue;
+            }
+            // 只有**严格更大**的盒才有资格隐去别人。
+            // 否则两个完全相同的盒会互相"包含"对方，双双被隐，visible 变成 0——
+            // 那不是"隐去冗余"，是"把整个形状藏了"。
+            if (volume(rig, j) <= own * (1 + 1e-9)) {
                 continue;
             }
             boolean inside = true;
@@ -53,6 +60,11 @@ public final class DiagFilter {
             }
         }
         return false;
+    }
+
+    /** 盒体积（用于"严格更大"判定）。 */
+    private static double volume(HitRig rig, int box) {
+        return 8 * rig.boxHalfX(box) * rig.boxHalfY(box) * rig.boxHalfZ(box);
     }
 
     /** 单盒包含判定（带容差），避免浮点压线导致的假"在外"。 */

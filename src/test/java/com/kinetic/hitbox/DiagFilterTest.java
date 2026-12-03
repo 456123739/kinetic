@@ -86,6 +86,20 @@ class DiagFilterTest {
     }
 
     @Test
+    void twoIdenticalBoxesDoNotHideEachOther() {
+        // 两个完全相同的同分区盒若互相"包含"，会被双双隐去，visible 变成 0——
+        // 那不是隐去冗余，是把整个形状藏了。要求"只有严格更大的盒才能隐去别人"。
+        RigTemplate twin = new RigTemplate("twin",
+                List.of(new RigBone("Only", RigBone.ROOT, 0, 0, 0, 0, 0, 0)),
+                List.of(new RigBox(0, 0, 1, 0, 0.5, 0.5, 0.5, HitPart.BODY),
+                        new RigBox(0, 0, 1, 0, 0.5, 0.5, 0.5, HitPart.BODY)),
+                1, 1, 1);
+        HitRig rig = new HitRigBuilder(twin).rebuild();
+        assertEquals(2, DiagFilter.visible(rig).length,
+                "两个相同的盒必须都保留，不能互相隐掉");
+    }
+
+    @Test
     void hidingDoesNotChangeAnyHitResult() {
         // 核心保证：把被隐去的盒当成"不存在"，对一批射线的判定结果必须完全一致。
         HitRig full = rig();

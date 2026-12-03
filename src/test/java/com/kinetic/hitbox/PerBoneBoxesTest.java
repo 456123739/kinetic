@@ -377,6 +377,25 @@ class PerBoneBoxesTest {
         }
     }
 
+    @Test
+    void emptyStringParentIsTreatedAsRoot() {
+        // Bedrock 导出工具会写 "parent": ""。校验若把它当"没有父骨骼"而索引仍拿 "" 去查，
+        // 就会 Integer 拆箱 NPE（审查 B1）。必须归一成 null 并正常烘焙。
+        List<Bone> bones = new java.util.ArrayList<>(bones());
+        Bone extra = new Bone();
+        extra.name = "ExtraChild";
+        extra.parent = "";
+        extra.pivot = new float[]{0, 0, 0};
+        com.kinetic.format.parser.pojo.model.Cube cube = new com.kinetic.format.parser.pojo.model.Cube();
+        cube.origin = new float[]{0, 0, 0};
+        cube.size = new float[]{2, 2, 2};
+        extra.cubes = new java.util.ArrayList<>();
+        extra.cubes.add(cube);
+        bones.add(extra);
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
+        assertNotNull(template, "空字符串 parent 应当被当成根骨骼，而不是抛异常");
+    }
+
     private static boolean hasUsableCube(Bone bone) {
         if (bone.cubes == null) {
             return false;

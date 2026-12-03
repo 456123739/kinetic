@@ -188,35 +188,6 @@ public final class DiagnosticFigure {
         return new Gson().fromJson(root, GeoModel.class);
     }
 
-    private static RigTemplate unusedMeshTemplate(List<Bone> bones) {
-        Map<String, Integer> index = new HashMap<>();
-        List<RigBone> rigBones = new ArrayList<>();
-        List<RigBox> boxes = new ArrayList<>();
-        for (Bone bone : bones) {
-            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
-            float[] p = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
-            float[] r = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
-            index.put(bone.name, rigBones.size());
-            rigBones.add(new RigBone(bone.name, parent, -p[0], p[1], p[2],
-                    -Math.toRadians(r[0]), -Math.toRadians(r[1]), Math.toRadians(r[2])));
-        }
-        for (Bone bone : bones) {
-            if (bone.cubes == null) {
-                continue;
-            }
-            for (Cube cube : bone.cubes) {
-                double[] r = PerBoneBoxes.range(cube, bone);
-                if (r == null) {
-                    continue;
-                }
-                boxes.add(new RigBox(index.get(bone.name), (r[0] + r[3]) / 2, (r[1] + r[4]) / 2,
-                        (r[2] + r[5]) / 2, (r[3] - r[0]) / 2, (r[4] - r[1]) / 2,
-                        (r[5] - r[2]) / 2, HitPart.BODY));
-            }
-        }
-        return new RigTemplate("mesh", rigBones, boxes, SCALE, SCALE, SCALE);
-    }
-
     public static List<Bone> loadBones() {
         JsonObject root = readJson("/assets/kinetic/builtin/misc/2_steve/models/main.json");
         return new ArrayList<>(new Gson().fromJson(

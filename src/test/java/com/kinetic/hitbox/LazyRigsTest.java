@@ -89,6 +89,22 @@ class LazyRigsTest {
     }
 
     @Test
+    void valueSentinelsCannotShadowRealTicks() {
+        // 值哨兵的老坑：用 MIN_VALUE 或 MIN_VALUE+1 表示"没建过"，那么把同一个值当 tick 传进来
+        // 就会被误判为"已建"而返回 null。审查 B2 指出这只是把坑挪了个位置。
+        // 现在用独立 boolean 表达"建过没有"，任何 long 都能作为 tick。
+        long[] probes = {Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE, -1, 0};
+        for (long tick : probes) {
+            LazyRigs lazy = new LazyRigs(1, template());
+            assertNotNull(lazy.rig(0, tick, builder -> { }),
+                    "tick=" + tick + " 必须能正常重建");
+            assertEquals(1, lazy.rebuilds(), "tick=" + tick + " 应当重建一次");
+            assertEquals(0, new LazyRigs(3, template()).builtThisTick(tick),
+                    "从未构建时 builtThisTick 必须为 0");
+        }
+    }
+
+    @Test
     void tickBudgetStaysBounded() {
         // 64 名玩家、8 发、每发 2 候选：一 tick 只需 16 次重建。
         LazyRigs lazy = new LazyRigs(64, template());

@@ -38,11 +38,11 @@ class HitboxMatchesRenderMeshTest {
         double unit = HumanoidRigBake.MODEL_UNITS_TO_BLOCKS;
         int checked = 0;
 
-        for (String model : new String[]{"main", "main_wide"}) {
+        // 只列真实存在的模型。之前写了不存在的 "main_wide"，readModel 吞异常返回 null、
+        // 循环 continue，等于"声称测两个模型实际只测一个"（审查 B4）。
+        for (String model : new String[]{"main"}) {
             GeoModel raw = readModel(model);
-            if (raw == null) {
-                continue;
-            }
+            assertTrue(raw != null, "模型资源不存在：" + model + "（不能静默跳过）");
             GeoBuilder.Result result = GeoBuilder.build(raw);
             List<com.kinetic.proto.mixel.asset.model.data.Bone> bones =
                     result.model().bones();

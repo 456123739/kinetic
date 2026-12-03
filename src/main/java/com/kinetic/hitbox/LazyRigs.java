@@ -14,19 +14,22 @@ public final class LazyRigs {
 
     private final HitRigBuilder[] builders;
     private final long[] builtTick;
+    private final boolean[] built;
     private final HitRig[] rigs;
     /** “没建过”哨兵。用最小值会和真实 tick 值撞车：Long.MIN_VALUE 作为 tick 传进来时，
      * 哨兵判定会认为“已建”而直接返回 null。 */
-    private static final long UNSET = Long.MIN_VALUE + 1;
+    // 不再用"值哨兵"：任何 long 都可能是一个合法 tick，用 MIN_VALUE 或 MIN_VALUE+1 当哨兵
+    // 只是把坑挪了个位置。是否建过必须由独立的 boolean 表达。
     private int rebuilds;
 
     public LazyRigs(int slots, RigTemplate template) {
         builders = new HitRigBuilder[slots];
         builtTick = new long[slots];
+        built = new boolean[slots];
         rigs = new HitRig[slots];
         for (int i = 0; i < slots; i++) {
             builders[i] = new HitRigBuilder(template);
-            builtTick[i] = UNSET;
+            built[i] = false;
         }
     }
 
@@ -41,12 +44,13 @@ public final class LazyRigs {
      * @param poser 姿态施加动作（重置 + 骨骼角度），只有真正需要重建时才调用
      */
     public HitRig rig(int slot, long tick, java.util.function.Consumer<HitRigBuilder> poser) {
-        if (builtTick[slot] != tick) {
+        if (!built[slot] || builtTick[slot] != tick) {
             rebuilds++;
             builders[slot].reset();
             poser.accept(builders[slot]);
             rigs[slot] = builders[slot].rebuild();
             builtTick[slot] = tick;
+            built[slot] = true;
         }
         return rigs[slot];
     }
@@ -56,7 +60,7 @@ public final class LazyRigs {
     public int builtThisTick(long tick) {
         int count = 0;
         for (int i = 0; i < builtTick.length; i++) {
-            if (builtTick[i] == tick) {
+            if (built[i] && builtTick[i] == tick) {
                 count++;
             }
         }

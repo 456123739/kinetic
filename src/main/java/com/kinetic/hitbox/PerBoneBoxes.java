@@ -67,11 +67,14 @@ public final class PerBoneBoxes {
             if (map.containsKey(bone.name)) {
                 throw new IllegalArgumentException("duplicate bone name: " + bone.name);
             }
-            if (bone.parent != null && !bone.parent.isEmpty() && !map.containsKey(bone.parent)) {
+            // 空字符串必须归一成 null：Bedrock 导出工具会写 "parent": ""，
+            // 若校验当成"没有父骨骼"而索引构建仍拿 "" 去查，就会 Integer 拆箱 NPE。
+            String parent = bone.parent == null || bone.parent.isEmpty() ? null : bone.parent;
+            if (parent != null && !map.containsKey(parent)) {
                 throw new IllegalArgumentException(
-                        "bone " + bone.name + " 的父骨骼 " + bone.parent + " 不存在或排在它之后");
+                        "bone " + bone.name + " 的父骨骼 " + parent + " 不存在或排在它之后");
             }
-            map.put(bone.name, bone.parent);
+            map.put(bone.name, parent);
         }
         return map;
     }
@@ -101,7 +104,8 @@ public final class PerBoneBoxes {
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
-            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
+            String parentName = parents.get(bone.name);
+            int parent = parentName == null ? RigBone.ROOT : index.get(parentName);
             float[] pivot = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
             float[] rotation = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
             index.put(bone.name, rigBones.size());
@@ -151,7 +155,8 @@ public final class PerBoneBoxes {
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
-            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
+            String parentName = parents.get(bone.name);
+            int parent = parentName == null ? RigBone.ROOT : index.get(parentName);
             float[] pivot = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
             float[] rotation = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
             index.put(bone.name, rigBones.size());
@@ -201,7 +206,8 @@ public final class PerBoneBoxes {
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
-            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
+            String parentName = parents.get(bone.name);
+            int parent = parentName == null ? RigBone.ROOT : index.get(parentName);
             float[] pivot = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
             float[] rotation = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
             index.put(bone.name, rigBones.size());

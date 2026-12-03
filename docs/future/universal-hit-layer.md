@@ -1,0 +1,82 @@
+# 普适命中层设计
+
+目标：让玩家受击形状对所有**原版投射物**与**近战攻击**生效，不逐个模组接入。
+
+## 一、命中的三条路径
+
+Minecraft 里"打没打中"分三条完全不同的路径，不能指望一个钩子全覆盖：
+
+| 路径 | 谁在用 | 判定位置 | 可否统一 |
+|---|---|---|---|
+| **投射物射线** | 箭、三叉戟、雪球、鸡蛋、药水、火球、末影珍珠；多数模组的枪弹 | `ProjectileUtil.getEntityHitResult` | ✅ 一个漏斗 |
+| **近战** | 玩家/生物挥击 | 客户端 `Entity#pick` 选目标 → 服务端只校验距离与 `canAttack` | ⚠️ 客户端选目标，服务端不改 |
+| **爆炸/范围** | TNT、苦力怕、药水云 | `Entity#getBoundingBox` 做距离/相交 | ❌ 属"体积"语义，不该换成骨骼形状 |
+
+**结论**：投射物能做成真正普适的一层；近战要另想办法；爆炸不该动。
+
+## 二、投射物：唯一漏斗
+
+`ProjectileUtil.getEntityHitResult(Level, Entity shooter, Vec3 start, Vec3 end, AABB box,
+Predicate<Entity> filter, float inflate)`（SRG `m_150175_`）是原版所有投射物的公共入口，
+箭的 `findHitEntity`、三叉戟、`ThrowableProjectile` 都走它。
+
+它内部做的是：
+
+```java
+for (Entity e : level.getEntities(shooter, box, filter)) {
+    AABB aabb = e.getBoundingBox().inflate(inflate);
+    Optional<Vec3> hit = aabb.clip(start, end);
+    if (hit.isPresent() && ...) { 取最近的 → new EntityHitResult(e, hit.get()) }
+}
+```
+
+**改造方式**：`@Inject(at = HEAD, cancellable = true)` 整个替换，用逐骨骼形状替代 `aabb.clip`：
+
+- 宽相位仍用 `level.getEntities(shooter, box, filter)`（不动，保证性能与语义）；
+- 窄相位：把射线端点变换到实体局部空间，问 `HitRig` 要最近入射点；
+- 返回 `EntityHitResult(entity, worldHitPoint)`，`worldHitPoint` 由局部 t 反算回世界坐标，
+  保证调用方拿到的命中点与视觉一致（血粒子、音效位置都靠它）。
+
+**必须保留原语义**：
+- `filter` 谓词（队友、无敌、`canHitEntity`）；
+- `inflate` 参数（原版用它做"拾取半径"，玩家是 0.3）；
+- 起点在形状内时的处理（原版 `clip` 返回起点本身，即"贴脸命中"要成立）；
+- 只对**玩家**替换；其他实体继续走原版 AABB（否则生物、船、盔甲架全要形状，超出范围）。
+
+## 三、近战：为什么不能只靠形状
+
+原版近战的目标选择在**客户端**：`GameRenderer.pick` → `Entity#pick` → `getBoundingBox().inflate(getPickRadius())`。
+服务端收到 `ServerboundInteractPacket` 后只校验 `canAttack`、距离与视线，**不重算射线**。
+
+所以在服务端"用骨骼形状重算近战"会与客户端选中的目标冲突——客户端说打中了 A，服务端用形状算出 B，
+两者不一致时玩家会看到"我打的是 A，伤害落在 B"。
+
+可行方向（按侵入性排序）：
+1. **只做校验不做选择**：服务端用形状验证"客户端声称的目标是否真的被形状覆盖"，覆盖不了就拒绝。
+   保守、不会打错人，但会把"客户端看起来打到、形状没覆盖"的攻击判为落空——需要形状足够准。
+2. **客户端同步改**：同时 mixin `Entity#pick`，让客户端选目标也用形状。两端一致，但客户端改动
+   会与其它改 `pick` 的模组冲突，且本机无法验证客户端。
+3. **不改近战**：把近战留给原版 AABB，只做投射物。
+
+本轮先做 1（服务端校验），2 需要客户端环境才能验证，暂不做。
+
+## 四、性能
+
+`getEntityHitResult` 在服务端每次投射物 tick 调用一次，候选通常 0–3 个实体。
+形状查询前加**守卫**：只对 `Player` 生效，且先做 AABB 粗筛（形状的包围盒），
+粗筛不过直接走原版路径。64 人 8 发的实测预算是 0.155% tick（见 hit-detection-research.md）。
+
+## 五、验证
+
+本机客户端起不来，所以：
+
+1. **GameTest**（服务端内）：生成玩家 → 在其身旁生成箭 → tick 到命中 → 断言 `Arrow#getOwner`、
+   命中点、是否插入；对照：把形状换成空，验证"打到空气"与"打到模型"的差异。
+2. **单元测试**：形状层已有 116 项，保持。
+3. **审查子 agent**：独立复算 + 变异验证。
+
+## 六、待确认
+
+- `ProjectileUtil` 的 SRG 名称在不同 Forge 版本是否需要重新映射（本项目 47.4.3 已确认 `m_150175_`）；
+- 模组自己的射线（TaCZ）是否调用 `ProjectileUtil`。若不调用，本层对它们无效——
+  这正是"普适层"的边界，必须写清楚，不能声称"所有枪都生效"。

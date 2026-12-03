@@ -345,8 +345,12 @@ class PerBoneBoxesTest {
         // 非拓扑序会让父索引取到 null → NPE。要的是明确报错，而不是空指针。
         List<Bone> bones = new java.util.ArrayList<>(bones());
         java.util.Collections.reverse(bones);
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> PerBoneBoxes.bakePerCube("2_steve", bones));
+        // 必须断言**消息**：只断言异常类型会被别的 IllegalArgumentException 蒙混过去
+        // （RigBone 的 "bone must be >= 0" 也是 IAE），变异验证时这条就变成了假锁。
+        IllegalArgumentException error = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class, () -> PerBoneBoxes.bakePerCube("2_steve", bones));
+        assertTrue(error.getMessage() != null && error.getMessage().contains("父骨骼"),
+                "报错必须指出是父骨骼顺序问题，实际：" + error.getMessage());
     }
 
     @Test

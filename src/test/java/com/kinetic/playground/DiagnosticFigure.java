@@ -55,7 +55,7 @@ public final class DiagnosticFigure {
         JsonObject animations = loadAnimations();
 
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
-        int cols = YAW.length + 1;
+        int cols = YAW.length + 2;
         DiagCanvas canvas = new DiagCanvas(cols, poses.length, CELL_W, CELL_H,
                 "每骨骼一色 · 灰线=渲染网格 · 白×=漏判 黄○=多判 · 9 视角 · 已隐去完全包含的冗余盒 ｜ 统计：角点漏/多，体积多判%/漏判%，采样格边长（小于它的特征看不见）");
 
@@ -80,15 +80,22 @@ public final class DiagnosticFigure {
                     poses[row][1], miss.size(), extra.size(),
                     volume.extraRatio() * 100, volume.missingRatio() * 100, volume.cellSize());
 
+            // 最后一列是**对照面板**：把形状整体平移 0.06 格，强制产生漏判/多判。
+            // 没有它，交付图上永远是 0 个标记（形状与网格同源），标记层等于没被端到端验证过。
             for (int c = 0; c < cols; c++) {
-                boolean top = c >= YAW.length;
-                OrthoView view = new OrthoView(top ? 0 : YAW[c], top ? 90 : ELEVATION);
-                String title = poses[row][1] + (top ? " 俯视" : " " + (int) YAW[c] + "°");
-                DiagCanvas.Cell cell = canvas.cell(c, row, title).view(view)
+                boolean control = c == YAW.length + 1;
+                boolean top = c == YAW.length;
+                HitRig shown = control ? offset(shape, 0.06) : shape;
+                Compare.Result shownDiff = control ? Compare.of(shown, mesh, EPS) : new Compare.Result(miss, extra);
+                String title2 = control ? poses[row][1] + " 对照(偏移0.06)"
+                        : poses[row][1] + (top ? " 俯视" : " " + (int) YAW[c] + "°");
+                double[] yawElev = {YAW[0], ELEVATION};
+                OrthoView view = new OrthoView(control ? YAW[1] : yawElev[0], top ? 90 : yawElev[1]);
+                DiagCanvas.Cell cell = canvas.cell(c, row, title2).view(view)
                         // 统计行必须能塞进 240px 的格宽：超过就被下一格背景盖掉。
                         // 完整的"采样格以下看不见"写在图注里，格内只留数字。
                         .stats(String.format("角点 %d/%d  体积 %.2f%%/%.2f%%  格 %.3f",
-                                miss.size(), extra.size(),
+                                shownDiff.missed().size(), shownDiff.extra().size(),
                                 volume.extraRatio() * 100, volume.missingRatio() * 100,
                                 volume.cellSize()));
                 // 只画外壳盒：被同分区盒完全包住的盒（瞳孔、眼睑、眉毛）对判定无影响，
@@ -98,21 +105,27 @@ public final class DiagnosticFigure {
                 }
                 // 先做一遍**只写深度**的填充：线框图没有实体面时深度缓冲全是 -inf，
                 // 标记的深度测试就成了空操作，背面的标记会画在最前面。
-                for (int i : DiagFilter.visible(shape)) {
-                    cell.depthOnly(faces(corners(shape, i)), view);
+                for (int i : DiagFilter.visible(shown)) {
+                    cell.depthOnly(faces(corners(shown, i)), view);
                 }
-                for (int i : DiagFilter.visible(shape)) {
-                    cell.shape(edges(corners(shape, i)), shape.boxBoneName(i));
+                for (int i : DiagFilter.visible(shown)) {
+                    cell.shape(edges(corners(shown, i)), shown.boxBoneName(i));
                 }
-                for (double[] p : miss) {
+                for (double[] p : shownDiff.missed()) {
                     cell.miss(p);
                 }
-                for (double[] p : extra) {
+                for (double[] p : shownDiff.extra()) {
                     cell.extra(p);
                 }
             }
         }
         canvas.write("build/figures/hitbox-diagnostic.png");
+    }
+
+    /** 整副形状平移（对照面板用）。 */
+    private static HitRig offset(HitRig source, double dx) {
+        RigTemplate t = PerBoneBoxes.bakePerCube("2_steve", loadBones());
+        return Shifted.of(source, dx);
     }
 
     /** 一个盒的 6 个面（每面 4 点，12 个 double）。 */

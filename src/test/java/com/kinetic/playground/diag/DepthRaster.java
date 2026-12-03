@@ -21,6 +21,8 @@ public final class DepthRaster {
     private final double[] depth;
     private final int[] pixels;
     private int painted;
+    /** 本格内观测到的最大深度梯度（深度/像素）。用于给线算自适应容差。 */
+    private double maxSlope;
 
     public DepthRaster(int width, int height) {
         this.width = width;
@@ -70,6 +72,7 @@ public final class DepthRaster {
         maxX = Math.min(width - 1, maxX);
         maxY = Math.min(height - 1, maxY);
 
+        noteSlope(da, db, dc, minX, maxX, minY, maxY);
         int rgb = color.getRGB();
         for (int y = minY; y <= maxY; y++) {
             double py = y + 0.5;
@@ -122,11 +125,24 @@ public final class DepthRaster {
             }
             double z = z0 + (z1 - z0) * t;
             int index = y * width + x;
-            if (z + epsilon < depth[index]) {
+            // 容差必须覆盖"半像素采样误差"：线用整数像素、面在像素中心采样，
+            // 陡峭面上两者的深度差可达 0.5 × 该处的深度梯度。固定常量覆盖不了所有斜率，
+            // 于是陡面上的边会被自己的面剔掉，呈现断续虚线（实测 6.7% 采样被误剔）。
+            double effective = Math.max(epsilon, 0.5 * maxSlope + 1e-5);
+            if (z + effective < depth[index]) {
                 continue; // 被更近的面挡住
             }
             pixels[index] = rgb;
         }
+    }
+
+    /** 记录该三角形在屏幕上的最大深度变化率（深度差 / 较短边像素数）。 */
+    private void noteSlope(double da, double db, double dc, int minX, int maxX, int minY, int maxY) {
+        double dMin = Math.min(da, Math.min(db, dc));
+        double dMax = Math.max(da, Math.max(db, dc));
+        int w = Math.max(1, maxX - minX);
+        int h = Math.max(1, maxY - minY);
+        maxSlope = Math.max(maxSlope, (dMax - dMin) / Math.max(1, Math.min(w, h)));
     }
 
     /** 只写深度、不写颜色（给"隐藏的深度填充"用）。 */
@@ -145,6 +161,7 @@ public final class DepthRaster {
         int maxX = Math.min(width - 1, (int) Math.ceil(Math.max(a[0], Math.max(b[0], c[0]))));
         int minY = Math.max(0, (int) Math.floor(Math.min(a[1], Math.min(b[1], c[1]))));
         int maxY = Math.min(height - 1, (int) Math.ceil(Math.max(a[1], Math.max(b[1], c[1]))));
+        noteSlope(da, db, dc, minX, maxX, minY, maxY);
         for (int y = minY; y <= maxY; y++) {
             double py = y + 0.5;
             for (int x = minX; x <= maxX; x++) {

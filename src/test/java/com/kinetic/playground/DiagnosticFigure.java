@@ -57,7 +57,7 @@ public final class DiagnosticFigure {
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
         int cols = YAW.length + 1;
         DiagCanvas canvas = new DiagCanvas(cols, poses.length, CELL_W, CELL_H,
-                "每骨骼一色 · 细灰线=渲染网格 · 白×=漏判 · 黄○=多判 · 9 视角 · 已隐去被完全包含的冗余盒（对判定无影响）");
+                "每骨骼一色 · 灰线=渲染网格 · 白×=漏判 黄○=多判 · 9 视角 · 已隐去完全包含的冗余盒 ｜ 统计：角点漏/多，体积多判%/漏判%，采样格边长（小于它的特征看不见）");
 
         // 图例取三副姿态可见盒的并集：只按 walk 建会漏掉只在蹲伏/匍匐里可见的骨骼
         // （例如 LeftFoot 在 sneak 里出现但 walk 里被小腿盒盖住），图上就成了查不到名字的孤色。
@@ -85,8 +85,9 @@ public final class DiagnosticFigure {
                 OrthoView view = new OrthoView(top ? 0 : YAW[c], top ? 90 : ELEVATION);
                 String title = poses[row][1] + (top ? " 俯视" : " " + (int) YAW[c] + "°");
                 DiagCanvas.Cell cell = canvas.cell(c, row, title).view(view)
-                        .stats(String.format(
-                                "角点 %d/%d ｜ 体积 %.2f%%/%.2f%% ｜ 采样格 %.3f 格（小于它的特征看不见）",
+                        // 统计行必须能塞进 240px 的格宽：超过就被下一格背景盖掉。
+                        // 完整的"采样格以下看不见"写在图注里，格内只留数字。
+                        .stats(String.format("角点 %d/%d  体积 %.2f%%/%.2f%%  格 %.3f",
                                 miss.size(), extra.size(),
                                 volume.extraRatio() * 100, volume.missingRatio() * 100,
                                 volume.cellSize()));

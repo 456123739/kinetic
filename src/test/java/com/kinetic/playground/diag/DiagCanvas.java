@@ -395,24 +395,26 @@ public final class DiagCanvas {
             // 把已经被 z-buffer 剔除的隐藏边又原样画回最上层——实测 62.6% 的隐藏边因此可见，
             // 那是"线框在骗眼睛"的直接来源。线只走上面的 raster.line。
 
-            // 标记：只用形状区分，绝不用颜色表意。
-            g.setStroke(new BasicStroke(1.2f));
-            g.setColor(EXTRA);
+            // 标记也走同一个深度缓冲：背面的漏判点若画在最前面，会被读成"这里打不到"，
+            // 而它其实被身体挡住了——那是另一种"图骗人"。
             for (double[] p : extraPoints) {
                 double[] q = view.project(p[0], p[1], p[2]);
-                int x = (int) Math.round(originX + (q[0] - cx) * scale);
-                int y = (int) Math.round(originY - (q[1] - cy) * scale);
-                g.drawOval(x - 2, y - 2, 5, 5);
+                double px = cellW / 2.0 + (q[0] - cx) * scale;
+                double py = cellH / 2.0 + 6 - (q[1] - cy) * scale;
+                double pz = view.depth(p[0], p[1], p[2]);
+                raster.line(px - 2, py - 2, pz, px + 2, py + 2, pz, EXTRA, LINE_EPSILON);
+                raster.line(px - 2, py + 2, pz, px + 2, py - 2, pz, EXTRA, LINE_EPSILON);
             }
-            g.setColor(MISS);
             for (double[] p : missPoints) {
                 double[] q = view.project(p[0], p[1], p[2]);
-                int x = (int) Math.round(originX + (q[0] - cx) * scale);
-                int y = (int) Math.round(originY - (q[1] - cy) * scale);
-                g.setStroke(new BasicStroke(1.8f));
-                g.drawLine(x - 3, y - 3, x + 3, y + 3);
-                g.drawLine(x - 3, y + 3, x + 3, y - 3);
+                double px = cellW / 2.0 + (q[0] - cx) * scale;
+                double py = cellH / 2.0 + 6 - (q[1] - cy) * scale;
+                double pz = view.depth(p[0], p[1], p[2]);
+                raster.line(px - 3, py - 3, pz, px + 3, py + 3, pz, MISS, LINE_EPSILON);
+                raster.line(px - 3, py + 3, pz, px + 3, py - 3, pz, MISS, LINE_EPSILON);
             }
+            // 重新贴一次：标记是画在 raster 上的，必须再 blit 才能显示
+            g.drawImage(raster.toImage(), ox, oy, null);
 
             g.setFont(SMALL);
             g.setColor(MUTED);

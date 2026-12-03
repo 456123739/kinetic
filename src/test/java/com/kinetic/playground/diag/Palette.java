@@ -19,6 +19,20 @@ public final class Palette {
     private final Map<String, Color> assigned = new HashMap<>();
     private double cursor;
 
+    /** 同色相、更暗更灰的一档：给实体填充用，保证同一部位的轮廓能压过填充跳出来。 */
+    public Color muted(String key) {
+        Color base = of(key);
+        float[] hsb = Color.RGBtoHSB(base.getRed(), base.getGreen(), base.getBlue(), null);
+        return Color.getHSBColor(hsb[0], hsb[1] * 0.78f, hsb[2] * 0.66f);
+    }
+
+    /** 同色相、最亮的一档：给轮廓用。 */
+    public Color bright(String key) {
+        Color base = of(key);
+        float[] hsb = Color.RGBtoHSB(base.getRed(), base.getGreen(), base.getBlue(), null);
+        return Color.getHSBColor(hsb[0], Math.min(1f, hsb[1] * 0.85f), 1.0f);
+    }
+
     public Color of(String key) {
         Color existing = assigned.get(key);
         if (existing != null) {

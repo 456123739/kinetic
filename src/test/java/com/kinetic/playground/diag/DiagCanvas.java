@@ -137,6 +137,15 @@ public final class DiagCanvas {
             return this;
         }
 
+        /** 轮廓：同色相但调到最亮，压在暗填充上，既不丢部位身份又能一眼分出边界。 */
+        public Cell outline(double[][] edges, String category, float width) {
+            Color color = COLORS.bright(category);
+            for (double[] e : edges) {
+                segments.add(new Segment(e, color, width, 0.0));
+            }
+            return this;
+        }
+
         /** 半透明填充：只有确实需要表达覆盖体时才用，透明度固定 0.25。 */
         public Cell fill(double[][] quads, String category) {
             Color base = COLORS.of(category);
@@ -159,7 +168,7 @@ public final class DiagCanvas {
         public Cell solid(double[][] corners, String category, OrthoView view) {
             // "model" 是保留名：中性灰，不与任何分类色竞争。实体图用它当底，
             // 让受击箱的白色轮廓成为唯一的高对比元素。
-            Color base = "model".equals(category) ? new Color(0x8e, 0x9a, 0xac) : COLORS.of(category);
+            Color base = COLORS.muted(category);
             double[] center = new double[3];
             for (double[] c : corners) {
                 for (int a = 0; a < 3; a++) {

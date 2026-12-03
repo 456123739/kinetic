@@ -50,7 +50,7 @@ public final class SolidFigure {
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
         double[] yaws = {0, 90, 180, 270};
         DiagCanvas canvas = new DiagCanvas(yaws.length, poses.length, 300, 340,
-                "实体版：模型中性灰实心 · 白色轮廓=受击箱 · 4 视角 · 轮廓贴着身体=贴合，离体=多判");
+                "实体版：暗色填充=模型（按骨骼分色） · 亮色轮廓=受击箱 · 4 视角 · 轮廓贴身边界=贴合，离体=多判");
 
         for (int row = 0; row < poses.length; row++) {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
@@ -64,10 +64,10 @@ public final class SolidFigure {
                         .stats(String.format("漏判 %d · 多判 %d", diff.missed().size(),
                                 diff.extra().size()));
                 for (int i : DiagFilter.visible(mesh)) {
-                    cell.solid(Compare.corners(mesh, i), "model", view);
+                    cell.solid(Compare.corners(mesh, i), mesh.boxBoneName(i), view);
                 }
                 for (int i : DiagFilter.visible(shape)) {
-                    cell.shape(edges(Compare.corners(shape, i)), "hitbox", 1.6f);
+                    cell.outline(edges(Compare.corners(shape, i)), shape.boxBoneName(i), 1.5f);
                 }
             }
         }

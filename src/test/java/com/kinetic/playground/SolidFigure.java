@@ -51,6 +51,12 @@ public final class SolidFigure {
         double[] yaws = {0, 90, 180, 270};
         DiagCanvas canvas = new DiagCanvas(yaws.length, poses.length, 300, 340,
                 "实体版：暗色填充=模型（按骨骼分色） · 亮色轮廓=受击箱 · 4 视角 · 轮廓贴身边界=贴合，离体=多判");
+        for (String[] pose : poses) {
+            HitRig reference = BaseShapes.poseRig(shapeTemplate, animations, pose[0], 0.25);
+            for (int i : DiagFilter.visible(reference)) {
+                canvas.legend(reference.boxBoneName(i));
+            }
+        }
 
         for (int row = 0; row < poses.length; row++) {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
@@ -71,11 +77,66 @@ public final class SolidFigure {
                     cell.solid(Compare.corners(mesh, i), mesh.boxBoneName(i), view);
                 }
                 for (int i : DiagFilter.visible(shape)) {
-                    cell.outline(edges(Compare.corners(shape, i)), shape.boxBoneName(i), 1.5f);
+                    // 只画**朝向相机**那三个面的边：12 条边全画的话，46 个盒会把画面糊满，
+                    // 密度太高反而看不出结构。背面边在 z-buffer 下本来也会被挡住。
+                    cell.outline(frontEdges(Compare.corners(shape, i), view),
+                            shape.boxBoneName(i), 1.5f);
                 }
             }
         }
         canvas.write("build/figures/hitbox-solid.png");
+    }
+
+    /**
+     * 只返回朝向相机那三个面的边（最多 12 条，实际通常 9–12 条）。
+     *
+     * <p>按面法线与观察方向判断；背面边在深度测试下本来就不可见，画出来只是徒增密度。
+     */
+    private static double[][] frontEdges(double[][] c, OrthoView view) {
+        int[][] faces = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6},
+                {0, 2, 6, 4}, {1, 3, 7, 5}};
+        double[] toViewer = view.toViewer();
+        List<double[]> out = new java.util.ArrayList<>();
+        for (int[] f : faces) {
+            double[] a = c[f[0]];
+            double[] b = c[f[1]];
+            double[] d = c[f[2]];
+            double[] n = normal(a, b, d);
+            double[] centre = new double[3];
+            for (int i = 0; i < 4; i++) {
+                for (int k = 0; k < 3; k++) {
+                    centre[k] += c[f[i]][k] / 4.0;
+                }
+            }
+            double[] outward = {a[0] - centre[0], a[1] - centre[1], a[2] - centre[2]};
+            if (n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0) {
+                n = new double[]{-n[0], -n[1], -n[2]};
+            }
+            if (n[0] * toViewer[0] + n[1] * toViewer[1] + n[2] * toViewer[2] <= 0) {
+                continue;
+            }
+            for (int i = 0; i < 4; i++) {
+                int j = (i + 1) % 4;
+                out.add(new double[]{c[f[i]][0], c[f[i]][1], c[f[i]][2],
+                        c[f[j]][0], c[f[j]][1], c[f[j]][2]});
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    private static double[] normal(double[] a, double[] b, double[] c) {
+        double ux = b[0] - a[0];
+        double uy = b[1] - a[1];
+        double uz = b[2] - a[2];
+        double vx = c[0] - a[0];
+        double vy = c[1] - a[1];
+        double vz = c[2] - a[2];
+        double nx = uy * vz - uz * vy;
+        double ny = uz * vx - ux * vz;
+        double nz = ux * vy - uy * vx;
+        double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        return len < 1e-12 ? new double[]{0, 0, 1}
+                : new double[]{nx / len, ny / len, nz / len};
     }
 
     /** 一个四边形面的 4 条边。 */

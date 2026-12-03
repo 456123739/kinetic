@@ -17,6 +17,7 @@ import com.kinetic.format.parser.GeoBuilder;
 import com.kinetic.format.parser.pojo.model.GeoModel;
 import com.kinetic.proto.mixel.asset.model.data.CubeLegacy;
 import com.kinetic.proto.mixel.asset.model.data.Cubes;
+import com.kinetic.playground.diag.Compare;
 import com.kinetic.playground.diag.DiagCanvas;
 import com.kinetic.playground.diag.OrthoView;
 
@@ -61,22 +62,9 @@ public final class DiagnosticFigure {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
             HitRig mesh = BaseShapes.poseRig(meshTemplate, animations, poses[row][0], 0.25);
 
-            List<double[]> miss = new ArrayList<>();
-            for (int i = 0; i < mesh.boxCount(); i++) {
-                for (double[] p : corners(mesh, i)) {
-                    if (!shape.contains(p[0], p[1], p[2], EPS)) {
-                        miss.add(p);
-                    }
-                }
-            }
-            List<double[]> extra = new ArrayList<>();
-            for (int i = 0; i < shape.boxCount(); i++) {
-                for (double[] p : corners(shape, i)) {
-                    if (!mesh.contains(p[0], p[1], p[2], EPS)) {
-                        extra.add(p);
-                    }
-                }
-            }
+            Compare.Result diff = Compare.of(shape, mesh, EPS);
+            List<double[]> miss = diff.missed();
+            List<double[]> extra = diff.extra();
             System.out.printf("%s 漏判 %d / 多判 %d%n", poses[row][1], miss.size(), extra.size());
 
             for (int c = 0; c < cols; c++) {

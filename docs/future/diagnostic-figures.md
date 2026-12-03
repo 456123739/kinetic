@@ -59,7 +59,31 @@
   （`GeoBuilder` 的 `CubeLegacy.pos`），不能再用同一份公式算一遍。
 - **每格必须印数字**（如"漏判 0 · 多判 0"）。图要能自证，避免"看起来没问题"就当没问题。
 
-## 7. 自检清单
+## 7. 给审查者用
+
+审查者（人或子 agent）可以直接调用这套模块来**自己渲染、自己判断**，不必采信制作者的图：
+
+```
+./gradlew runPlayground -PplaygroundMainClass=com.kinetic.playground.DiagnosticFigure \
+    --offline -I /tmp/local-repo-init.gradle -q --no-build-cache
+```
+
+输出 `build/figures/hitbox-diagnostic.png`：3 副姿态 × 9 视角，每格带"漏判 N · 多判 M"。
+
+如果要比较自己的场景，用 `Compare.of(shape, mesh)` 拿计数，用 `DiagCanvas` 出图：
+
+```java
+Compare.Result diff = Compare.of(shapeRig, meshRig);   // meshRig 必须来自独立路径
+DiagCanvas canvas = new DiagCanvas(9, 1, 240, 280, "说明文字");
+canvas.cell(0, 0, "标题").view(new OrthoView(45, 15))
+      .stats("漏判 " + diff.missed().size() + " · 多判 " + diff.extra().size());
+```
+
+**前提：模块自身必须先通过 `DiagModuleTest`。** 那 5 条用例锁住"它能失败"——
+完全重合报 0；偏移同时报漏判与多判；缩小只报漏判；放大只报多判；容差内不报。
+任何一条不成立，说明图对真实缺陷无感，此时拿它去审代码只会得出错误结论。
+
+## 8. 自检清单
 
 出图后逐条核对：
 

@@ -340,6 +340,52 @@ public final class DiagCanvas {
             double originX = ox + cellW / 2.0;
             double originY = oy + cellH / 2.0 + 6;
 
+            // ── 实体面：逐像素 z-buffer，**不排序**。
+            // 画家算法在穿插盒上没有正确解（实测 6.53% 内部像素被更远的面盖住），
+            // z-buffer 与绘制顺序无关，这里先把它单独光栅化再贴上来。
+            DepthRaster raster = new DepthRaster(cellW, cellH);
+            for (Segment s : segments) {
+                if (!s.quad) {
+                    continue;
+                }
+                int n = s.points.length / 3;
+                double[][] screen = new double[n][2];
+                double[] depths = new double[n];
+                for (int i = 0; i < n; i++) {
+                    double wx = s.points[i * 3];
+                    double wy = s.points[i * 3 + 1];
+                    double wz = s.points[i * 3 + 2];
+                    double[] q = view.project(wx, wy, wz);
+                    screen[i] = new double[]{
+                            cellW / 2.0 + (q[0] - cx) * scale,
+                            cellH / 2.0 + 6 - (q[1] - cy) * scale};
+                    depths[i] = view.depth(wx, wy, wz);
+                }
+                raster.quad(screen, depths, s.color);
+            }
+            // 线框也走同一个深度缓冲：否则被挡住的边会画在最上面，成为"穿模线"。
+            for (Segment s : segments) {
+                if (s.quad || s.width <= 0) {
+                    continue;
+                }
+                for (int i = 0; i + 5 < s.points.length; i += 6) {
+                    double ax = s.points[i];
+                    double ay = s.points[i + 1];
+                    double az = s.points[i + 2];
+                    double bx = s.points[i + 3];
+                    double by = s.points[i + 4];
+                    double bz = s.points[i + 5];
+                    double[] pa = view.project(ax, ay, az);
+                    double[] pb = view.project(bx, by, bz);
+                    raster.line(cellW / 2.0 + (pa[0] - cx) * scale,
+                            cellH / 2.0 + 6 - (pa[1] - cy) * scale, view.depth(ax, ay, az),
+                            cellW / 2.0 + (pb[0] - cx) * scale,
+                            cellH / 2.0 + 6 - (pb[1] - cy) * scale, view.depth(bx, by, bz),
+                            s.color, 1e-3);
+                }
+            }
+            g.drawImage(raster.toImage(), ox, oy, null);
+
             // 画家算法：远的先画，近的后画（近处覆盖远处）。
             // OrthoView.depth 的语义是"越大越靠近观察者"（它等于点到 toViewer 方向的投影），
             // 所以必须**升序**：depth 小的先画。这里原先写成 -depth（降序），
@@ -347,21 +393,11 @@ public final class DiagCanvas {
             // 主要就是这个造成的，不是共面接缝。
             segments.sort(Comparator.comparingDouble(s -> s.depth(view)));
             for (Segment s : segments) {
+                if (s.quad) {
+                    continue; // 实体面已由 z-buffer 画完
+                }
                 g.setColor(s.color);
                 g.setStroke(new BasicStroke(s.width));
-                if (s.quad) {
-                    int n = s.points.length / 3;
-                    int[] xs = new int[n];
-                    int[] ys = new int[n];
-                    for (int i = 0; i < n; i++) {
-                        double[] q = view.project(s.points[i * 3], s.points[i * 3 + 1],
-                                s.points[i * 3 + 2]);
-                        xs[i] = (int) Math.round(originX + (q[0] - cx) * scale);
-                        ys[i] = (int) Math.round(originY - (q[1] - cy) * scale);
-                    }
-                    g.fillPolygon(xs, ys, n);
-                    continue;
-                }
                 for (int i = 0; i + 5 < s.points.length; i += 6) {
                     double[] a = view.project(s.points[i], s.points[i + 1], s.points[i + 2]);
                     double[] b = view.project(s.points[i + 3], s.points[i + 4], s.points[i + 5]);

@@ -195,6 +195,21 @@ public final class DiagCanvas {
             return this;
         }
 
+        /**
+         * 只写深度、不写颜色的一遍。
+         *
+         * <p>线框图没有实体面，深度缓冲全是 -inf，标记就永远不会被遮挡——标记的深度测试在那种图上
+         * 是空操作。加上这一遍隐藏的深度填充，标记才能正确地被身体挡住。
+         */
+        public Cell depthOnly(double[][] edgesFaces, OrthoView view) {
+            for (double[] quad : edgesFaces) {
+                Segment segment = new Segment(quad, new Color(0, 0, 0, 0), 0f, 1.0);
+                segment.depthOnly = true;
+                segments.add(segment);
+            }
+            return this;
+        }
+
         /** 只画外表面的实体面：调用方已剔除内壁，这里只做背面剔除与明暗。 */
         public Cell solidFace(double[] quad, double[] normal, String category, OrthoView view) {
             double[] toViewer = view.toViewer();
@@ -386,7 +401,11 @@ public final class DiagCanvas {
                             cellH / 2.0 + 6 - (q[1] - cy) * scale};
                     depths[i] = view.depth(wx, wy, wz);
                 }
-                raster.quad(screen, depths, s.color);
+                if (s.depthOnly) {
+                    raster.depthQuad(screen, depths);
+                } else {
+                    raster.quad(screen, depths, s.color);
+                }
             }
             // 线框也走同一个深度缓冲：否则被挡住的边会画在最上面，成为"穿模线"。
             for (Segment s : segments) {
@@ -423,8 +442,9 @@ public final class DiagCanvas {
                 double px = cellW / 2.0 + (q[0] - cx) * scale;
                 double py = cellH / 2.0 + 6 - (q[1] - cy) * scale;
                 double pz = view.depth(p[0], p[1], p[2]);
-                raster.line(px - 2, py - 2, pz, px + 2, py + 2, pz, EXTRA, LINE_EPSILON);
-                raster.line(px - 2, py + 2, pz, px + 2, py - 2, pz, EXTRA, LINE_EPSILON);
+                // ○ 必须真的是**圆环**：曾经图省事用两条交叉线画，结果和漏判的 × 同形，
+                // 只剩颜色不同——那就违反了"颜色只分类、形状表意"的规矩，色弱或缩略图下无法区分。
+                raster.ring(px, py, pz, 3.0, EXTRA, LINE_EPSILON);
             }
             for (double[] p : missPoints) {
                 double[] q = view.project(p[0], p[1], p[2]);
@@ -471,6 +491,7 @@ public final class DiagCanvas {
         final float width;
         final boolean quad;
         String category = "";
+        boolean depthOnly;
 
         Segment(double[] points, Color color, float width, double quadFlag) {
             this.points = points;

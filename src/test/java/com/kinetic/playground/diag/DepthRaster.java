@@ -129,6 +129,52 @@ public final class DepthRaster {
         }
     }
 
+    /** 只写深度、不写颜色（给"隐藏的深度填充"用）。 */
+    public void depthQuad(double[][] screen, double[] depths) {
+        depthTriangle(screen[0], screen[1], screen[2], depths[0], depths[1], depths[2]);
+        depthTriangle(screen[0], screen[2], screen[3], depths[0], depths[2], depths[3]);
+    }
+
+    private void depthTriangle(double[] a, double[] b, double[] c,
+                               double da, double db, double dc) {
+        double area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (Math.abs(area) < 1e-9) {
+            return;
+        }
+        int minX = Math.max(0, (int) Math.floor(Math.min(a[0], Math.min(b[0], c[0]))));
+        int maxX = Math.min(width - 1, (int) Math.ceil(Math.max(a[0], Math.max(b[0], c[0]))));
+        int minY = Math.max(0, (int) Math.floor(Math.min(a[1], Math.min(b[1], c[1]))));
+        int maxY = Math.min(height - 1, (int) Math.ceil(Math.max(a[1], Math.max(b[1], c[1]))));
+        for (int y = minY; y <= maxY; y++) {
+            double py = y + 0.5;
+            for (int x = minX; x <= maxX; x++) {
+                double px = x + 0.5;
+                double w0 = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
+                double w1 = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) / area;
+                double w2 = 1 - w0 - w1;
+                if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) {
+                    continue;
+                }
+                double z = w0 * da + w1 * db + w2 * dc;
+                int index = y * width + x;
+                if (z > depth[index]) {
+                    depth[index] = z;
+                }
+            }
+        }
+    }
+
+    /** 画一个圆环（用 12 段折线近似）。用于"多余"标记，形状上区别于"缺失"的 ×。 */
+    public void ring(double cx, double cy, double cz, double radius, Color color, double epsilon) {
+        int segments = 12;
+        for (int i = 0; i < segments; i++) {
+            double a0 = 2 * Math.PI * i / segments;
+            double a1 = 2 * Math.PI * (i + 1) / segments;
+            line(cx + Math.cos(a0) * radius, cy + Math.sin(a0) * radius, cz,
+                    cx + Math.cos(a1) * radius, cy + Math.sin(a1) * radius, cz, color, epsilon);
+        }
+    }
+
     /** 转成图像；从未写入的像素保持全透明。 */
     public BufferedImage toImage() {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);

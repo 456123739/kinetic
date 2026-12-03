@@ -45,7 +45,24 @@ class DiagLayersTest {
         return out;
     }
 
+    private static int countWhite(BufferedImage image) {
+        int count = 0;
+        for (int y = HEADER; y < HEADER + CELL; y++) {
+            for (int x = 0; x < CELL; x++) {
+                Color c = new Color(image.getRGB(x, y));
+                if (c.getRed() > 220 && c.getGreen() > 220 && c.getBlue() > 220) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     private static int countColour(BufferedImage image, Color target) {
+        return countColour(image, target, 0.02f);
+    }
+
+    private static int countColour(BufferedImage image, Color target, float hueTolerance) {
         float[] t = Color.RGBtoHSB(target.getRed(), target.getGreen(), target.getBlue(), null);
         int count = 0;
         for (int y = HEADER; y < HEADER + CELL; y++) {
@@ -57,7 +74,7 @@ class DiagLayersTest {
                 }
                 float d = Math.abs(h[0] - t[0]);
                 d = Math.min(d, 1f - d);
-                if (d < 0.02f) {
+                if (d < hueTolerance) {
                     count++;
                 }
             }
@@ -77,6 +94,49 @@ class DiagLayersTest {
         assertTrue(pixels > 200,
                 "线框必须真的画出来，实际只有 " + pixels + " 个像素——"
                         + "删掉绘制循环或深度容差调错都会导致这个结果");
+    }
+
+    @Test
+    void extraMarkerIsARingNotACross() {
+        // "多余"必须是 ○、"缺失"必须是 ×：形状表意，不能只靠颜色。
+        // 曾经两者都用两条交叉线画，缩略图或色弱下无法区分。
+        OrthoView view = new OrthoView(0, 0);
+        DiagCanvas canvasRing = new DiagCanvas(1, 1, CELL, CELL, "ring");
+        canvasRing.cell(0, 0, "ring").view(view).extra(new double[]{0, 0, 0});
+        DiagCanvas canvasCross = new DiagCanvas(1, 1, CELL, CELL, "cross");
+        canvasCross.cell(0, 0, "cross").view(view).miss(new double[]{0, 0, 0});
+
+        int ringPixels = countColour(canvasRing.render(), DiagCanvas.EXTRA);
+        // × 是纯白，饱和度 0，会被 countColour 的"近灰=背景"过滤掉，必须单独数白像素。
+        int crossPixels = countWhite(canvasCross.render());
+        assertTrue(ringPixels > 10 && crossPixels > 5,
+                "两种标记都要画出来：○ " + ringPixels + " 像素，× " + crossPixels + " 像素");
+        // 圆环周长约 19px、十字约 12px；若两者相同则说明又画成了同一形状。
+        assertTrue(ringPixels > crossPixels,
+                "○ 的像素数应明显多于 ×（环 12 段 vs 两条线），实际 " + ringPixels + " vs " + crossPixels);
+    }
+
+    @Test
+    void markersAreHiddenBehindSolidGeometry() {
+        // 标记必须有深度测试：实体盒后面的标记不该显示。
+        OrthoView view = new OrthoView(0, 0);
+        DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "occluded marker");
+        DiagCanvas.Cell cell = canvas.cell(0, 0, "occluded").view(view);
+        cell.solid(box(0, 0, 1, 0.5), "solidBox", view);
+        cell.miss(new double[]{0, 0, -1});
+
+        int white = 0;
+        java.awt.image.BufferedImage image = canvas.render();
+        for (int y = HEADER; y < HEADER + CELL; y++) {
+            for (int x = 0; x < CELL; x++) {
+                Color c = new Color(image.getRGB(x, y));
+                if (c.getRed() > 220 && c.getGreen() > 220 && c.getBlue() > 220) {
+                    white++;
+                }
+            }
+        }
+        assertTrue(white < 5,
+                "实体盒后面的标记不该可见，实际 " + white + " 个白像素——深度测试没生效");
     }
 
     @Test

@@ -96,6 +96,11 @@ public final class DiagnosticFigure {
                 for (int i : DiagFilter.visible(mesh)) {
                     cell.mesh(edges(corners(mesh, i)));
                 }
+                // 先做一遍**只写深度**的填充：线框图没有实体面时深度缓冲全是 -inf，
+                // 标记的深度测试就成了空操作，背面的标记会画在最前面。
+                for (int i : DiagFilter.visible(shape)) {
+                    cell.depthOnly(faces(corners(shape, i)), view);
+                }
                 for (int i : DiagFilter.visible(shape)) {
                     cell.shape(edges(corners(shape, i)), shape.boxBoneName(i));
                 }
@@ -108,6 +113,19 @@ public final class DiagnosticFigure {
             }
         }
         canvas.write("build/figures/hitbox-diagnostic.png");
+    }
+
+    /** 一个盒的 6 个面（每面 4 点，12 个 double）。 */
+    private static double[][] faces(double[][] c) {
+        int[][] quads = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6},
+                {0, 2, 6, 4}, {1, 3, 7, 5}};
+        double[][] out = new double[6][12];
+        for (int i = 0; i < 6; i++) {
+            for (int k = 0; k < 4; k++) {
+                System.arraycopy(c[quads[i][k]], 0, out[i], k * 3, 3);
+            }
+        }
+        return out;
     }
 
     private static double[][] edges(double[][] c) {

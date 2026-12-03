@@ -71,14 +71,19 @@ public final class DiagnosticFigure {
             Compare.Result diff = Compare.of(shape, mesh, EPS);
             List<double[]> miss = diff.missed();
             List<double[]> extra = diff.extra();
-            System.out.printf("%s 漏判 %d / 多判 %d%n", poses[row][1], miss.size(), extra.size());
+            Compare.Volume volume = Compare.volumes(shape, mesh, 64);
+            System.out.printf("%s 角点漏判 %d / 多判 %d；体积多判 %.2f%% / 漏判 %.2f%%%n",
+                    poses[row][1], miss.size(), extra.size(),
+                    volume.extraRatio() * 100, volume.missingRatio() * 100);
 
             for (int c = 0; c < cols; c++) {
                 boolean top = c >= YAW.length;
                 OrthoView view = new OrthoView(top ? 0 : YAW[c], top ? 90 : ELEVATION);
                 String title = poses[row][1] + (top ? " 俯视" : " " + (int) YAW[c] + "°");
                 DiagCanvas.Cell cell = canvas.cell(c, row, title).view(view)
-                        .stats(String.format("漏判 %d · 多判 %d", miss.size(), extra.size()));
+                        .stats(String.format("角点 漏判 %d · 多判 %d ｜ 体积 多判 %.2f%% · 漏判 %.2f%%",
+                                miss.size(), extra.size(),
+                                volume.extraRatio() * 100, volume.missingRatio() * 100));
                 // 只画外壳盒：被同分区盒完全包住的盒（瞳孔、眼睑、眉毛）对判定无影响，
                 // 画出来只是一堆重叠小方框，纯噪声。过滤的可证明无害性由 DiagFilterTest 锁住。
                 for (int i : DiagFilter.visible(mesh)) {

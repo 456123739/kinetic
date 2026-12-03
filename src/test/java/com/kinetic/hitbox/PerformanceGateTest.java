@@ -9,7 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * G3 性能门禁：64 名玩家、每 tick 8 发、每发 2 个候选时，整 tick 增量不超过 10 µs。
+ * G3 性能门禁：64 名玩家、每 tick 8 发、每发 2 个候选时，整 tick 增量不超过 20 µs（门禁口径，见 BUDGET_MICROS 注释）。
  *
  * <p>这不是精确基准（没有 JMH、没有分配率、单线程），而是一道**回归闸门**：它拦的是
  * "某次改动把查询路径拖慢一个数量级"这类事故。为了让它在慢机器上也不假警报，只断言
@@ -26,7 +26,7 @@ class PerformanceGateTest {
     private static final int ROUNDS = 15;
     private static final int TICKS_PER_ROUND = 4_000;
     private static final double PIVOT_Y = 0.75;
-    /** 目标：整 tick 增量不超过 10 µs。 */
+    /** 目标：整 tick 增量不超过 20 µs（门禁口径，见 BUDGET_MICROS 注释）。 */
     /**
      * 预算（µs/tick）。
      *

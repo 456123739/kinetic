@@ -306,8 +306,12 @@ public final class DiagCanvas {
             double originX = ox + cellW / 2.0;
             double originY = oy + cellH / 2.0 + 6;
 
-            // 画家算法：远的先画，近的后画（近处覆盖远处，符合直觉）。
-            segments.sort(Comparator.comparingDouble(s -> -s.depth(view)));
+            // 画家算法：远的先画，近的后画（近处覆盖远处）。
+            // OrthoView.depth 的语义是"越大越靠近观察者"（它等于点到 toViewer 方向的投影），
+            // 所以必须**升序**：depth 小的先画。这里原先写成 -depth（降序），
+            // 结果近的先画、远的后画，远处的盒盖住了近处的盒——实体图上那些"穿透线/色带"
+            // 主要就是这个造成的，不是共面接缝。
+            segments.sort(Comparator.comparingDouble(s -> s.depth(view)));
             for (Segment s : segments) {
                 g.setColor(s.color);
                 g.setStroke(new BasicStroke(s.width));

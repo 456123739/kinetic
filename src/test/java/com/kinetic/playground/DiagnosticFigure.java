@@ -59,9 +59,13 @@ public final class DiagnosticFigure {
         DiagCanvas canvas = new DiagCanvas(cols, poses.length, CELL_W, CELL_H,
                 "每骨骼一色 · 细灰线=渲染网格 · 白×=漏判 · 黄○=多判 · 9 视角 · 已隐去被完全包含的冗余盒（对判定无影响）");
 
-        HitRig reference = BaseShapes.poseRig(shapeTemplate, animations, "walk", 0.25);
-        for (int i : DiagFilter.visible(reference)) {
-            canvas.legend(reference.boxBoneName(i));
+        // 图例取三副姿态可见盒的并集：只按 walk 建会漏掉只在蹲伏/匍匐里可见的骨骼
+        // （例如 LeftFoot 在 sneak 里出现但 walk 里被小腿盒盖住），图上就成了查不到名字的孤色。
+        for (String[] pose : poses) {
+            HitRig reference = BaseShapes.poseRig(shapeTemplate, animations, pose[0], 0.25);
+            for (int i : DiagFilter.visible(reference)) {
+                canvas.legend(reference.boxBoneName(i));
+            }
         }
 
         for (int row = 0; row < poses.length; row++) {
@@ -140,7 +144,10 @@ public final class DiagnosticFigure {
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
-            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
+            // 空字符串必须归一成 null：Bedrock 导出工具会写 "parent": ""。
+            // 生产侧三个 bake 方法已归一化，这里是第四处（诊断路径），漏改会 NPE。
+            String parentName = bone.parent == null || bone.parent.isEmpty() ? null : bone.parent;
+            int parent = parentName == null ? RigBone.ROOT : index.get(parentName);
             float[] p = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
             float[] r = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
             index.put(bone.name, rigBones.size());

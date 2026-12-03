@@ -324,11 +324,16 @@ public final class PerBoneBoxes {
     }
 
     /**
-     * 单个立方体在渲染空间的区间。
+     * 单个立方体在渲染空间的区间（模型单位）。
      *
-     * <p>渲染空间对 X 做镜像，所以 x 区间是 `[-(origin+size)-inflate, -origin+inflate]`；
-     * inflate 立方体自己的优先，没有就用骨骼的（与渲染侧一致）。负 inflate 可能把区间压反，
-     * 这里就地归一化，不把倒置交给后面的 min/max。
+     * <p>必须与渲染路径逐项一致，否则"盒 == 画出来的方块"这个前提就不成立。三件事：
+     * <ul>
+     *   <li>X 镜像：区间是 {@code [-(origin+size)-inflate, -origin+inflate]}；</li>
+     *   <li>inflate：立方体自己的优先，没有就用骨骼的（与 {@code GeoBuilder} 一致）；</li>
+     *   <li><b>立方体自身的旋转</b>：绕它自己的 pivot 转，转完再取包围盒。
+     *       早先漏了这一步：2_steve 的两条手臂（−45°）与两条腿（−60°）的盒与画面差 0.06–0.13 格。</li>
+     * </ul>
+     * 旋转的符号与顺序照抄渲染路径：X/Y 取反、Z 不动，先 X 再 Y 再 Z。
      */
     private static double[] range(Cube cube, Bone bone) {
         if (cube.origin == null || cube.size == null
@@ -337,15 +342,61 @@ public final class PerBoneBoxes {
         }
         double inflate = cube.inflate != null ? cube.inflate
                 : (bone.inflate != 0 ? bone.inflate : 0);
-        double x0 = -(cube.origin[0] + cube.size[0]) - inflate;
-        double x1 = -cube.origin[0] + inflate;
-        double y0 = cube.origin[1] - inflate;
-        double y1 = cube.origin[1] + cube.size[1] + inflate;
-        double z0 = cube.origin[2] - inflate;
-        double z1 = cube.origin[2] + cube.size[2] + inflate;
-        return new double[]{
-                Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1),
-                Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)};
+        double ax = -(cube.origin[0] + cube.size[0]) - inflate;
+        double bx = -cube.origin[0] + inflate;
+        double ay = cube.origin[1] - inflate;
+        double by = cube.origin[1] + cube.size[1] + inflate;
+        double az = cube.origin[2] - inflate;
+        double bz = cube.origin[2] + cube.size[2] + inflate;
+
+        double[] xs = {Math.min(ax, bx), Math.max(ax, bx)};
+        double[] ys = {Math.min(ay, by), Math.max(ay, by)};
+        double[] zs = {Math.min(az, bz), Math.max(az, bz)};
+
+        boolean rotated = cube.rotation != null
+                && (cube.rotation[0] != 0 || cube.rotation[1] != 0 || cube.rotation[2] != 0);
+        if (!rotated) {
+            return new double[]{xs[0], ys[0], zs[0], xs[1], ys[1], zs[1]};
+        }
+
+        double px = cube.pivot == null ? 0 : -cube.pivot[0];
+        double py = cube.pivot == null ? 0 : cube.pivot[1];
+        double pz = cube.pivot == null ? 0 : cube.pivot[2];
+        double rx = -Math.toRadians(cube.rotation[0]);
+        double ry = -Math.toRadians(cube.rotation[1]);
+        double rz = Math.toRadians(cube.rotation[2]);
+        double cosX = Math.cos(rx);
+        double sinX = Math.sin(rx);
+        double cosY = Math.cos(ry);
+        double sinY = Math.sin(ry);
+        double cosZ = Math.cos(rz);
+        double sinZ = Math.sin(rz);
+
+        double[] out = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE,
+                -Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+        for (int i = 0; i < 8; i++) {
+            double sx = xs[(i & 1) == 0 ? 0 : 1] - px;
+            double sy = ys[(i & 2) == 0 ? 0 : 1] - py;
+            double sz = zs[(i & 4) == 0 ? 0 : 1] - pz;
+
+            double y1 = sy * cosX - sz * sinX;
+            double z1 = sy * sinX + sz * cosX;
+            double x2 = sx * cosY + z1 * sinY;
+            double z2 = -sx * sinY + z1 * cosY;
+            double x3 = x2 * cosZ - y1 * sinZ;
+            double y3 = x2 * sinZ + y1 * cosZ;
+
+            double fx = x3 + px;
+            double fy = y3 + py;
+            double fz = z2 + pz;
+            out[0] = Math.min(out[0], fx);
+            out[1] = Math.min(out[1], fy);
+            out[2] = Math.min(out[2], fz);
+            out[3] = Math.max(out[3], fx);
+            out[4] = Math.max(out[4], fy);
+            out[5] = Math.max(out[5], fz);
+        }
+        return out;
     }
 
     private static String normalize(String name) {

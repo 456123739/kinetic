@@ -50,7 +50,7 @@ public final class DiagnosticFigure {
     public static void main(String[] args) {
         List<Bone> bones = loadBones();
         RigTemplate shapeTemplate = PerBoneBoxes.bakePerCube("2_steve", bones);
-        RigTemplate meshTemplate = renderMeshTemplate(bones);
+        RigTemplate meshTemplate = renderMesh(bones);
         JsonObject animations = loadAnimations();
 
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
@@ -122,7 +122,7 @@ public final class DiagnosticFigure {
      * 那它和形状层同源，任何公式错误都会同时体现在两边，图上永远"完全重合"——
      * 那是自证，不是审查。本项目已经在这一点上栽过三次。
      */
-    private static RigTemplate renderMeshTemplate(List<Bone> bones) {
+    public static RigTemplate renderMesh(List<Bone> bones) {
         GeoModel raw = readGeoModel();
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
@@ -214,13 +214,13 @@ public final class DiagnosticFigure {
         return new RigTemplate("mesh", rigBones, boxes, SCALE, SCALE, SCALE);
     }
 
-    private static List<Bone> loadBones() {
+    public static List<Bone> loadBones() {
         JsonObject root = readJson("/assets/kinetic/builtin/misc/2_steve/models/main.json");
         return new ArrayList<>(new Gson().fromJson(
                 root.getAsJsonArray("minecraft:geometry").get(0), Geometry.class).bones);
     }
 
-    private static JsonObject loadAnimations() {
+    public static JsonObject loadAnimations() {
         return readJson("/assets/kinetic/builtin/misc/2_steve/animations/main.animation.json");
     }
 

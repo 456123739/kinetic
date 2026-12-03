@@ -147,6 +147,55 @@ public final class DiagCanvas {
             return this;
         }
 
+        /**
+         * 实体渲染一个盒：6 个面，背面剔除 + 按面朝向做明暗 + 画家算法。
+         *
+         * <p>为什么需要实体版：纯线框会把背面的线画在前面，造成"透视"错觉，
+         * 也无法回答"这块体积有没有被盖住"。实体版回答覆盖问题，线框版回答结构问题，两者互补。
+         *
+         * @param corners 8 个角点，索引按 (sx,sy,sz) 的位序：0=(-,-,-) 1=(+,-,-) 2=(-,+,-) 3=(+,+,-)
+         *                4=(-,-,+) 5=(+,-,+) 6=(-,+,+) 7=(+,+,+)
+         */
+        public Cell solid(double[][] corners, String category, OrthoView view) {
+            Color base = COLORS.of(category);
+            double[] center = new double[3];
+            for (double[] c : corners) {
+                for (int a = 0; a < 3; a++) {
+                    center[a] += c[a] / 8.0;
+                }
+            }
+            int[][] faces = {
+                    {0, 1, 3, 2}, {4, 5, 7, 6},   // -z, +z
+                    {0, 1, 5, 4}, {2, 3, 7, 6},   // -y, +y
+                    {0, 2, 6, 4}, {1, 3, 7, 5}};  // -x, +x
+            for (int[] f : faces) {
+                double[] a = corners[f[0]];
+                double[] b = corners[f[1]];
+                double[] c = corners[f[2]];
+                double[] n = normal(a, b, c);
+                double[] outward = {a[0] - center[0], a[1] - center[1], a[2] - center[2]};
+                if (n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0) {
+                    n = new double[]{-n[0], -n[1], -n[2]};
+                }
+                // 背面剔除：法线与"指向观察者"的方向同向才可见。
+                double[] toViewer = view.toViewer();
+                if (n[0] * toViewer[0] + n[1] * toViewer[1] + n[2] * toViewer[2] <= 0) {
+                    continue;
+                }
+                double light = Math.abs(n[0] * 0.35 + n[1] * 0.80 + n[2] * 0.48);
+                double shade = 0.42 + 0.58 * Math.min(1.0, light);
+                Color shaded = new Color(
+                        clamp(base.getRed() * shade), clamp(base.getGreen() * shade),
+                        clamp(base.getBlue() * shade));
+                double[] quad = new double[12];
+                for (int i = 0; i < 4; i++) {
+                    System.arraycopy(corners[f[i]], 0, quad, i * 3, 3);
+                }
+                segments.add(new Segment(quad, shaded, 0f, 1.0));
+            }
+            return this;
+        }
+
         public Cell miss(double[] point) {
             missPoints.add(point);
             return this;
@@ -246,6 +295,25 @@ public final class DiagCanvas {
     }
 
     private static final Palette COLORS = new Palette();
+
+    private static int clamp(double v) {
+        return (int) Math.max(0, Math.min(255, Math.round(v)));
+    }
+
+    private static double[] normal(double[] a, double[] b, double[] c) {
+        double ux = b[0] - a[0];
+        double uy = b[1] - a[1];
+        double uz = b[2] - a[2];
+        double vx = c[0] - a[0];
+        double vy = c[1] - a[1];
+        double vz = c[2] - a[2];
+        double nx = uy * vz - uz * vy;
+        double ny = uz * vx - ux * vz;
+        double nz = ux * vy - uy * vx;
+        double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        return len < 1e-12 ? new double[]{0, 0, 1}
+                : new double[]{nx / len, ny / len, nz / len};
+    }
 
     /** 一条线段（6 个 float）或一个四边形（12 个 float）。 */
     private static final class Segment {

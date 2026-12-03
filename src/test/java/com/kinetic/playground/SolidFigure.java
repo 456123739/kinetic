@@ -1,0 +1,105 @@
+package com.kinetic.playground;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.kinetic.format.parser.pojo.model.Bone;
+import com.kinetic.format.parser.pojo.model.Cube;
+import com.kinetic.format.parser.pojo.model.Geometry;
+import com.kinetic.hitbox.BaseShapes;
+import com.kinetic.hitbox.HitPart;
+import com.kinetic.hitbox.HitRig;
+import com.kinetic.hitbox.PerBoneBoxes;
+import com.kinetic.hitbox.RigBox;
+import com.kinetic.hitbox.RigBone;
+import com.kinetic.hitbox.RigTemplate;
+import com.kinetic.playground.diag.Compare;
+import com.kinetic.playground.diag.DiagCanvas;
+import com.kinetic.playground.diag.OrthoView;
+
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 实体版：模型按骨骼上色做实体渲染（背面剔除 + 明暗 + 画家算法），受击箱以线框叠在上面。
+ *
+ * <p>与线框版分工：线框版看**结构**（哪根骨骼的盒、盒之间有没有缝），
+ * 实体版看**覆盖**（盒是否贴着身体表面、有没有明显鼓出来）。
+ * 只有线框时背面的线会画到前面，容易把"后面的盒"看成"前面的盒"——这是实体版存在的理由。
+ */
+public final class SolidFigure {
+
+    private static final double SCALE = 1.0 / 16.0;
+    private static final double EPS = 1e-6;
+
+    private SolidFigure() {
+    }
+
+    public static void main(String[] args) {
+        List<Bone> bones = loadBones();
+        RigTemplate shapeTemplate = PerBoneBoxes.bakePerCube("2_steve", bones);
+        RigTemplate meshTemplate = DiagnosticFigure.renderMesh(bones);
+        JsonObject animations = loadAnimations();
+
+        String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
+        double[] yaws = {0, 90, 180, 270};
+        DiagCanvas canvas = new DiagCanvas(yaws.length, poses.length, 300, 340,
+                "实体版：模型按骨骼实心上色 · 白色线框=受击箱 · 4 视角（0/90/180/270）");
+
+        for (int row = 0; row < poses.length; row++) {
+            HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
+            HitRig mesh = BaseShapes.poseRig(meshTemplate, animations, poses[row][0], 0.25);
+            Compare.Result diff = Compare.of(shape, mesh, EPS);
+
+            for (int c = 0; c < yaws.length; c++) {
+                OrthoView view = new OrthoView(yaws[c], 15);
+                DiagCanvas.Cell cell = canvas.cell(c, row, poses[row][1] + " " + (int) yaws[c] + "°")
+                        .view(view)
+                        .stats(String.format("漏判 %d · 多判 %d", diff.missed().size(),
+                                diff.extra().size()));
+                for (int i = 0; i < mesh.boxCount(); i++) {
+                    cell.solid(Compare.corners(mesh, i), mesh.boxBoneName(i), view);
+                }
+                for (int i = 0; i < shape.boxCount(); i++) {
+                    cell.shape(edges(Compare.corners(shape, i)), "hitbox", 1.0f);
+                }
+            }
+        }
+        canvas.write("build/figures/hitbox-solid.png");
+    }
+
+    private static double[][] edges(double[][] c) {
+        int[][] e = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4},
+                {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        double[][] out = new double[e.length][6];
+        for (int i = 0; i < e.length; i++) {
+            out[i] = new double[]{c[e[i][0]][0], c[e[i][0]][1], c[e[i][0]][2],
+                    c[e[i][1]][0], c[e[i][1]][1], c[e[i][1]][2]};
+        }
+        return out;
+    }
+
+    private static List<Bone> loadBones() {
+        JsonObject root = readJson("/assets/kinetic/builtin/misc/2_steve/models/main.json");
+        return new ArrayList<>(new Gson().fromJson(
+                root.getAsJsonArray("minecraft:geometry").get(0), Geometry.class).bones);
+    }
+
+    private static JsonObject loadAnimations() {
+        return readJson("/assets/kinetic/builtin/misc/2_steve/animations/main.animation.json");
+    }
+
+    private static JsonObject readJson(String path) {
+        try (Reader reader = new InputStreamReader(
+                SolidFigure.class.getResourceAsStream(path), StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot read " + path, e);
+        }
+    }
+}

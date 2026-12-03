@@ -24,6 +24,28 @@ public final class OrthoView {
         return new double[]{rx, ry};
     }
 
+    public double yawRadians() {
+        return yaw;
+    }
+
+    public double elevationRadians() {
+        return elevation;
+    }
+
+    /**
+     * 观察方向（从物体指向观察者），正交相机下与位置无关，可直接用于背面剔除。
+     *
+     * <p>推导：投影的零空间即视线方向。由 u=0、v=0 解得 (sin yaw, −tan elev, −cos yaw)，
+     * 归一化后取反即为指向观察者的方向。
+     */
+    public double[] toViewer() {
+        double x = Math.sin(yaw);
+        double y = -Math.tan(elevation);
+        double z = -Math.cos(yaw);
+        double len = Math.sqrt(x * x + y * y + z * z);
+        return new double[]{-x / len, -y / len, -z / len};
+    }
+
     /** 深度（越大越远），用于画家算法排序。 */
     public double depth(double x, double y, double z) {
         double rz = -x * Math.sin(yaw) + z * Math.cos(yaw);

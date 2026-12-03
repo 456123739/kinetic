@@ -335,7 +335,12 @@ public final class PerBoneBoxes {
      * </ul>
      * 旋转的符号与顺序照抄渲染路径：X/Y 取反、Z 不动，先 X 再 Y 再 Z。
      */
-    private static double[] range(Cube cube, Bone bone) {
+    /**
+     * 单个立方体在渲染空间的区间（模型单位）。**包内可见**给测试复用：不能再抄一份副本，
+     * 抄出来的副本会和这里漂移，而"盒 == 画出来的方块"恰恰依赖两者一致。
+     * 它与渲染管线是否等价，由 {@code HitboxMatchesRenderMeshTest} 拿真实顶点独立证明。
+     */
+    static double[] range(Cube cube, Bone bone) {
         if (cube.origin == null || cube.size == null
                 || cube.size[0] <= 0 || cube.size[1] <= 0 || cube.size[2] <= 0) {
             return null;

@@ -75,7 +75,7 @@ class PerBoneBoxesTest {
                 continue;
             }
             for (Cube cube : bone.cubes) {
-                double[] range = cubeRange(cube, bone);
+                double[] range = PerBoneBoxes.range(cube, bone);
                 if (range == null) {
                     continue;
                 }
@@ -179,7 +179,7 @@ class PerBoneBoxesTest {
                 continue;
             }
             for (Cube cube : bone.cubes) {
-                if (cubeRange(cube, bone) != null) {
+                if (PerBoneBoxes.range(cube, bone) != null) {
                     cubes++;
                 }
             }
@@ -204,7 +204,7 @@ class PerBoneBoxesTest {
                 continue;
             }
             for (Cube cube : bone.cubes) {
-                double[] r = cubeRange(cube, bone);
+                double[] r = PerBoneBoxes.range(cube, bone);
                 if (r == null) {
                     continue;
                 }
@@ -278,7 +278,7 @@ class PerBoneBoxesTest {
                 continue;
             }
             for (Cube cube : bone.cubes) {
-                double[] r = cubeRange(cube, bone);
+                double[] r = PerBoneBoxes.range(cube, bone);
                 if (r == null) {
                     continue;
                 }
@@ -332,27 +332,11 @@ class PerBoneBoxesTest {
             return false;
         }
         for (Cube cube : bone.cubes) {
-            if (cubeRange(cube, bone) != null) {
+            if (PerBoneBoxes.range(cube, bone) != null) {
                 return true;
             }
         }
         return false;
     }
 
-    private static double[] cubeRange(Cube cube, Bone bone) {
-        if (cube.origin == null || cube.size == null
-                || cube.size[0] <= 0 || cube.size[1] <= 0 || cube.size[2] <= 0) {
-            return null;
-        }
-        double inflate = cube.inflate != null ? cube.inflate
-                : (bone.inflate != 0 ? bone.inflate : 0);
-        double x0 = -(cube.origin[0] + cube.size[0]) - inflate;
-        double x1 = -cube.origin[0] + inflate;
-        double y0 = cube.origin[1] - inflate;
-        double y1 = cube.origin[1] + cube.size[1] + inflate;
-        double z0 = cube.origin[2] - inflate;
-        double z1 = cube.origin[2] + cube.size[2] + inflate;
-        return new double[]{Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1),
-                Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)};
-    }
 }

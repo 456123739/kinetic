@@ -29,7 +29,10 @@ public final class ServerSelfTest {
 
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
-        if (!Boolean.getBoolean("kinetic.selftest")) {
+        // 用环境变量而不是 JVM 参数：runServer 的 jvmArguments 在 ForgeGradle 里没传进去
+        // （日志里搜不到 -Dkinetic.selftest，自检根本没执行）。环境变量由 run task 直接继承，
+        // 不依赖构建脚本的配置是否生效。
+        if (!enabled("KINETIC_SELFTEST", "kinetic.selftest")) {
             return;
         }
         MinecraftServer server = event.getServer();
@@ -60,9 +63,18 @@ public final class ServerSelfTest {
             failed++;
         }
         log("PASS=" + passed + " FAIL=" + failed);
-        if (Boolean.getBoolean("kinetic.selftest.exit")) {
+        if (enabled("KINETIC_SELFTEST_EXIT", "kinetic.selftest.exit")) {
             server.halt(false);
         }
+    }
+
+    /** 系统属性或环境变量任一为真即启用。环境变量优先（run task 会继承）。 */
+    private static boolean enabled(String envName, String propertyName) {
+        String env = System.getenv(envName);
+        if (env != null && !env.isEmpty() && !"0".equals(env) && !"false".equalsIgnoreCase(env)) {
+            return true;
+        }
+        return Boolean.getBoolean(propertyName);
     }
 
     private static int check(String what, boolean ok) {

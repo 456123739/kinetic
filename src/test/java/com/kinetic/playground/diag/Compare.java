@@ -54,6 +54,60 @@ public final class Compare {
         return of(shape, mesh, EPS);
     }
 
+    /**
+     * 体积采样：在两者的包围盒上打规则网格，统计"只有形状"与"只有网格"的格数。
+     *
+     * <p>为什么角点不够：两个相距 2 格的立方体，若被一个把它们连起来的并集盒覆盖，
+     * 盒的 8 个角点全都落在某个立方体内（角点都在两端），{@link #of} 会报 0 漏判 0 多判，
+     * 而中间那道 2 格宽的空气实际全是多判（实测 59.8%）。
+     * 角点法只能查"顶点有没有被盖住"，查不出"体积有没有溢出"。
+     *
+     * @param resolution 每个轴上的采样数（总采样 = resolution³）
+     */
+    public static Volume volumes(HitRig shape, HitRig mesh, int resolution) {
+        double minX = Math.min(shape.minX(), mesh.minX()) - 0.01;
+        double maxX = Math.max(shape.maxX(), mesh.maxX()) + 0.01;
+        double minY = Math.min(shape.minY(), mesh.minY()) - 0.01;
+        double maxY = Math.max(shape.maxY(), mesh.maxY()) + 0.01;
+        double minZ = Math.min(shape.minZ(), mesh.minZ()) - 0.01;
+        double maxZ = Math.max(shape.maxZ(), mesh.maxZ()) + 0.01;
+        int extra = 0;
+        int missing = 0;
+        int both = 0;
+        for (int ix = 0; ix < resolution; ix++) {
+            double x = minX + (maxX - minX) * (ix + 0.5) / resolution;
+            for (int iy = 0; iy < resolution; iy++) {
+                double y = minY + (maxY - minY) * (iy + 0.5) / resolution;
+                for (int iz = 0; iz < resolution; iz++) {
+                    double z = minZ + (maxZ - minZ) * (iz + 0.5) / resolution;
+                    boolean inShape = shape.contains(x, y, z, EPS);
+                    boolean inMesh = mesh.contains(x, y, z, EPS);
+                    if (inShape && inMesh) {
+                        both++;
+                    } else if (inShape) {
+                        extra++;
+                    } else if (inMesh) {
+                        missing++;
+                    }
+                }
+            }
+        }
+        return new Volume(extra, missing, both);
+    }
+
+    /** 采样结果：多判格数、漏判格数、重合格数，以及各自占"形状体积 / 网格体积"的比例。 */
+    public record Volume(int extra, int missing, int both) {
+        public double extraRatio() {
+            int shapeCells = extra + both;
+            return shapeCells == 0 ? 0 : (double) extra / shapeCells;
+        }
+
+        public double missingRatio() {
+            int meshCells = missing + both;
+            return meshCells == 0 ? 0 : (double) missing / meshCells;
+        }
+    }
+
     public static double[][] corners(HitRig rig, int box) {
         double[][] out = new double[8][3];
         int i = 0;

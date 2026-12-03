@@ -59,6 +59,11 @@ public final class DiagnosticFigure {
         DiagCanvas canvas = new DiagCanvas(cols, poses.length, CELL_W, CELL_H,
                 "每骨骼一色 · 细灰线=渲染网格 · 白×=漏判 · 黄○=多判 · 9 视角 · 已隐去被完全包含的冗余盒（对判定无影响）");
 
+        HitRig reference = BaseShapes.poseRig(shapeTemplate, animations, "walk", 0.25);
+        for (int i : DiagFilter.visible(reference)) {
+            canvas.legend(reference.boxBoneName(i));
+        }
+
         for (int row = 0; row < poses.length; row++) {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
             HitRig mesh = BaseShapes.poseRig(meshTemplate, animations, poses[row][0], 0.25);

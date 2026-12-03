@@ -64,8 +64,45 @@ public final class DiagCanvas {
         return cell;
     }
 
+    private final List<String> legend = new ArrayList<>();
+
+    /** 追加图例项（骨骼名）。没有图例的配色图等于不可反查——看到某个盒偏了却叫不出名字。 */
+    public DiagCanvas legend(String key) {
+        if (!legend.contains(key)) {
+            legend.add(key);
+        }
+        return this;
+    }
+
+    private int legendHeight() {
+        if (legend.isEmpty()) {
+            return 0;
+        }
+        int perRow = Math.max(1, (cols * cellW - 24) / 150);
+        int rows = (legend.size() + perRow - 1) / perRow;
+        return 14 + rows * 14;
+    }
+
+    private void drawLegend(Graphics2D g, int top) {
+        if (legend.isEmpty()) {
+            return;
+        }
+        int perRow = Math.max(1, (cols * cellW - 24) / 150);
+        g.setFont(SMALL);
+        for (int i = 0; i < legend.size(); i++) {
+            int col = i % perRow;
+            int row = i / perRow;
+            int x = 12 + col * 150;
+            int y = top + 12 + row * 14;
+            g.setColor(COLORS.of(legend.get(i)));
+            g.fillRect(x, y - 7, 8, 8);
+            g.setColor(TEXT);
+            g.drawString(legend.get(i), x + 12, y);
+        }
+    }
+
     public void write(String path) {
-        BufferedImage image = new BufferedImage(cols * cellW, rows * cellH + headerH,
+        BufferedImage image = new BufferedImage(cols * cellW, rows * cellH + headerH + legendHeight(),
                 BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -77,6 +114,7 @@ public final class DiagCanvas {
         for (Cell cell : cells) {
             cell.draw(g, cellW, cellH, headerH);
         }
+        drawLegend(g, headerH + rows * cellH);
         g.dispose();
         File file = new File(path);
         file.getParentFile().mkdirs();

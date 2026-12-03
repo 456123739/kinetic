@@ -39,8 +39,8 @@ public final class DiagCanvas {
     public static final Color MISS = new Color(0xff, 0xff, 0xff);
     public static final Color EXTRA = new Color(0xff, 0xd0, 0x40);
 
-    /** 线深度容差：见 DepthRaster#line 的说明（半像素深度差的量级）。 */
-    private static final double LINE_EPSILON = 5e-3;
+    /** 线深度容差：见 DepthRaster#line 的说明（半像素深度差的量级）。测试要用同一个常量。 */
+    public static final double LINE_EPSILON = 5e-3;
 
     private static final Font TITLE = new Font("SansSerif", Font.PLAIN, 11);
     private static final Font SMALL = new Font("SansSerif", Font.PLAIN, 9);

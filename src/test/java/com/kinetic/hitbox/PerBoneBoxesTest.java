@@ -61,8 +61,10 @@ class PerBoneBoxesTest {
 
     @Test
     void everyCubeCornerIsInsideTheUnion() {
-        // 盒数已由上一个用例锁成"每带几何骨骼一个"，所以只要并集罩住全部立方体角点，
-        // 就不存在"看得见却打不到"的几何。
+        // 注意覆盖范围：这里测的是**每骨骼一盒**那一副形状（bake），不是逐立方体那一副。
+        // 变异验证时若把这条当成"盒清单"锁会误判——它只回答"并集有没有洞"，
+        // "有没有漏建盒"由两个盒数用例负责。逐立方体那副的覆盖性由
+        // perCubeBoxesAreExactlyTheCubes 传递保证（盒 == 立方体）。
         List<Bone> bones = bones();
         RigTemplate template = PerBoneBoxes.bake("2_steve", bones);
         HitRig rig = new HitRigBuilder(template).rebuild();

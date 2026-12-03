@@ -115,6 +115,15 @@ legacyForge {
             loadedMods = [mods.kinetic]
         }
 
+        // 无客户端环境下的游戏内验证：GameTest 在真实专用服务器里跑断言。
+        // 命名空间必须与 @GameTestHolder 的值一致，否则测试不会被收集。
+        gameTestServer {
+            type = "gameTestServer"
+            gameDirectory = project.file('run/gametest')
+            loadedMods = [mods.kinetic]
+            systemProperty 'forge.enabledGameTestNamespaces', 'kinetic'
+        }
+
         mockHostClientA {
             client()
             sourceSet = sourceSets.mockHost

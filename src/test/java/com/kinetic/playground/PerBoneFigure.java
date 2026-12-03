@@ -47,11 +47,11 @@ public final class PerBoneFigure {
 
     public static void main(String[] args) {
         List<Bone> bones = loadBones();
-        RigTemplate parts = PerBoneBoxes.bakeClustered("2_steve", bones, 1.0, 1.0);
+        RigTemplate parts = PerBoneBoxes.bakePerCube("2_steve", bones, 1.0, 1.0);
         RigTemplate perBone = PerBoneBoxes.bake("2_steve", bones);
         RigTemplate mesh = meshTemplate(bones);
         JsonObject animations = loadAnimations();
-        System.out.printf("形状（按簇拆）%d 盒，形状（每骨骼一盒）%d 盒，网格 %d 盒%n",
+        System.out.printf("形状（逐立方体）%d 盒，形状（每骨骼一盒）%d 盒，网格 %d 盒%n",
                 parts.boxCount(), perBone.boxCount(), mesh.boxCount());
 
         String[][] rows = {
@@ -85,11 +85,11 @@ public final class PerBoneFigure {
             double[] top = drawCell(g, 0, row, rows[row][1] + " · 顶视", shape, grid, 2);
             double[] side = drawCell(g, 1, row, rows[row][1] + " · 侧视", shape, grid, 1);
             System.out.printf("%-4s %-8s %7.2f%% %7.2f%% %7.2f%% %7.2f%%%n",
-                    rows[row][1], "按簇拆", top[0], top[1], side[0], side[1]);
+                    rows[row][1], "逐立方体", top[0], top[1], side[0], side[1]);
         }
         g.dispose();
 
-        File out = new File("build/figures/per-bone-clustered.png");
+        File out = new File("build/figures/per-cube-boxes.png");
         out.getParentFile().mkdirs();
         try {
             javax.imageio.ImageIO.write(image, "png", out);

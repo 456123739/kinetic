@@ -124,6 +124,54 @@ public final class PerBoneBoxes {
                 widthScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS);
     }
 
+    /**
+     * 每**立方体**一个盒：形状与渲染网格逐块重合，因此多判按定义为 0。
+     *
+     * <p>为什么不满足于每骨骼一盒：同一骨骼上几个立方体拼出的凹角会被并集填实，
+     * 实测侧视多判 0.95%，按簇拆也压不下去（多出来的面积在簇内，不在簇间）。
+     * 而惰性重建把每 tick 的重建次数从 64 降到 16 之后，35→46 盒只多 7.6 µs/tick，
+     * 没有理由为省 11 个盒去换那 0.95%。
+     */
+    public static RigTemplate bakePerCube(String key, List<Bone> bones,
+                                          double widthScale, double heightScale) {
+        Map<String, Integer> index = new HashMap<>();
+        List<RigBone> rigBones = new ArrayList<>();
+        for (Bone bone : bones) {
+            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
+            float[] pivot = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
+            float[] rotation = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
+            index.put(bone.name, rigBones.size());
+            rigBones.add(new RigBone(bone.name, parent,
+                    -pivot[0], pivot[1], pivot[2],
+                    -Math.toRadians(rotation[0]),
+                    -Math.toRadians(rotation[1]),
+                    Math.toRadians(rotation[2])));
+        }
+
+        List<RigBox> boxes = new ArrayList<>();
+        for (Bone bone : bones) {
+            HitPart part = HEAD_BONE.equals(normalize(bone.name)) ? HitPart.HEAD : HitPart.BODY;
+            for (double[] range : ranges(bone)) {
+                boxes.add(new RigBox(index.get(bone.name),
+                        (range[0] + range[3]) / 2, (range[1] + range[4]) / 2,
+                        (range[2] + range[5]) / 2,
+                        (range[3] - range[0]) / 2, (range[4] - range[1]) / 2,
+                        (range[5] - range[2]) / 2, part));
+            }
+        }
+        if (boxes.isEmpty()) {
+            return null;
+        }
+        return new RigTemplate(key, rigBones, boxes,
+                widthScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS,
+                heightScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS,
+                widthScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS);
+    }
+
+    public static RigTemplate bakePerCube(String key, List<Bone> bones) {
+        return bakePerCube(key, bones, 1.0, 1.0);
+    }
+
     /** 相接判定的容差（模型单位）：小于半个像素的缝隙视为同一簇。 */
     private static final double TOUCH = 0.01;
 

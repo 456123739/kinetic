@@ -140,6 +140,102 @@ class PerBoneBoxesTest {
         assertTrue(moved > 0.05, "头转 70° 后头盒必须跟着动，实际位移 " + moved);
     }
 
+    @Test
+    void perCubeShapeHasOneBoxPerCube() {
+        List<Bone> bones = bones();
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
+        assertNotNull(template, "烘焙不应失败");
+
+        int cubes = 0;
+        for (Bone bone : bones) {
+            if (bone.cubes == null) {
+                continue;
+            }
+            for (Cube cube : bone.cubes) {
+                if (cubeRange(cube, bone) != null) {
+                    cubes++;
+                }
+            }
+        }
+        assertEquals(cubes, template.boxCount(), "逐立方体方案必须每个立方体一个盒");
+        assertTrue(template.boxCount() > 35,
+                "必须比每骨骼一盒更多，实际 " + template.boxCount());
+    }
+
+    @Test
+    void perCubeBoxesAreExactlyTheCubes() {
+        // 逐立方体的意义就是"形状 == 网格"，所以每个盒的中心与半长必须与对应立方体一致。
+        // 只锁盒数不够：把两个立方体并成一个盒，盒数会少，但如果并完后仍凑够盒数（重复一个）就漏检。
+        List<Bone> bones = bones();
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
+        HitRig rig = new HitRigBuilder(template).rebuild();
+
+        java.util.Set<String> expected = new java.util.HashSet<>();
+        double unit = HumanoidRigBake.MODEL_UNITS_TO_BLOCKS;
+        for (Bone bone : bones) {
+            if (bone.cubes == null) {
+                continue;
+            }
+            for (Cube cube : bone.cubes) {
+                double[] r = cubeRange(cube, bone);
+                if (r == null) {
+                    continue;
+                }
+                expected.add(String.format("%s|%.5f|%.5f|%.5f|%.5f|%.5f|%.5f",
+                        bone.name, (r[0] + r[3]) / 2 * unit, (r[1] + r[4]) / 2 * unit,
+                        (r[2] + r[5]) / 2 * unit, (r[3] - r[0]) / 2 * unit,
+                        (r[4] - r[1]) / 2 * unit, (r[5] - r[2]) / 2 * unit));
+            }
+        }
+
+        int matched = 0;
+        for (int i = 0; i < rig.boxCount(); i++) {
+            String key = String.format("%s|%.5f|%.5f|%.5f|%.5f|%.5f|%.5f",
+                    rig.boxBoneName(i), rig.boxCenterX(i), rig.boxCenterY(i), rig.boxCenterZ(i),
+                    rig.boxHalfX(i), rig.boxHalfY(i), rig.boxHalfZ(i));
+            assertTrue(expected.contains(key),
+                    "盒与任何立方体都不吻合，说明发生了并集：" + key);
+            matched++;
+        }
+        assertEquals(expected.size(), matched, "盒数与立方体数必须一一对应");
+    }
+
+    @Test
+    void headBoxesFollowHeadRotationInPerCubeShape() {
+        List<Bone> bones = bones();
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
+
+        HitRigBuilder turned = new HitRigBuilder(template);
+        turned.reset();
+        turned.rotate("Head", 70, 0, 0);
+        HitRig turnedRig = turned.rebuild();
+
+        HitRigBuilder rest = new HitRigBuilder(template);
+        rest.reset();
+        HitRig restRig = rest.rebuild();
+
+        double moved = 0;
+        int heads = 0;
+        for (int i = 0; i < turnedRig.boxCount(); i++) {
+            if (turnedRig.boxPart(i) != HitPart.HEAD) {
+                continue;
+            }
+            heads++;
+            double best = Double.MAX_VALUE;
+            for (int j = 0; j < restRig.boxCount(); j++) {
+                if (restRig.boxPart(j) != HitPart.HEAD) {
+                    continue;
+                }
+                double d = Math.abs(turnedRig.boxCenterY(i) - restRig.boxCenterY(j))
+                        + Math.abs(turnedRig.boxCenterZ(i) - restRig.boxCenterZ(j));
+                best = Math.min(best, d);
+            }
+            moved = Math.max(moved, best);
+        }
+        assertTrue(heads > 0, "逐立方体方案里必须有头部盒");
+        assertTrue(moved > 0.05, "头转 70° 后至少一个头盒必须明显位移，实际 " + moved);
+    }
+
     private static boolean hasUsableCube(Bone bone) {
         if (bone.cubes == null) {
             return false;

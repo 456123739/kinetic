@@ -196,6 +196,31 @@ class DiagLayersTest {
     }
 
     @Test
+    void lineEpsilonNeverGrowsLargeEnoughToLeakThroughSurfaces() {
+        // 容差是"半像素采样误差"的补偿，不能变成"让线穿过面"的通行证。
+        // 曾经用整格最大梯度，1px 宽的 edge-on 面把有效容差拉到 0.21 格（固定的 43 倍），
+        // 实测 17.5%~30.2% 的隐藏线被画出来。这里锁住上限。
+        OrthoView view = new OrthoView(0, 0);
+        double[][] big = box(0, 0, 1, 0.5);
+        double[][] small = box(0, 0, -1, 0.3);
+
+        // 造一个"陡峭面"：把后面的小盒压扁，制造很大的深度梯度。
+        for (double[] p : small) {
+            p[1] = p[1] * 0.02;
+        }
+        DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "epsilon cap");
+        DiagCanvas.Cell cell = canvas.cell(0, 0, "epsilon cap").view(view);
+        cell.depthOnly(faces(small), view);
+        cell.solid(big, "frontSolid", view);
+        cell.shape(edges(small), "hiddenWire", 1.5f);
+
+        int linePixels = countColour(canvas.render(), DiagCanvas.colorOf("hiddenWire"));
+        assertTrue(linePixels < 60,
+                "陡峭面也不能让隐藏线透出来，实际 " + linePixels + " 个线色像素——"
+                        + "容差上限被放大到了能穿透面的程度");
+    }
+
+    @Test
     void markerLayerActuallyDraws() {
         OrthoView view = new OrthoView(0, 0);
         DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "marker probe");

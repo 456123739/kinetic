@@ -87,16 +87,20 @@ public final class DiagnosticFigure {
                 boolean top = c == YAW.length;
                 HitRig shown = control ? offset(shape, 0.06) : shape;
                 Compare.Result shownDiff = control ? Compare.of(shown, mesh, EPS) : new Compare.Result(miss, extra);
+                Compare.Volume shownDiffVolume = control ? Compare.volumes(shown, mesh, 64) : volume;
                 String title2 = control ? poses[row][1] + " 对照(偏移0.06)"
                         : poses[row][1] + (top ? " 俯视" : " " + (int) YAW[c] + "°");
-                double[] yawElev = {YAW[0], ELEVATION};
-                OrthoView view = new OrthoView(control ? YAW[1] : yawElev[0], top ? 90 : yawElev[1]);
+                // 8 个 yaw 列必须各自用自己的角度。曾经写成 YAW[0]，结果 8 列全是 0°，
+                // 标题却写着 45/90/…/315°——"9 视角"是假的（审查实测 8 列几何区哈希唯一值 = 1）。
+                double[] yawElev = {control ? YAW[1] : YAW[c < YAW.length ? c : 0], ELEVATION};
+                OrthoView view = new OrthoView(yawElev[0], top ? 90 : yawElev[1]);
                 DiagCanvas.Cell cell = canvas.cell(c, row, title2).view(view)
-                        // 统计行必须能塞进 240px 的格宽：超过就被下一格背景盖掉。
-                        // 完整的"采样格以下看不见"写在图注里，格内只留数字。
+                        // 对照列必须用**它自己的**差异体积：原先错用了基线那一份，
+                        // 于是格内印"体积 0.00%/0.00%"而实际是 24–52%（审查指出会误导读者）。
                         .stats(String.format("角点 %d/%d  体积 %.2f%%/%.2f%%  格 %.3f",
                                 shownDiff.missed().size(), shownDiff.extra().size(),
-                                volume.extraRatio() * 100, volume.missingRatio() * 100,
+                                shownDiffVolume.extraRatio() * 100,
+                                shownDiffVolume.missingRatio() * 100,
                                 volume.cellSize()));
                 // 只画外壳盒：被同分区盒完全包住的盒（瞳孔、眼睑、眉毛）对判定无影响，
                 // 画出来只是一堆重叠小方框，纯噪声。过滤的可证明无害性由 DiagFilterTest 锁住。

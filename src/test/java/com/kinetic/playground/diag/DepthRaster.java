@@ -99,7 +99,10 @@ public final class DepthRaster {
      * <p>不做深度测试的话，被实体挡住的边也会画在最上面——图上就会出现大量"穿模线"，
      * 让人误以为盒之间有缝。线框必须和面用同一个深度缓冲。
      *
-     * @param epsilon 允许的深度容差：贴着同一表面的边不该被自己的面剔掉
+     * @param epsilon 允许的深度容差。必须略大于"半像素"造成的深度差：
+     *                线用整数像素取整，而三角形在 (x+0.5, y+0.5) 处采样，两者最多差半个像素的深度。
+     *                epsilon=1e-3 时斜面（深度斜率 0.005/px）上 180/181 个线像素会被自己的面剔掉；
+     *                取 5e-3 才能全活。这个值不能凭感觉调，要按最陡的深度斜率算。
      */
     public void line(double x0, double y0, double z0, double x1, double y1, double z1,
                      Color color, double epsilon) {

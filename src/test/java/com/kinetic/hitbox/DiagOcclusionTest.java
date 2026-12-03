@@ -34,6 +34,48 @@ class DiagOcclusionTest {
     }
 
     @Test
+    void hiddenBoxContributesNoVisiblePixels() {
+        // 像素级：两个同尺寸盒投影完全重合，正确遮挡下**远处盒一个可见像素都不该有**。
+        // 上一版这里只断言绘制顺序，把"线框被无深度地重画一遍"这种 bug 放过去了
+        // （审查实测：深度测试全去掉后该用例仍绿）。
+        OrthoView view = new OrthoView(0, 0);
+        DiagCanvas canvas = new DiagCanvas(1, 1, 200, 200, "pixel probe");
+        DiagCanvas.Cell cell = canvas.cell(0, 0, "pixel").view(view);
+        cell.solid(corners(0, 0, -1), "farBox", view);
+        cell.solid(corners(0, 0, 1), "nearBox", view);
+
+        java.awt.image.BufferedImage image = canvas.render();
+        java.awt.Color near = DiagCanvas.mutedOf("nearBox");
+        float nearHue = java.awt.Color.RGBtoHSB(near.getRed(), near.getGreen(), near.getBlue(), null)[0];
+
+        int nearPixels = 0;
+        int farPixels = 0;
+        for (int y = 26; y < 226; y++) {
+            for (int x = 0; x < 200; x++) {
+                java.awt.Color c = new java.awt.Color(image.getRGB(x, y));
+                float[] hsb = java.awt.Color.RGBtoHSB(c.getRed(), c.getGreen(), c.getBlue(), null);
+                if (hsb[1] < 0.2f || hsb[2] < 0.15f) {
+                    continue; // 背景
+                }
+                float d = Math.abs(hsb[0] - nearHue);
+                d = Math.min(d, 1f - d);
+                if (d < 0.03f) {
+                    nearPixels++;
+                } else {
+                    farPixels++;
+                }
+            }
+        }
+        assertTrue(nearPixels > 1000, "近处盒必须占据大部分区域，实际 " + nearPixels);
+        // 允许极少量泄漏：两个盒的轮廓边在栅格化时不可能逐像素完全重合，
+        // 边界上会露出远处盒的一像素宽细线。实测 19 个（约占近处盒像素的 0.1%）。
+        // 真正的遮挡错误（画家算法/线框重画）会给出成千上万个，两者量级差两个数量级。
+        assertTrue(farPixels < 100,
+                "远处盒被完全遮挡，可见像素应接近 0，实际 " + farPixels
+                        + "（超过 100 说明深度测试没生效）");
+    }
+
+    @Test
     void fartherBoxIsDrawnFirst() {
         // 遮挡由"谁后画"决定，所以直接断言绘制顺序，而不是按像素猜颜色
         // （两个类别的色相可能很接近，按颜色分类会误判——本用例的第一版就是这么错的）。

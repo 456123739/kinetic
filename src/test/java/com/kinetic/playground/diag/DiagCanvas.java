@@ -18,8 +18,9 @@ import java.util.List;
  * <ol>
  *   <li><b>默认线框，不填充。</b>填充会盖住内部结构，也会把"盒之间有缝"这种最该看见的信息糊掉。
  *       只有需要表达"覆盖体积"时才用半透明填充，且透明度固定 0.25，保证下层仍可见。</li>
- *   <li><b>深度排序。</b>所有线段按深度从远到近绘制，近处线更粗。否则背面的线会压在前面的线上，
- *       看起来像穿透——这是最容易骗过眼睛的一种。</li>
+ *   <li><b>逐像素深度。</b>实体面与线都走同一个 z-buffer（{@link DepthRaster}），
+ *       与绘制顺序无关。画家算法在穿插盒上没有正确解——实测曾有 6.53% 的内部像素被更远的面盖住。
+ *       线**绝不能**再用 Graphics2D 无深度地重画一遍，那会把隐藏边画回最上层。</li>
  *   <li><b>颜色只分类，不表意。</b>见 {@link Palette}。</li>
  *   <li><b>标记只用形状。</b>× = 缺失（网格有、形状无），○ = 多余（形状有、网格无）。</li>
  *   <li><b>重合判定必须带容差。</b>盒角点由旋转矩阵算出，反解回去有 1e-16 级误差，
@@ -37,6 +38,9 @@ public final class DiagCanvas {
     public static final Color MUTED = new Color(0x8a, 0x94, 0xa6);
     public static final Color MISS = new Color(0xff, 0xff, 0xff);
     public static final Color EXTRA = new Color(0xff, 0xd0, 0x40);
+
+    /** 线深度容差：见 DepthRaster#line 的说明（半像素深度差的量级）。 */
+    private static final double LINE_EPSILON = 5e-3;
 
     private static final Font TITLE = new Font("SansSerif", Font.PLAIN, 11);
     private static final Font SMALL = new Font("SansSerif", Font.PLAIN, 9);
@@ -381,32 +385,15 @@ public final class DiagCanvas {
                             cellH / 2.0 + 6 - (pa[1] - cy) * scale, view.depth(ax, ay, az),
                             cellW / 2.0 + (pb[0] - cx) * scale,
                             cellH / 2.0 + 6 - (pb[1] - cy) * scale, view.depth(bx, by, bz),
-                            s.color, 1e-3);
+                            s.color, LINE_EPSILON);
                 }
             }
             g.drawImage(raster.toImage(), ox, oy, null);
 
-            // 画家算法：远的先画，近的后画（近处覆盖远处）。
-            // OrthoView.depth 的语义是"越大越靠近观察者"（它等于点到 toViewer 方向的投影），
-            // 所以必须**升序**：depth 小的先画。这里原先写成 -depth（降序），
-            // 结果近的先画、远的后画，远处的盒盖住了近处的盒——实体图上那些"穿透线/色带"
-            // 主要就是这个造成的，不是共面接缝。
-            segments.sort(Comparator.comparingDouble(s -> s.depth(view)));
-            for (Segment s : segments) {
-                if (s.quad) {
-                    continue; // 实体面已由 z-buffer 画完
-                }
-                g.setColor(s.color);
-                g.setStroke(new BasicStroke(s.width));
-                for (int i = 0; i + 5 < s.points.length; i += 6) {
-                    double[] a = view.project(s.points[i], s.points[i + 1], s.points[i + 2]);
-                    double[] b = view.project(s.points[i + 3], s.points[i + 4], s.points[i + 5]);
-                    g.drawLine((int) Math.round(originX + (a[0] - cx) * scale),
-                            (int) Math.round(originY - (a[1] - cy) * scale),
-                            (int) Math.round(originX + (b[0] - cx) * scale),
-                            (int) Math.round(originY - (b[1] - cy) * scale));
-                }
-            }
+            // 注意：线**不再用 Graphics2D 重画**。
+            // 曾经这里还有一遍"对所有非 quad 线段 g.drawLine"的循环，它绕过了深度缓冲，
+            // 把已经被 z-buffer 剔除的隐藏边又原样画回最上层——实测 62.6% 的隐藏边因此可见，
+            // 那是"线框在骗眼睛"的直接来源。线只走上面的 raster.line。
 
             // 标记：只用形状区分，绝不用颜色表意。
             g.setStroke(new BasicStroke(1.2f));

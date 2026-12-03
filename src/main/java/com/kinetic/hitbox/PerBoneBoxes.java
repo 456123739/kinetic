@@ -46,6 +46,36 @@ public final class PerBoneBoxes {
     }
 
     /** 骨骼名 → 父骨骼名。 */
+    /**
+     * 校验骨骼表并返回"骨骼名 → 父骨骼名"。
+     *
+     * <p>两条前置必须显式检查，否则失败形态是 NPE 或静默挂错枢轴：
+     * <ul>
+     *   <li><b>重名</b>：同名骨骼会让索引互相覆盖，盒挂到错误的枢轴上，按名旋转还会转到另一根——
+     *       这种错不抛异常，只是让判定悄悄偏掉；</li>
+     *   <li><b>父骨骼缺失 / 非拓扑序</b>：父骨骼必须排在子骨骼之前；模型来自资源包，
+     *       不能假设导出工具一定按拓扑序写。</li>
+     * </ul>
+     */
+    private static java.util.Map<String, String> checkedParents(java.util.List<Bone> bones) {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        for (int i = 0; i < bones.size(); i++) {
+            Bone bone = bones.get(i);
+            if (bone.name == null || bone.name.isEmpty()) {
+                throw new IllegalArgumentException("bone[" + i + "] has no name");
+            }
+            if (map.containsKey(bone.name)) {
+                throw new IllegalArgumentException("duplicate bone name: " + bone.name);
+            }
+            if (bone.parent != null && !bone.parent.isEmpty() && !map.containsKey(bone.parent)) {
+                throw new IllegalArgumentException(
+                        "bone " + bone.name + " 的父骨骼 " + bone.parent + " 不存在或排在它之后");
+            }
+            map.put(bone.name, bone.parent);
+        }
+        return map;
+    }
+
     private static java.util.Map<String, String> parentMap(java.util.List<Bone> bones) {
         java.util.Map<String, String> map = new java.util.HashMap<>();
         for (Bone bone : bones) {
@@ -67,6 +97,7 @@ public final class PerBoneBoxes {
     public static RigTemplate bake(String key, List<Bone> bones,
                                    double widthScale, double heightScale) {
         requireUniform(widthScale, heightScale);
+        java.util.Map<String, String> parents = checkedParents(bones);
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
@@ -81,8 +112,7 @@ public final class PerBoneBoxes {
                     Math.toRadians(rotation[2])));
         }
 
-        java.util.Map<String, String> parents = parentMap(bones);
-        List<RigBox> boxes = new ArrayList<>();
+                List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
             double[] union = union(bone);
             if (union == null) {
@@ -117,6 +147,7 @@ public final class PerBoneBoxes {
     public static RigTemplate bakeClustered(String key, List<Bone> bones,
                                             double widthScale, double heightScale) {
         requireUniform(widthScale, heightScale);
+        java.util.Map<String, String> parents = checkedParents(bones);
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
@@ -131,8 +162,7 @@ public final class PerBoneBoxes {
                     Math.toRadians(rotation[2])));
         }
 
-        java.util.Map<String, String> parents = parentMap(bones);
-        List<RigBox> boxes = new ArrayList<>();
+                List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
             List<double[]> ranges = ranges(bone);
             if (ranges.isEmpty()) {
@@ -167,6 +197,7 @@ public final class PerBoneBoxes {
     public static RigTemplate bakePerCube(String key, List<Bone> bones,
                                           double widthScale, double heightScale) {
         requireUniform(widthScale, heightScale);
+        java.util.Map<String, String> parents = checkedParents(bones);
         Map<String, Integer> index = new HashMap<>();
         List<RigBone> rigBones = new ArrayList<>();
         for (Bone bone : bones) {
@@ -181,8 +212,7 @@ public final class PerBoneBoxes {
                     Math.toRadians(rotation[2])));
         }
 
-        java.util.Map<String, String> parents = parentMap(bones);
-        List<RigBox> boxes = new ArrayList<>();
+                List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
             HitPart part = partOf(bone.name, parents);
             for (double[] range : ranges(bone)) {
@@ -357,6 +387,12 @@ public final class PerBoneBoxes {
         double[] xs = {Math.min(ax, bx), Math.max(ax, bx)};
         double[] ys = {Math.min(ay, by), Math.max(ay, by)};
         double[] zs = {Math.min(az, bz), Math.max(az, bz)};
+
+        // 负 inflate 可能把某轴精确压平（size 2、inflate −1）。这种立方体在画面上是一个平面、
+        // 不占体积，不该产生盒——跳过它，而不是让 RigBox 抛异常把整次烘焙废掉。
+        if (bx - ax <= 1e-9 || by - ay <= 1e-9 || bz - az <= 1e-9) {
+            return null;
+        }
 
         boolean rotated = cube.rotation != null
                 && (cube.rotation[0] != 0 || cube.rotation[1] != 0 || cube.rotation[2] != 0);

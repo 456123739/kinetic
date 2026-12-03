@@ -15,6 +15,9 @@ public final class LazyRigs {
     private final HitRigBuilder[] builders;
     private final long[] builtTick;
     private final HitRig[] rigs;
+    /** “没建过”哨兵。用最小值会和真实 tick 值撞车：Long.MIN_VALUE 作为 tick 传进来时，
+     * 哨兵判定会认为“已建”而直接返回 null。 */
+    private static final long UNSET = Long.MIN_VALUE + 1;
     private int rebuilds;
 
     public LazyRigs(int slots, RigTemplate template) {
@@ -23,12 +26,17 @@ public final class LazyRigs {
         rigs = new HitRig[slots];
         for (int i = 0; i < slots; i++) {
             builders[i] = new HitRigBuilder(template);
-            builtTick[i] = Long.MIN_VALUE;
+            builtTick[i] = UNSET;
         }
     }
 
     /**
      * 取某个槽位在当前 tick 的形状；同 tick 内重复调用只重建一次。
+     *
+     * <p><b>返回的是该槽位独占、会被后续调用原地覆盖的对象</b>：跨 tick 保存这个引用是错的，
+     * 下一个 tick 重建后它的值会跟着变（{@code a.boxCenterY(...)} 静默变成新值）。
+     * 需要同时持有两个时刻的形状时，用两个 {@link LazyRigs} 或两个构建器。
+     * 这条与 {@link HitRigBuilder#rig()} 的约定一致。
      *
      * @param poser 姿态施加动作（重置 + 骨骼角度），只有真正需要重建时才调用
      */
@@ -44,6 +52,7 @@ public final class LazyRigs {
     }
 
     /** 已建好的形状数量（同一 tick 内），给测试与性能门禁用。 */
+
     public int builtThisTick(long tick) {
         int count = 0;
         for (int i = 0; i < builtTick.length; i++) {

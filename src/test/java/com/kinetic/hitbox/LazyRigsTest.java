@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,6 +76,16 @@ class LazyRigsTest {
         assertEquals(1, afterFirst, "第一次查询必须重建");
         assertEquals(2, lazy.rebuilds(), "换 tick 后必须再重建一次");
         assertEquals(1, lazy.builtThisTick(2));
+    }
+
+    @Test
+    void minimumLongTickIsNotMistakenForUnset() {
+        // 用 Long.MIN_VALUE 当"没建过"的哨兵会与真实 tick 值撞车：传 MIN_VALUE 进来时
+        // 判定认为"已建"，直接返回 null。这里断言它能正常建出形状。
+        LazyRigs lazy = new LazyRigs(2, template());
+        assertNotNull(lazy.rig(0, Long.MIN_VALUE, builder -> { }),
+                "Long.MIN_VALUE 作为 tick 也必须正常重建");
+        assertEquals(1, lazy.rebuilds());
     }
 
     @Test

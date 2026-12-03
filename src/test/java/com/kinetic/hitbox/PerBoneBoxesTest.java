@@ -327,6 +327,52 @@ class PerBoneBoxesTest {
                 () -> PerBoneBoxes.bake("2_steve", bones(), 0.7, 1.0));
     }
 
+    @Test
+    void duplicateBoneNamesAreRejected() {
+        // 重名会让 index 互相覆盖、盒挂到错误枢轴，而且不会抛异常——必须显式拒绝。
+        List<Bone> bones = new java.util.ArrayList<>(bones());
+        Bone copy = new Bone();
+        copy.name = "Head";
+        copy.pivot = new float[]{0, 24, 0};
+        copy.cubes = new java.util.ArrayList<>();
+        bones.add(copy);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PerBoneBoxes.bakePerCube("2_steve", bones));
+    }
+
+    @Test
+    void childBeforeParentIsRejected() {
+        // 非拓扑序会让父索引取到 null → NPE。要的是明确报错，而不是空指针。
+        List<Bone> bones = new java.util.ArrayList<>(bones());
+        java.util.Collections.reverse(bones);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PerBoneBoxes.bakePerCube("2_steve", bones));
+    }
+
+    @Test
+    void flattenedCubeIsSkippedNotFatal() {
+        // 负 inflate 把某轴精确压平时，该立方体在画面上是平面、不占体积：
+        // 应跳过它，而不是让 RigBox 抛 "half extents must be positive" 废掉整次烘焙。
+        List<Bone> bones = new java.util.ArrayList<>(bones());
+        Bone thin = new Bone();
+        thin.name = "Thin";
+        thin.pivot = new float[]{0, 0, 0};
+        com.kinetic.format.parser.pojo.model.Cube cube = new com.kinetic.format.parser.pojo.model.Cube();
+        cube.origin = new float[]{0, 0, 0};
+        cube.size = new float[]{2, 2, 2};
+        cube.inflate = -1.0f;
+        thin.cubes = new java.util.ArrayList<>();
+        thin.cubes.add(cube);
+        bones.add(thin);
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
+        assertNotNull(template, "压平的立方体不该让整次烘焙失败");
+        HitRig rig = new HitRigBuilder(template).rebuild();
+        for (int i = 0; i < rig.boxCount(); i++) {
+            assertEquals(false, "Thin".equals(rig.boxBoneName(i)),
+                    "零厚度立方体不该产生盒");
+        }
+    }
+
     private static boolean hasUsableCube(Bone bone) {
         if (bone.cubes == null) {
             return false;

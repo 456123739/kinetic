@@ -130,14 +130,24 @@ public final class DepthRaster {
             // 有效容差变成 0.21 格（固定的 43 倍），线直接穿过了面——
             // 实测 17.5%~30.2% 的隐藏线因此被画出来。宁可让陡面上的边稍有断续，
             // 也不能让线穿透：前者是"少画"，后者是"画错"。
-            double local = localSlope(x, y);
-            double effective = Math.max(epsilon, Math.min(0.5 * local + 1e-5, 0.01));
+            double effective = toleranceAt(x, y, epsilon);
             if (z + effective < depth[index]) {
                 continue; // 被更近的面挡住
             }
             pixels[index] = rgb;
         }
     }
+
+    /**
+     * 该像素实际使用的深度容差。**公开给测试**：容差策略必须能被直接断言，
+     * 靠"画出来多少像素"间接推断会因为场景构造不当而失效（本项目连续两版用例都是这样失效的）。
+     */
+    public double toleranceAt(int x, int y, double base) {
+        return Math.max(base, Math.min(0.5 * localSlope(x, y) + 1e-5, 0.01));
+    }
+
+    /** 下界：不得小于调用方给的基础容差。上界：不得超过 0.01，否则线会穿透面。 */
+    public static final double MAX_TOLERANCE = 0.01;
 
     /**
      * 该像素附近的局部深度梯度（深度/像素）。

@@ -58,6 +58,29 @@ class DepthRasterTest {
     }
 
     @Test
+    void toleranceStaysWithinItsBoundsOnASteepSurface() {
+        // 直接断言容差策略本身，不靠"画出多少像素"间接推断——
+        // 前两版用例在平坦面/错误构造下都失效过（变异全绿）。
+        // 造一个斜率 0.1/px 的陡面：局部梯度 0.1，若上限被放大就会超过 MAX_TOLERANCE。
+        DepthRaster raster = new DepthRaster(100, 100);
+        double[][] quad = {{0, 0}, {100, 0}, {100, 100}, {0, 100}};
+        raster.quad(quad, new double[]{0, 10, 10, 0}, new Color(0x10, 0x10, 0x10));
+
+        double tolerance = raster.toleranceAt(50, 50, 5e-3);
+        assertTrue(tolerance >= 5e-3,
+                "容差不能小于调用方给的基础值，实际 " + tolerance);
+        assertTrue(tolerance <= DepthRaster.MAX_TOLERANCE + 1e-12,
+                "容差不得超过上限 " + DepthRaster.MAX_TOLERANCE + "，实际 " + tolerance
+                        + "——超过它线就会穿透面（审查实测 17.5%~30.2% 隐藏线泄漏）");
+
+        // 平坦面上局部梯度为 0，容差应等于基础值。
+        DepthRaster flat = new DepthRaster(100, 100);
+        flat.quad(quad, new double[]{0, 0, 0, 0}, new Color(0x10, 0x10, 0x10));
+        assertEquals(5e-3, flat.toleranceAt(50, 50, 5e-3), 1e-12,
+                "平坦面上不该放大容差");
+    }
+
+    @Test
     void depthTestIsNotLastWriteWins() {
         // 直接对着"画家算法"的失效模式：先写远的，再写近的，然后**再写一次远的**。
         // 后写者赢的实现会让最后那次远的覆盖近的；z-buffer 不会。

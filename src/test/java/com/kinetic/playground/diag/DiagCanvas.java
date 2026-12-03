@@ -137,6 +137,22 @@ public final class DiagCanvas {
             return this;
         }
 
+        /** 只画外表面的实体面：调用方已剔除内壁，这里只做背面剔除与明暗。 */
+        public Cell solidFace(double[] quad, double[] normal, String category, OrthoView view) {
+            double[] toViewer = view.toViewer();
+            if (normal[0] * toViewer[0] + normal[1] * toViewer[1] + normal[2] * toViewer[2] <= 0) {
+                return this;
+            }
+            double light = Math.abs(normal[0] * 0.35 + normal[1] * 0.80 + normal[2] * 0.48);
+            double shade = 0.55 + 0.45 * Math.min(1.0, light);
+            Color base = COLORS.muted(category);
+            Color shaded = new Color(
+                    clamp(base.getRed() * shade), clamp(base.getGreen() * shade),
+                    clamp(base.getBlue() * shade));
+            segments.add(new Segment(quad, shaded, 0f, 1.0));
+            return this;
+        }
+
         /** 轮廓：同色相但调到最亮，压在暗填充上，既不丢部位身份又能一眼分出边界。 */
         public Cell outline(double[][] edges, String category, float width) {
             Color color = COLORS.bright(category);

@@ -63,6 +63,10 @@ public final class SolidFigure {
                         .view(view)
                         .stats(String.format("漏判 %d · 多判 %d", diff.missed().size(),
                                 diff.extra().size()));
+                // 画全部 6 个面（不做内壁剔除）。
+                // 试过剔除"外移一点点仍在形状内"的面来消除共面抢深度，但本模型里
+                // 袖子与手臂、衣物与本体是**互相穿插**而非贴合，外移探测会把大量真实表面误剔，
+                // 画面碎成一块块，比原来的轻微色带更难读。所以保留全表面 + 画家算法。
                 for (int i : DiagFilter.visible(mesh)) {
                     cell.solid(Compare.corners(mesh, i), mesh.boxBoneName(i), view);
                 }
@@ -72,6 +76,17 @@ public final class SolidFigure {
             }
         }
         canvas.write("build/figures/hitbox-solid.png");
+    }
+
+    /** 一个四边形面的 4 条边。 */
+    private static double[][] edgesOf(double[] quad) {
+        double[][] out = new double[4][6];
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) % 4;
+            out[i] = new double[]{quad[i * 3], quad[i * 3 + 1], quad[i * 3 + 2],
+                    quad[j * 3], quad[j * 3 + 1], quad[j * 3 + 2]};
+        }
+        return out;
     }
 
     private static double[][] edges(double[][] c) {

@@ -141,6 +141,11 @@ public final class DiagCanvas {
         return COLORS.muted(category);
     }
 
+    /** 取某个类别的线框色（亮档）。 */
+    public static Color colorOf(String category) {
+        return COLORS.bright(category);
+    }
+
     /** 一格：一组图层 + 统计文字。 */
     public static final class Cell {
 
@@ -331,6 +336,22 @@ public final class DiagCanvas {
                     minV = Math.min(minV, q[1]);
                     maxV = Math.max(maxV, q[1]);
                 }
+            }
+            // 标记也必须进包围盒：只算线段的话，一个只有标记的格子会因为 minU > maxU 提前返回，
+            // 标记就永远画不出来（这是 DiagLayersTest 抓到的）。
+            for (double[] p : missPoints) {
+                double[] q = view.project(p[0], p[1], p[2]);
+                minU = Math.min(minU, q[0]);
+                maxU = Math.max(maxU, q[0]);
+                minV = Math.min(minV, q[1]);
+                maxV = Math.max(maxV, q[1]);
+            }
+            for (double[] p : extraPoints) {
+                double[] q = view.project(p[0], p[1], p[2]);
+                minU = Math.min(minU, q[0]);
+                maxU = Math.max(maxU, q[0]);
+                minV = Math.min(minV, q[1]);
+                maxV = Math.max(maxV, q[1]);
             }
             if (minU > maxU) {
                 return;

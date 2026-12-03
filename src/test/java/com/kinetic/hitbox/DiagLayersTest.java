@@ -1,0 +1,103 @@
+package com.kinetic.hitbox;
+
+import com.kinetic.playground.diag.DiagCanvas;
+import com.kinetic.playground.diag.OrthoView;
+import org.junit.jupiter.api.Test;
+
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 三个图层都必须"真的画出来"。
+ *
+ * <p>这三条锁的是**存在性**：删掉绘制循环、把深度容差调错、或者标记被深度剔除，
+ * 画面上就什么都不剩。没有这类断言时，"线框消失"这种 bug 只能靠肉眼发现——
+ * 而肉眼在密集线框里恰恰最不可靠。
+ */
+class DiagLayersTest {
+
+    private static final int CELL = 200;
+    private static final int HEADER = 26;
+
+    private static double[][] box(double cx, double cy, double cz, double half) {
+        double[][] out = new double[8][3];
+        int i = 0;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    out[i++] = new double[]{cx + sx * half, cy + sy * half, cz + sz * half};
+                }
+            }
+        }
+        return out;
+    }
+
+    private static double[][] edges(double[][] c) {
+        int[][] e = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4},
+                {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        double[][] out = new double[e.length][6];
+        for (int i = 0; i < e.length; i++) {
+            out[i] = new double[]{c[e[i][0]][0], c[e[i][0]][1], c[e[i][0]][2],
+                    c[e[i][1]][0], c[e[i][1]][1], c[e[i][1]][2]};
+        }
+        return out;
+    }
+
+    private static int countColour(BufferedImage image, Color target) {
+        float[] t = Color.RGBtoHSB(target.getRed(), target.getGreen(), target.getBlue(), null);
+        int count = 0;
+        for (int y = HEADER; y < HEADER + CELL; y++) {
+            for (int x = 0; x < CELL; x++) {
+                Color c = new Color(image.getRGB(x, y));
+                float[] h = Color.RGBtoHSB(c.getRed(), c.getGreen(), c.getBlue(), null);
+                if (h[1] < 0.25f || h[2] < 0.2f) {
+                    continue;
+                }
+                float d = Math.abs(h[0] - t[0]);
+                d = Math.min(d, 1f - d);
+                if (d < 0.02f) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void wireframeLayerActuallyDraws() {
+        OrthoView view = new OrthoView(0, 0);
+        DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "line probe");
+        DiagCanvas.Cell cell = canvas.cell(0, 0, "lines").view(view);
+        cell.shape(edges(box(0, 0, 0, 0.5)), "wireBone", 1.5f);
+
+        BufferedImage image = canvas.render();
+        int pixels = countColour(image, DiagCanvas.colorOf("wireBone"));
+        assertTrue(pixels > 200,
+                "线框必须真的画出来，实际只有 " + pixels + " 个像素——"
+                        + "删掉绘制循环或深度容差调错都会导致这个结果");
+    }
+
+    @Test
+    void markerLayerActuallyDraws() {
+        OrthoView view = new OrthoView(0, 0);
+        DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "marker probe");
+        DiagCanvas.Cell cell = canvas.cell(0, 0, "marker").view(view);
+        cell.miss(new double[]{0, 0, 0});
+
+        BufferedImage image = canvas.render();
+        int white = 0;
+        for (int y = HEADER; y < HEADER + CELL; y++) {
+            for (int x = 0; x < CELL; x++) {
+                Color c = new Color(image.getRGB(x, y));
+                if (c.getRed() > 220 && c.getGreen() > 220 && c.getBlue() > 220) {
+                    white++;
+                }
+            }
+        }
+        assertTrue(white > 5,
+                "漏判标记必须真的画出来，实际只有 " + white + " 个白像素——"
+                        + "标记若被深度测试整个剔除就会是 0");
+    }
+}

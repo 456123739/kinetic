@@ -75,8 +75,34 @@ for (Entity e : level.getEntities(shooter, box, filter)) {
 2. **单元测试**：形状层已有 116 项，保持。
 3. **审查子 agent**：独立复算 + 变异验证。
 
+## 五点五、实证：TaCZ 不走原版漏斗（本轮检查）
+
+直接从 TaCZ 1.2.0-hotfix 的 jar 反编译 `com.tacz.guns.util.EntityUtil`，`findEntityOnPath` 的字节码是：
+
+```
+Projectile.m_20191_()        // projectile.getBoundingBox()
+AABB.m_82369_(Vec3)          // expandTowards(deltaMovement)
+AABB.m_82400_(double)        // inflate(1.0)
+Level.m_6249_(...)           // getEntities(shooter, box, predicate)
+EntityUtil.getHitResult(...) // TaCZ 自己的窄相位
+```
+
+**没有出现 `ProjectileUtil.m_150175_`**。也就是说：
+
+| 目标 | 是否被"原版漏斗 mixin"覆盖 |
+|---|---|
+| 原版箭、三叉戟、雪球、药水、火球 | ✅ 是 |
+| **TaCZ 枪弹** | ❌ **否**，它是自己的 `EntityUtil.findEntityOnPath` |
+
+**因此"普适层"不能只 mixin `ProjectileUtil`。** 要覆盖 TaCZ 必须另做一处
+`@Mixin(com.tacz.guns.util.EntityUtil)`（对第三方类做 mixin 是常规手段，不需要改它的源码，
+也不需要动 `tacz-kinetic-addon/`），并把 `getHitResult` 的 AABB 判定换成形状判定。
+
+这也解释了为什么此前调研记的链路 `EntityKineticBullet.onBulletTick → EntityUtil.findEntityOnPath`
+是对的：TaCZ 完全绕开原版。
+
 ## 六、待确认
 
 - `ProjectileUtil` 的 SRG 名称在不同 Forge 版本是否需要重新映射（本项目 47.4.3 已确认 `m_150175_`）；
-- 模组自己的射线（TaCZ）是否调用 `ProjectileUtil`。若不调用，本层对它们无效——
-  这正是"普适层"的边界，必须写清楚，不能声称"所有枪都生效"。
+- ~~模组自己的射线（TaCZ）是否调用 `ProjectileUtil`~~ **已实证：不调用**，需单独 mixin `EntityUtil`；
+- LR 的身份与命中路径**尚未确认**（仓库内无相关兼容代码），需要用户提供 modid 或链接后才能研究。

@@ -2,6 +2,7 @@ package com.kinetic.hitbox;
 
 import com.kinetic.playground.diag.DepthRaster;
 import com.kinetic.playground.diag.DiagCanvas;
+import com.kinetic.playground.diag.FaceSelect;
 import com.kinetic.playground.diag.OrthoView;
 import org.junit.jupiter.api.Test;
 
@@ -90,45 +91,13 @@ class DiagSurfaceOrientationTest {
         }
     }
 
-    /** 用与 SolidFigure 相同的判据数可见面；判据若退化成面心，这里会失配。 */
+    /**
+     * 直接调用**生产代码** {@link FaceSelect#frontFaceCount}，不再另写一份本地副本。
+     *
+     * <p>上一版这里比的是两份本地实现，从没碰过生产代码——审查实测把 SolidFigure 的实现改成面心，
+     * 992 个用例没有一个变红。现在生产与测试共用同一个类，改坏它必然失配。
+     */
     private static int frontFaceCount(double[][] c, int[][] faces, OrthoView view) {
-        double[] boxCentre = new double[3];
-        for (double[] p : c) {
-            for (int a = 0; a < 3; a++) {
-                boxCentre[a] += p[a] / c.length;
-            }
-        }
-        double[] toViewer = view.toViewer();
-        int count = 0;
-        for (int[] f : faces) {
-            double[] a = c[f[0]];
-            double[] b = c[f[1]];
-            double[] d = c[f[2]];
-            double ux = b[0] - a[0];
-            double uy = b[1] - a[1];
-            double uz = b[2] - a[2];
-            double vx = d[0] - a[0];
-            double vy = d[1] - a[1];
-            double vz = d[2] - a[2];
-            double nx = uy * vz - uz * vy;
-            double ny = uz * vx - ux * vz;
-            double nz = ux * vy - uy * vx;
-            double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            nx /= len;
-            ny /= len;
-            nz /= len;
-            double ox = a[0] - boxCentre[0];
-            double oy = a[1] - boxCentre[1];
-            double oz = a[2] - boxCentre[2];
-            if (nx * ox + ny * oy + nz * oz < 0) {
-                nx = -nx;
-                ny = -ny;
-                nz = -nz;
-            }
-            if (nx * toViewer[0] + ny * toViewer[1] + nz * toViewer[2] > 0) {
-                count++;
-            }
-        }
-        return count;
+        return FaceSelect.frontFaceCount(c, view);
     }
 }

@@ -140,6 +140,62 @@ class DiagLayersTest {
     }
 
     @Test
+    void depthOnlyPassHidesMarkersBehindIt() {
+        // 锁住 Cell.depthOnly + DepthRaster.depthQuad：没有它，深度缓冲全 -inf，
+        // 标记的深度测试就是空操作。审查实测删掉 DiagnosticFigure 里的 depthOnly 循环后
+        // 隐藏边泄漏 100%、992 个用例无一变红。
+        OrthoView view = new OrthoView(0, 0);
+        double[][] box = box(0, 0, 1, 0.5);
+
+        DiagCanvas without = new DiagCanvas(1, 1, CELL, CELL, "no depth");
+        without.cell(0, 0, "no depth").view(view).miss(new double[]{0, 0, -1});
+        assertTrue(countWhite(without.render()) > 5,
+                "没有深度填充时，标记应当可见（这是对照，证明后面的断言有意义）");
+
+        DiagCanvas with = new DiagCanvas(1, 1, CELL, CELL, "with depth");
+        DiagCanvas.Cell cell = with.cell(0, 0, "with depth").view(view);
+        cell.depthOnly(faces(box), view);
+        cell.miss(new double[]{0, 0, -1});
+        assertTrue(countWhite(with.render()) < 5,
+                "有了深度填充，盒后面的标记必须被遮住");
+    }
+
+    /** 一个盒的 6 个面（每面 12 个 double）。 */
+    private static double[][] faces(double[][] c) {
+        int[][] quads = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6},
+                {0, 2, 6, 4}, {1, 3, 7, 5}};
+        double[][] out = new double[6][12];
+        for (int i = 0; i < 6; i++) {
+            for (int k = 0; k < 4; k++) {
+                System.arraycopy(c[quads[i][k]], 0, out[i], k * 3, 3);
+            }
+        }
+        return out;
+    }
+
+    @Test
+    void wireframeBehindASolidBoxIsNotDrawn() {
+        // 这条专门抓"线框被 Graphics2D 无深度重画一遍"（历史 62.6% 隐藏边泄漏的那个 bug）。
+        // 做法：实体盒在前、线框盒在后，两者屏幕投影完全重合。
+        // 正确实现下，线框被实体完全挡住 → 线色像素接近 0；
+        // 若线被无深度地重画，12 条边会全部出现 → 上千像素。
+        // 注意不能只断言"线像素 > 0"（wireframeLayerActuallyDraws 就是那样），
+        // 隐藏边画回来只会让像素更多，永远抓不到。
+        OrthoView view = new OrthoView(0, 0);
+        DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "hidden wire");
+        DiagCanvas.Cell cell = canvas.cell(0, 0, "hidden wire").view(view);
+        cell.solid(box(0, 0, 1, 0.5), "frontSolid", view);
+        // 线框盒要比实体盒**小一圈**：同尺寸时两者轮廓重合，栅格化边界会留下约 1px 的缝，
+        // 让少量线像素从缝里透出来（实测 285 个），无法区分"正常边界"与"整层重画"。
+        cell.shape(edges(box(0, 0, -1, 0.3)), "hiddenWire", 1.5f);
+
+        int linePixels = countColour(canvas.render(), DiagCanvas.colorOf("hiddenWire"));
+        assertTrue(linePixels < 40,
+                "实体盒后面的线框必须被遮住，实际画出 " + linePixels + " 个线色像素——"
+                        + "线很可能被无深度地重画了一遍");
+    }
+
+    @Test
     void markerLayerActuallyDraws() {
         OrthoView view = new OrthoView(0, 0);
         DiagCanvas canvas = new DiagCanvas(1, 1, CELL, CELL, "marker probe");

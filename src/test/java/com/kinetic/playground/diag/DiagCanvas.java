@@ -318,9 +318,10 @@ public final class DiagCanvas {
             double minV = Double.MAX_VALUE;
             double maxV = -Double.MAX_VALUE;
             for (Segment s : segments) {
-                for (int i = 0; i + 1 < s.points.length; i += 2) {
-                    double[] q = view.project(s.points[i], s.points[i + 1],
-                            i + 2 < s.points.length ? 0 : 0);
+                // 步长必须是 3（x,y,z 三元组）。曾经写成 2 并把 z 恒传 0：
+                // 于是取景只按 x,y 算、z 被当成 0，俯卧这类 z 跨度大的姿态会被裁掉左右两端。
+                for (int i = 0; i + 2 < s.points.length; i += 3) {
+                    double[] q = view.project(s.points[i], s.points[i + 1], s.points[i + 2]);
                     minU = Math.min(minU, q[0]);
                     maxU = Math.max(maxU, q[0]);
                     minV = Math.min(minV, q[1]);

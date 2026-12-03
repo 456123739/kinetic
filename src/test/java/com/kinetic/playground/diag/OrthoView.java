@@ -46,7 +46,7 @@ public final class OrthoView {
         return new double[]{-x / len, -y / len, -z / len};
     }
 
-    /** 深度（越大越远），用于画家算法排序。 */
+    /** 深度：**越大越靠近观察者**（等于点到 toViewer 方向的投影）。排序必须按它升序。 */
     public double depth(double x, double y, double z) {
         double rz = -x * Math.sin(yaw) + z * Math.cos(yaw);
         return y * Math.sin(elevation) + rz * Math.cos(elevation);

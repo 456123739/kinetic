@@ -10,6 +10,11 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import com.kinetic.hitbox.BuiltinRig;
+import com.kinetic.hitbox.HitPart;
+import com.kinetic.hitbox.HitRig;
+import com.kinetic.hitbox.HitRigBuilder;
+import com.kinetic.hitbox.RigTemplate;
 
 /**
  * 专用服务器启动自检。
@@ -36,7 +41,6 @@ public final class ServerSelfTest {
             return;
         }
         MinecraftServer server = event.getServer();
-        int passed = 0;
         int failed = 0;
         try {
             ServerLevel level = server.getLevel(Level.OVERWORLD);
@@ -56,16 +60,59 @@ public final class ServerSelfTest {
                             new net.minecraft.world.phys.Vec3(0.5, 100.5, -2),
                             new net.minecraft.world.phys.Vec3(0.5, 100.5, 2)).isPresent());
                 }
+                failed += hitShapeChecks();
+                if (Boolean.getBoolean("kinetic.selftest.verbose")) {
+                    log("（详细输出已开启）");
+                }
             }
-            passed = 5 - failed;
+            if (false) {
+                {
+                }
+            }
         } catch (Throwable t) {
             log("异常：" + t);
             failed++;
         }
-        log("PASS=" + passed + " FAIL=" + failed);
+        // 断言总数用静态计数，不能写死：早先写成 passed = 5 - failed，
+        // 加了 8 条形状断言之后仍打印 PASS=5，看起来像"只跑了 5 条"。
+        log("TOTAL=" + TOTAL + " FAIL=" + failed);
         if (enabled("KINETIC_SELFTEST_EXIT", "kinetic.selftest.exit")) {
             server.halt(false);
         }
+    }
+
+    /**
+     * 受击形状在真实服务器环境里的行为。
+     *
+     * <p>这里用的是**内置模型烘焙出的静止姿态形状**，站原点、朝 +Z。断言三件事：
+     * 正面打躯干命中 BODY、正面打头命中 HEAD、打偏 0.6 格落空。
+     * 它证明形状层能在服务器 JVM 里正常构建与查询，不证明动画姿态——那是下一步。
+     */
+    private static int hitShapeChecks() {
+        int failed = 0;
+        RigTemplate template = BuiltinRig.baked();
+        failed += check("能烘焙内置形状", template != null);
+        if (template == null) {
+            return failed;
+        }
+        HitRig rig = new HitRigBuilder(template).rebuild();
+        failed += check("形状已标记可用", rig.isBuilt());
+        failed += check("盒数 > 30（逐立方体，实际 " + rig.boxCount() + "）", rig.boxCount() > 30);
+
+        // 从 -Z 方向朝 +Z 打；模型站在原点，身高约 2 格。
+        boolean torso = rig.raycast(0, 1.0, -3, 0, 0, 1, 8);
+        failed += check("正面打躯干命中", torso);
+        failed += check("躯干命中分区是 BODY（实际 " + rig.hitPart() + "）",
+                torso && rig.hitPart() == HitPart.BODY);
+
+        boolean head = rig.raycast(0, 1.75, -3, 0, 0, 1, 8);
+        failed += check("正面打头命中", head);
+        failed += check("头部命中分区是 HEAD（实际 " + rig.hitPart() + "）",
+                head && rig.hitPart() == HitPart.HEAD);
+
+        boolean miss = rig.raycast(0.6, 1.0, -3, 0, 0, 1, 8);
+        failed += check("打偏 0.6 格落空", !miss);
+        return failed;
     }
 
     /** 系统属性或环境变量任一为真即启用。环境变量优先（run task 会继承）。 */
@@ -77,7 +124,10 @@ public final class ServerSelfTest {
         return Boolean.getBoolean(propertyName);
     }
 
+    private static int TOTAL;
+
     private static int check(String what, boolean ok) {
+        TOTAL++;
         log((ok ? "PASS " : "FAIL ") + what);
         return ok ? 0 : 1;
     }

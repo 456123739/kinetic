@@ -238,6 +238,38 @@ class PerBoneBoxesTest {
         assertTrue(moved > 0.05, "头转 70° 后至少一个头盒必须明显位移，实际 " + moved);
     }
 
+    @Test
+    void perCubeUnionCoversEveryCubeCorner() {
+        // 补上审查轮次里发现的洞：逐立方体那副此前只有"盒 == 立方体"的传递保证，
+        // 没有独立覆盖用例。这里直接验角点，避免将来改坏 bakePerCube 时无人报警。
+        List<Bone> bones = bones();
+        RigTemplate template = PerBoneBoxes.bakePerCube("2_steve", bones);
+        HitRig rig = new HitRigBuilder(template).rebuild();
+        double unit = HumanoidRigBake.MODEL_UNITS_TO_BLOCKS;
+
+        int corners = 0;
+        for (Bone bone : bones) {
+            if (bone.cubes == null) {
+                continue;
+            }
+            for (Cube cube : bone.cubes) {
+                double[] r = cubeRange(cube, bone);
+                if (r == null) {
+                    continue;
+                }
+                for (int corner = 0; corner < 8; corner++) {
+                    double x = (corner & 1) == 0 ? r[0] : r[3];
+                    double y = (corner & 2) == 0 ? r[1] : r[4];
+                    double z = (corner & 4) == 0 ? r[2] : r[5];
+                    assertTrue(rig.contains(x * unit, y * unit, z * unit),
+                            bone.name + " 的立方体角点落在逐立方体形状外");
+                    corners++;
+                }
+            }
+        }
+        assertTrue(corners > 300, "样本量太小：只有 " + corners + " 个角点");
+    }
+
     private static boolean hasUsableCube(Bone bone) {
         if (bone.cubes == null) {
             return false;

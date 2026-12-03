@@ -366,11 +366,16 @@ public final class PerBoneBoxes {
      * 旋转的符号与顺序照抄渲染路径：X/Y 取反、Z 不动，先 X 再 Y 再 Z。
      */
     /**
-     * 单个立方体在渲染空间的区间（模型单位）。**包内可见**给测试复用：不能再抄一份副本，
-     * 抄出来的副本会和这里漂移，而"盒 == 画出来的方块"恰恰依赖两者一致。
-     * 它与渲染管线是否等价，由 {@code HitboxMatchesRenderMeshTest} 拿真实顶点独立证明。
+     * 单个立方体在渲染空间的区间（模型单位）。
+     *
+     * <p><b>这是唯一的实现</b>：测试与出图工具都必须调用它，不许再抄副本——抄出来的副本会和
+     * 这里漂移，而"盒 == 画出来的方块"恰恰依赖两者一致（曾经因为副本忽略立方体旋转，
+     * 让三轮"0.00%"的结论全部失去意义）。
+     *
+     * <p>它与渲染管线是否等价，由 {@code HitboxMatchesRenderMeshTest} 拿 {@code GeoBuilder}
+     * 的真实顶点独立证明——那是两条不同的代码路径，不是自证。
      */
-    static double[] range(Cube cube, Bone bone) {
+    public static double[] range(Cube cube, Bone bone) {
         if (cube.origin == null || cube.size == null
                 || cube.size[0] <= 0 || cube.size[1] <= 0 || cube.size[2] <= 0) {
             return null;

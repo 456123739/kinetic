@@ -237,22 +237,13 @@ public final class PerBoneFigure {
                 continue;
             }
             for (Cube cube : bone.cubes) {
-                if (cube.origin == null || cube.size == null
-                        || cube.size[0] <= 0 || cube.size[1] <= 0 || cube.size[2] <= 0) {
+                double[] r = PerBoneBoxes.range(cube, bone);
+                if (r == null) {
                     continue;
                 }
-                double inflate = cube.inflate != null ? cube.inflate
-                        : (bone.inflate != 0 ? bone.inflate : 0);
-                double x0 = -(cube.origin[0] + cube.size[0]) - inflate;
-                double x1 = -cube.origin[0] + inflate;
-                double y0 = cube.origin[1] - inflate;
-                double y1 = cube.origin[1] + cube.size[1] + inflate;
-                double z0 = cube.origin[2] - inflate;
-                double z1 = cube.origin[2] + cube.size[2] + inflate;
-                boxes.add(new RigBox(index.get(bone.name), (x0 + x1) / 2, (y0 + y1) / 2,
-                        (z0 + z1) / 2, Math.max((x1 - x0) / 2, 1e-4),
-                        Math.max((y1 - y0) / 2, 1e-4), Math.max((z1 - z0) / 2, 1e-4),
-                        HitPart.BODY));
+                boxes.add(new RigBox(index.get(bone.name), (r[0] + r[3]) / 2, (r[1] + r[4]) / 2,
+                        (r[2] + r[5]) / 2, (r[3] - r[0]) / 2, (r[4] - r[1]) / 2,
+                        (r[5] - r[2]) / 2, HitPart.BODY));
             }
         }
         return new RigTemplate("mesh", rigBones, boxes, SCALE, SCALE, SCALE);

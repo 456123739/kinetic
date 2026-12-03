@@ -301,7 +301,7 @@ public final class HitRig {
             return false;
         }
         for (int i = 0; i < parts.length; i++) {
-            if (HitPart.of(parts[i]) == part && containsBox(x, y, z, i)) {
+            if (HitPart.of(parts[i]) == part && containsBox(x, y, z, i, 0.0)) {
                 return true;
             }
         }
@@ -310,11 +310,25 @@ public final class HitRig {
 
     /** 点是否落在命中形状内（贴合度校验用）。 */
     public boolean contains(double x, double y, double z) {
+        return contains(x, y, z, 0.0);
+    }
+
+    /**
+     * 带容差的包含判定。
+     *
+     * <p>为什么必须有：盒角点与盒面在数学上正好相等，但角点是由旋转矩阵算出来的，
+     * 反解回去会差 1e-16 量级，{@code <=} 就判成"在外"。用它做可视化检查时，
+     * 会在完全没有缺陷的形状上标出几十个"漏判"点——**假阳性比不检查更糟**，
+     * 因为它会让人去修不存在的问题。
+     *
+     * @param tolerance 允许外溢的距离（格），通常取 1e-6
+     */
+    public boolean contains(double x, double y, double z, double tolerance) {
         if (!built) {
             return false;
         }
         for (int i = 0; i < parts.length; i++) {
-            if (containsBox(x, y, z, i)) {
+            if (containsBox(x, y, z, i, tolerance)) {
                 return true;
             }
         }
@@ -436,7 +450,7 @@ public final class HitRig {
         return tmin > 0 ? tmin : -1;
     }
 
-    private boolean containsBox(double x, double y, double z, int i) {
+    private boolean containsBox(double x, double y, double z, int i, double tolerance) {
         int b = i * STRIDE;
         double mx = x - data[b];
         double my = y - data[b + 1];
@@ -444,8 +458,8 @@ public final class HitRig {
         double lx = data[b + 3] * mx + data[b + 6] * my + data[b + 9] * mz;
         double ly = data[b + 4] * mx + data[b + 7] * my + data[b + 10] * mz;
         double lz = data[b + 5] * mx + data[b + 8] * my + data[b + 11] * mz;
-        return Math.abs(lx) <= data[b + 12]
-                && Math.abs(ly) <= data[b + 13]
-                && Math.abs(lz) <= data[b + 14];
+        return Math.abs(lx) <= data[b + 12] + tolerance
+                && Math.abs(ly) <= data[b + 13] + tolerance
+                && Math.abs(lz) <= data[b + 14] + tolerance;
     }
 }

@@ -1,0 +1,274 @@
+package com.kinetic.playground.diag;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * 诊断画布：多视角、多图层、带统计的审查图。
+ *
+ * <h2>不写进约定的规则（踩过的坑）</h2>
+ * <ol>
+ *   <li><b>默认线框，不填充。</b>填充会盖住内部结构，也会把"盒之间有缝"这种最该看见的信息糊掉。
+ *       只有需要表达"覆盖体积"时才用半透明填充，且透明度固定 0.25，保证下层仍可见。</li>
+ *   <li><b>深度排序。</b>所有线段按深度从远到近绘制，近处线更粗。否则背面的线会压在前面的线上，
+ *       看起来像穿透——这是最容易骗过眼睛的一种。</li>
+ *   <li><b>颜色只分类，不表意。</b>见 {@link Palette}。</li>
+ *   <li><b>标记只用形状。</b>× = 缺失（网格有、形状无），○ = 多余（形状有、网格无）。</li>
+ *   <li><b>重合判定必须带容差。</b>盒角点由旋转矩阵算出，反解回去有 1e-16 级误差，
+ *       严格比较会在完全正确的形状上标出几十个假标记。</li>
+ *   <li><b>每格必须带数字。</b>图要能自证：把计数印在格子里，避免"看起来没问题"就当没问题。</li>
+ *   <li><b>视角不少于 4 个，推荐 8+1。</b>单视角只能看到一半，背面的错位完全不可见。</li>
+ * </ol>
+ */
+public final class DiagCanvas {
+
+    public static final Color BACKGROUND = new Color(0x0e, 0x10, 0x14);
+    public static final Color CELL_BACKGROUND = new Color(0x16, 0x1a, 0x20);
+    public static final Color MESH = new Color(0x6a, 0x76, 0x88);
+    public static final Color TEXT = new Color(0xb8, 0xc4, 0xd4);
+    public static final Color MUTED = new Color(0x8a, 0x94, 0xa6);
+    public static final Color MISS = new Color(0xff, 0xff, 0xff);
+    public static final Color EXTRA = new Color(0xff, 0xd0, 0x40);
+
+    private static final Font TITLE = new Font("SansSerif", Font.PLAIN, 11);
+    private static final Font SMALL = new Font("SansSerif", Font.PLAIN, 9);
+
+    private final int cols;
+    private final int rows;
+    private final int cellW;
+    private final int cellH;
+    private final int headerH;
+    private final String caption;
+    private final List<Cell> cells = new ArrayList<>();
+
+    public DiagCanvas(int cols, int rows, int cellW, int cellH, String caption) {
+        this.cols = cols;
+        this.rows = rows;
+        this.cellW = cellW;
+        this.cellH = cellH;
+        this.headerH = 26;
+        this.caption = caption;
+    }
+
+    public Cell cell(int col, int row, String title) {
+        Cell cell = new Cell(col, row, title);
+        cells.add(cell);
+        return cell;
+    }
+
+    public void write(String path) {
+        BufferedImage image = new BufferedImage(cols * cellW, rows * cellH + headerH,
+                BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(BACKGROUND);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        g.setFont(SMALL);
+        g.setColor(TEXT);
+        g.drawString(caption, 10, 16);
+        for (Cell cell : cells) {
+            cell.draw(g, cellW, cellH, headerH);
+        }
+        g.dispose();
+        File file = new File(path);
+        file.getParentFile().mkdirs();
+        try {
+            javax.imageio.ImageIO.write(image, "png", file);
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot write " + path, e);
+        }
+        System.out.println("wrote " + file.getAbsolutePath());
+    }
+
+    /** 一格：一组图层 + 统计文字。 */
+    public static final class Cell {
+
+        private final int col;
+        private final int row;
+        private final String title;
+        private final List<Segment> segments = new ArrayList<>();
+        private final List<double[]> missPoints = new ArrayList<>();
+        private final List<double[]> extraPoints = new ArrayList<>();
+        private OrthoView view = new OrthoView(0, 15);
+        private String stats = "";
+
+        Cell(int col, int row, String title) {
+            this.col = col;
+            this.row = row;
+            this.title = title;
+        }
+
+        public Cell view(OrthoView view) {
+            this.view = view;
+            return this;
+        }
+
+        public Cell stats(String stats) {
+            this.stats = stats;
+            return this;
+        }
+
+        /** 网格线框：细、灰、无填充。 */
+        public Cell mesh(double[][] edges) {
+            for (double[] e : edges) {
+                segments.add(new Segment(e, MESH, 0.7f, 0.0));
+            }
+            return this;
+        }
+
+        /** 形状线框：按类别着色，比网格粗一点，保证在网格之上可辨。 */
+        public Cell shape(double[][] edges, String category) {
+            return shape(edges, category, 1.2f);
+        }
+
+        public Cell shape(double[][] edges, String category, float width) {
+            Color color = COLORS.of(category);
+            for (double[] e : edges) {
+                segments.add(new Segment(e, color, width, 0.0));
+            }
+            return this;
+        }
+
+        /** 半透明填充：只有确实需要表达覆盖体时才用，透明度固定 0.25。 */
+        public Cell fill(double[][] quads, String category) {
+            Color base = COLORS.of(category);
+            Color color = new Color(base.getRed(), base.getGreen(), base.getBlue(), 64);
+            for (double[] q : quads) {
+                segments.add(new Segment(q, color, 0f, 1.0));
+            }
+            return this;
+        }
+
+        public Cell miss(double[] point) {
+            missPoints.add(point);
+            return this;
+        }
+
+        public Cell extra(double[] point) {
+            extraPoints.add(point);
+            return this;
+        }
+
+        void draw(Graphics2D g, int cellW, int cellH, int headerH) {
+            int ox = col * cellW;
+            int oy = headerH + row * cellH;
+            g.setColor(CELL_BACKGROUND);
+            g.fillRect(ox + 3, oy + 3, cellW - 6, cellH - 6);
+            g.setFont(TITLE);
+            g.setColor(TEXT);
+            g.drawString(title, ox + 8, oy + 15);
+
+            double minU = Double.MAX_VALUE;
+            double maxU = -Double.MAX_VALUE;
+            double minV = Double.MAX_VALUE;
+            double maxV = -Double.MAX_VALUE;
+            for (Segment s : segments) {
+                for (int i = 0; i + 1 < s.points.length; i += 2) {
+                    double[] q = view.project(s.points[i], s.points[i + 1],
+                            i + 2 < s.points.length ? 0 : 0);
+                    minU = Math.min(minU, q[0]);
+                    maxU = Math.max(maxU, q[0]);
+                    minV = Math.min(minV, q[1]);
+                    maxV = Math.max(maxV, q[1]);
+                }
+            }
+            if (minU > maxU) {
+                return;
+            }
+            double span = Math.max(maxU - minU, maxV - minV);
+            double pad = 16;
+            double scale = Math.min((cellW - 2 * pad) / Math.max(span, 1e-6),
+                    (cellH - 2 * pad - 26) / Math.max(span, 1e-6));
+            double cx = (minU + maxU) / 2;
+            double cy = (minV + maxV) / 2;
+            double originX = ox + cellW / 2.0;
+            double originY = oy + cellH / 2.0 + 6;
+
+            // 画家算法：远的先画，近的后画（近处覆盖远处，符合直觉）。
+            segments.sort(Comparator.comparingDouble(s -> -s.depth(view)));
+            for (Segment s : segments) {
+                g.setColor(s.color);
+                g.setStroke(new BasicStroke(s.width));
+                if (s.quad) {
+                    int n = s.points.length / 3;
+                    int[] xs = new int[n];
+                    int[] ys = new int[n];
+                    for (int i = 0; i < n; i++) {
+                        double[] q = view.project(s.points[i * 3], s.points[i * 3 + 1],
+                                s.points[i * 3 + 2]);
+                        xs[i] = (int) Math.round(originX + (q[0] - cx) * scale);
+                        ys[i] = (int) Math.round(originY - (q[1] - cy) * scale);
+                    }
+                    g.fillPolygon(xs, ys, n);
+                    continue;
+                }
+                for (int i = 0; i + 5 < s.points.length; i += 6) {
+                    double[] a = view.project(s.points[i], s.points[i + 1], s.points[i + 2]);
+                    double[] b = view.project(s.points[i + 3], s.points[i + 4], s.points[i + 5]);
+                    g.drawLine((int) Math.round(originX + (a[0] - cx) * scale),
+                            (int) Math.round(originY - (a[1] - cy) * scale),
+                            (int) Math.round(originX + (b[0] - cx) * scale),
+                            (int) Math.round(originY - (b[1] - cy) * scale));
+                }
+            }
+
+            // 标记：只用形状区分，绝不用颜色表意。
+            g.setStroke(new BasicStroke(1.2f));
+            g.setColor(EXTRA);
+            for (double[] p : extraPoints) {
+                double[] q = view.project(p[0], p[1], p[2]);
+                int x = (int) Math.round(originX + (q[0] - cx) * scale);
+                int y = (int) Math.round(originY - (q[1] - cy) * scale);
+                g.drawOval(x - 2, y - 2, 5, 5);
+            }
+            g.setColor(MISS);
+            for (double[] p : missPoints) {
+                double[] q = view.project(p[0], p[1], p[2]);
+                int x = (int) Math.round(originX + (q[0] - cx) * scale);
+                int y = (int) Math.round(originY - (q[1] - cy) * scale);
+                g.setStroke(new BasicStroke(1.8f));
+                g.drawLine(x - 3, y - 3, x + 3, y + 3);
+                g.drawLine(x - 3, y + 3, x + 3, y - 3);
+            }
+
+            g.setFont(SMALL);
+            g.setColor(MUTED);
+            g.drawString(stats, ox + 8, oy + cellH - 8);
+        }
+    }
+
+    private static final Palette COLORS = new Palette();
+
+    /** 一条线段（6 个 float）或一个四边形（12 个 float）。 */
+    private static final class Segment {
+        final double[] points;
+        final Color color;
+        final float width;
+        final boolean quad;
+
+        Segment(double[] points, Color color, float width, double quadFlag) {
+            this.points = points;
+            this.color = color;
+            this.width = width;
+            this.quad = quadFlag > 0.5;
+        }
+
+        double depth(OrthoView view) {
+            double sum = 0;
+            int n = 0;
+            for (int i = 0; i + 2 < points.length; i += 3) {
+                sum += view.depth(points[i], points[i + 1], points[i + 2]);
+                n++;
+            }
+            return n == 0 ? 0 : sum / n;
+        }
+    }
+}

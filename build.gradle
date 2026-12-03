@@ -91,6 +91,8 @@ legacyForge {
         configureEach {
             logLevel = org.slf4j.event.Level.DEBUG
             jvmArguments = [
+                    "-Dkinetic.selftest=true",
+                    "-Dkinetic.selftest.exit=true",
                     "-XX:+IgnoreUnrecognizedVMOptions",
                     "-XX:+AllowEnhancedClassRedefinition"
             ]

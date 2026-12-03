@@ -47,10 +47,12 @@ public final class PerBoneFigure {
 
     public static void main(String[] args) {
         List<Bone> bones = loadBones();
-        RigTemplate parts = PerBoneBoxes.bake("2_steve", bones);
+        RigTemplate parts = PerBoneBoxes.bakeClustered("2_steve", bones, 1.0, 1.0);
+        RigTemplate perBone = PerBoneBoxes.bake("2_steve", bones);
         RigTemplate mesh = meshTemplate(bones);
         JsonObject animations = loadAnimations();
-        System.out.printf("形状 %d 盒，网格 %d 盒%n", parts.boxCount(), mesh.boxCount());
+        System.out.printf("形状（按簇拆）%d 盒，形状（每骨骼一盒）%d 盒，网格 %d 盒%n",
+                parts.boxCount(), perBone.boxCount(), mesh.boxCount());
 
         String[][] rows = {
                 {"walk", "站立"},
@@ -67,17 +69,27 @@ public final class PerBoneFigure {
         g.drawString("顶视：灰＝多判（按形状面积归一）  洋红＝漏判（按网格面积归一）", 14, 18);
         g.drawString("侧视", CELL_W + 14, 18);
 
+        System.out.printf("%-4s %-8s %8s %8s %8s %8s%n",
+                "姿态", "方案", "顶多判", "顶漏判", "侧多判", "侧漏判");
+        for (int row = 0; row < rows.length; row++) {
+            HitRig plain = BaseShapes.poseRig(perBone, animations, rows[row][0], 0.25);
+            HitRig gridPlain = BaseShapes.poseRig(mesh, animations, rows[row][0], 0.25);
+            double[] pt = measure(plain, gridPlain, 2);
+            double[] ps = measure(plain, gridPlain, 1);
+            System.out.printf("%-4s %-8s %7.2f%% %7.2f%% %7.2f%% %7.2f%%%n",
+                    rows[row][1], "每骨骼", pt[0], pt[1], ps[0], ps[1]);
+        }
         for (int row = 0; row < rows.length; row++) {
             HitRig shape = BaseShapes.poseRig(parts, animations, rows[row][0], 0.25);
             HitRig grid = BaseShapes.poseRig(mesh, animations, rows[row][0], 0.25);
             double[] top = drawCell(g, 0, row, rows[row][1] + " · 顶视", shape, grid, 2);
             double[] side = drawCell(g, 1, row, rows[row][1] + " · 侧视", shape, grid, 1);
-            System.out.printf("%-4s 顶视 多判 %.2f%% / 漏判 %.2f%%；侧视 多判 %.2f%% / 漏判 %.2f%%%n",
-                    rows[row][1], top[0], top[1], side[0], side[1]);
+            System.out.printf("%-4s %-8s %7.2f%% %7.2f%% %7.2f%% %7.2f%%%n",
+                    rows[row][1], "按簇拆", top[0], top[1], side[0], side[1]);
         }
         g.dispose();
 
-        File out = new File("build/figures/per-bone-boxes.png");
+        File out = new File("build/figures/per-bone-clustered.png");
         out.getParentFile().mkdirs();
         try {
             javax.imageio.ImageIO.write(image, "png", out);
@@ -87,15 +99,22 @@ public final class PerBoneFigure {
         System.out.println("wrote " + out.getAbsolutePath());
     }
 
+    /** 只算误差不画图。 */
+    private static double[] measure(HitRig shape, HitRig mesh, int axis) {
+        return drawCell(null, 0, 0, "", shape, mesh, axis);
+    }
+
     /** 返回 {多判%, 漏判%}，分母分别是形状/网格的轮廓面积。 */
     private static double[] drawCell(Graphics2D g, int col, int row, String title,
                                      HitRig shape, HitRig mesh, int axis) {
         int ox = col * CELL_W;
         int oy = 26 + row * CELL_H;
-        g.setColor(new Color(0x18, 0x1c, 0x22));
-        g.fillRect(ox + 5, oy + 5, CELL_W - 10, CELL_H - 10);
-        g.setColor(new Color(0xc8, 0xd2, 0xe0));
-        g.drawString(title, ox + 14, oy + 20);
+        if (g != null) {
+            g.setColor(new Color(0x18, 0x1c, 0x22));
+            g.fillRect(ox + 5, oy + 5, CELL_W - 10, CELL_H - 10);
+            g.setColor(new Color(0xc8, 0xd2, 0xe0));
+            g.drawString(title, ox + 14, oy + 20);
+        }
 
         double uMin;
         double uMax;
@@ -170,26 +189,34 @@ public final class PerBoneFigure {
                     if (!boundary) {
                         miss++;
                     }
-                    g.setColor(new Color(0xe0, 0x4a, 0xc0));
+                    if (g != null) {
+                        g.setColor(new Color(0xe0, 0x4a, 0xc0));
+                    }
                 } else if (!inMesh) {
                     if (!boundary) {
                         over++;
                     }
-                    g.setColor(new Color(0x78, 0x84, 0x96));
-                } else {
+                    if (g != null) {
+                        g.setColor(new Color(0x78, 0x84, 0x96));
+                    }
+                } else if (g != null) {
                     g.setColor(new Color(0x4f, 0x9d, 0xff));
                 }
-                g.fillRect(gx0 + px, gy0 + py, 1, 1);
+                if (g != null) {
+                    g.fillRect(gx0 + px, gy0 + py, 1, 1);
+                }
             }
         }
 
         double overPct = shapeArea == 0 ? 0 : 100.0 * over / shapeArea;
         double missPct = meshArea == 0 ? 0 : 100.0 * miss / meshArea;
-        g.setFont(TINY);
-        g.setColor(new Color(0x9a, 0xa4, 0xb4));
-        g.drawString(String.format("多判 %.2f%%（占形状）   漏判 %.2f%%（占网格）", overPct, missPct),
-                ox + 14, oy + CELL_H - 12);
-        g.setFont(SMALL);
+        if (g != null) {
+            g.setFont(TINY);
+            g.setColor(new Color(0x9a, 0xa4, 0xb4));
+            g.drawString(String.format("多判 %.2f%%（占形状）   漏判 %.2f%%（占网格）", overPct, missPct),
+                    ox + 14, oy + CELL_H - 12);
+            g.setFont(SMALL);
+        }
         return new double[]{overPct, missPct};
     }
 

@@ -77,6 +77,133 @@ public final class PerBoneBoxes {
         return bake(key, bones, 1.0, 1.0);
     }
 
+    /**
+     * 每根骨骼按**连通簇**拆盒：该骨骼的立方体先按"相接或重叠"分簇，每簇一个盒。
+     *
+     * <p>为什么需要它：一根骨骼常带多块不相邻的几何——手臂本体与袖子之间有空隙、肩部饰件与
+     * 躯干分离、头发与后脑分离。并成一个盒会把中间的缝填实，于是"打得到但人不在"。
+     * 按簇拆开后每块几何各有一个盒，缝就消失了。代价是盒数上升。
+     */
+    public static RigTemplate bakeClustered(String key, List<Bone> bones,
+                                            double widthScale, double heightScale) {
+        Map<String, Integer> index = new HashMap<>();
+        List<RigBone> rigBones = new ArrayList<>();
+        for (Bone bone : bones) {
+            int parent = bone.parent == null ? RigBone.ROOT : index.get(bone.parent);
+            float[] pivot = bone.pivot == null ? new float[]{0, 0, 0} : bone.pivot;
+            float[] rotation = bone.rotation == null ? new float[]{0, 0, 0} : bone.rotation;
+            index.put(bone.name, rigBones.size());
+            rigBones.add(new RigBone(bone.name, parent,
+                    -pivot[0], pivot[1], pivot[2],
+                    -Math.toRadians(rotation[0]),
+                    -Math.toRadians(rotation[1]),
+                    Math.toRadians(rotation[2])));
+        }
+
+        List<RigBox> boxes = new ArrayList<>();
+        for (Bone bone : bones) {
+            List<double[]> ranges = ranges(bone);
+            if (ranges.isEmpty()) {
+                continue;
+            }
+            HitPart part = HEAD_BONE.equals(normalize(bone.name)) ? HitPart.HEAD : HitPart.BODY;
+            for (double[] cluster : clusters(ranges)) {
+                boxes.add(new RigBox(index.get(bone.name),
+                        (cluster[0] + cluster[3]) / 2, (cluster[1] + cluster[4]) / 2,
+                        (cluster[2] + cluster[5]) / 2,
+                        (cluster[3] - cluster[0]) / 2, (cluster[4] - cluster[1]) / 2,
+                        (cluster[5] - cluster[2]) / 2, part));
+            }
+        }
+        if (boxes.isEmpty()) {
+            return null;
+        }
+        return new RigTemplate(key, rigBones, boxes,
+                widthScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS,
+                heightScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS,
+                widthScale * HumanoidRigBake.MODEL_UNITS_TO_BLOCKS);
+    }
+
+    /** 相接判定的容差（模型单位）：小于半个像素的缝隙视为同一簇。 */
+    private static final double TOUCH = 0.01;
+
+    /** 把区间按"相接或重叠"分簇，返回每簇的并集区间。 */
+    private static List<double[]> clusters(List<double[]> ranges) {
+        int n = ranges.size();
+        int[] parent = new int[n];
+        for (int i = 0; i < n; i++) {
+            parent[i] = i;
+        }
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                if (touches(ranges.get(i), ranges.get(j))) {
+                    union(parent, i, j);
+                }
+            }
+        }
+        List<double[]> out = new ArrayList<>();
+        Map<Integer, double[]> merged = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            int root = find(parent, i);
+            double[] box = merged.get(root);
+            if (box == null) {
+                merged.put(root, ranges.get(i).clone());
+                continue;
+            }
+            for (int axis = 0; axis < 3; axis++) {
+                box[axis] = Math.min(box[axis], ranges.get(i)[axis]);
+                box[axis + 3] = Math.max(box[axis + 3], ranges.get(i)[axis + 3]);
+            }
+        }
+        out.addAll(merged.values());
+        return out;
+    }
+
+    private static boolean touches(double[] a, double[] b) {
+        for (int axis = 0; axis < 3; axis++) {
+            if (a[axis] > b[axis + 3] + TOUCH || b[axis] > a[axis + 3] + TOUCH) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int find(int[] parent, int i) {
+        int root = i;
+        while (parent[root] != root) {
+            root = parent[root];
+        }
+        while (parent[i] != root) {
+            int next = parent[i];
+            parent[i] = root;
+            i = next;
+        }
+        return root;
+    }
+
+    private static void union(int[] parent, int a, int b) {
+        int ra = find(parent, a);
+        int rb = find(parent, b);
+        if (ra != rb) {
+            parent[rb] = ra;
+        }
+    }
+
+    /** 该骨骼全部可用立方体的区间列表。 */
+    private static List<double[]> ranges(Bone bone) {
+        List<double[]> out = new ArrayList<>();
+        if (bone.cubes == null) {
+            return out;
+        }
+        for (Cube cube : bone.cubes) {
+            double[] range = range(cube, bone);
+            if (range != null) {
+                out.add(range);
+            }
+        }
+        return out;
+    }
+
     /** 该骨骼全部立方体在渲染空间的并集；没有可用立方体返回 null。 */
     private static double[] union(Bone bone) {
         if (bone.cubes == null) {

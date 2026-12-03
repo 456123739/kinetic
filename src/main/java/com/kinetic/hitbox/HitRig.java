@@ -295,6 +295,19 @@ public final class HitRig {
         hitPart = null;
     }
 
+    /**
+     * 点是否落在**指定的那个盒**内（带容差）。
+     *
+     * <p>与 {@link #contains} 的区别：后者只要落在任意盒里就返回 true，本方法只认指定的盒。
+     * 显示过滤要判断"这个盒是否完全被另一个盒包住"，必须能单独问某个盒。
+     */
+    public boolean pointInsideBox(int box, double x, double y, double z, double tolerance) {
+        if (!built || box < 0 || box >= parts.length) {
+            return false;
+        }
+        return containsBox(x, y, z, box, tolerance);
+    }
+
     /** 点是否落在某个分区的命中形状内。 */
     public boolean containsPart(HitPart part, double x, double y, double z) {
         if (!built) {

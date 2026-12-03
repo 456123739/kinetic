@@ -18,6 +18,7 @@ import com.kinetic.format.parser.pojo.model.GeoModel;
 import com.kinetic.proto.mixel.asset.model.data.CubeLegacy;
 import com.kinetic.proto.mixel.asset.model.data.Cubes;
 import com.kinetic.playground.diag.Compare;
+import com.kinetic.playground.diag.DiagFilter;
 import com.kinetic.playground.diag.DiagCanvas;
 import com.kinetic.playground.diag.OrthoView;
 
@@ -56,7 +57,7 @@ public final class DiagnosticFigure {
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
         int cols = YAW.length + 1;
         DiagCanvas canvas = new DiagCanvas(cols, poses.length, CELL_W, CELL_H,
-                "每骨骼一色 · 细灰线=渲染网格 · 白×=漏判（网格角在所有盒外） · 黄○=多判（盒角在网格外） · 9 视角");
+                "每骨骼一色 · 细灰线=渲染网格 · 白×=漏判 · 黄○=多判 · 9 视角 · 已隐去被完全包含的冗余盒（对判定无影响）");
 
         for (int row = 0; row < poses.length; row++) {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
@@ -73,10 +74,12 @@ public final class DiagnosticFigure {
                 String title = poses[row][1] + (top ? " 俯视" : " " + (int) YAW[c] + "°");
                 DiagCanvas.Cell cell = canvas.cell(c, row, title).view(view)
                         .stats(String.format("漏判 %d · 多判 %d", miss.size(), extra.size()));
-                for (int i = 0; i < mesh.boxCount(); i++) {
+                // 只画外壳盒：被同分区盒完全包住的盒（瞳孔、眼睑、眉毛）对判定无影响，
+                // 画出来只是一堆重叠小方框，纯噪声。过滤的可证明无害性由 DiagFilterTest 锁住。
+                for (int i : DiagFilter.visible(mesh)) {
                     cell.mesh(edges(corners(mesh, i)));
                 }
-                for (int i = 0; i < shape.boxCount(); i++) {
+                for (int i : DiagFilter.visible(shape)) {
                     cell.shape(edges(corners(shape, i)), shape.boxBoneName(i));
                 }
                 for (double[] p : miss) {

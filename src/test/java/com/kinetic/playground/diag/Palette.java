@@ -24,6 +24,13 @@ public final class Palette {
         if (existing != null) {
             return existing;
         }
+        if ("hitbox".equals(key)) {
+            // 受击箱轮廓固定用高对比白：它是实体图上唯一需要立刻辨认的元素，
+            // 交给散列分配会被某个骨骼色吃掉。
+            Color white = new Color(0xf2, 0xf6, 0xff);
+            assigned.put(key, white);
+            return white;
+        }
         cursor += GOLDEN;
         cursor -= Math.floor(cursor);
         // 饱和度与明度夹在中间区段：太浅在白底看不见，太深在暗底发黑。

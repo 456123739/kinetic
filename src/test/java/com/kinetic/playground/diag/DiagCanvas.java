@@ -157,7 +157,9 @@ public final class DiagCanvas {
          *                4=(-,-,+) 5=(+,-,+) 6=(-,+,+) 7=(+,+,+)
          */
         public Cell solid(double[][] corners, String category, OrthoView view) {
-            Color base = COLORS.of(category);
+            // "model" 是保留名：中性灰，不与任何分类色竞争。实体图用它当底，
+            // 让受击箱的白色轮廓成为唯一的高对比元素。
+            Color base = "model".equals(category) ? new Color(0x8e, 0x9a, 0xac) : COLORS.of(category);
             double[] center = new double[3];
             for (double[] c : corners) {
                 for (int a = 0; a < 3; a++) {

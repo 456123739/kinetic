@@ -14,6 +14,7 @@ import com.kinetic.hitbox.RigBox;
 import com.kinetic.hitbox.RigBone;
 import com.kinetic.hitbox.RigTemplate;
 import com.kinetic.playground.diag.Compare;
+import com.kinetic.playground.diag.DiagFilter;
 import com.kinetic.playground.diag.DiagCanvas;
 import com.kinetic.playground.diag.OrthoView;
 
@@ -49,7 +50,7 @@ public final class SolidFigure {
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
         double[] yaws = {0, 90, 180, 270};
         DiagCanvas canvas = new DiagCanvas(yaws.length, poses.length, 300, 340,
-                "实体版：模型按骨骼实心上色 · 白色线框=受击箱 · 4 视角（0/90/180/270）");
+                "实体版：模型中性灰实心 · 白色轮廓=受击箱 · 4 视角 · 轮廓贴着身体=贴合，离体=多判");
 
         for (int row = 0; row < poses.length; row++) {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
@@ -62,11 +63,11 @@ public final class SolidFigure {
                         .view(view)
                         .stats(String.format("漏判 %d · 多判 %d", diff.missed().size(),
                                 diff.extra().size()));
-                for (int i = 0; i < mesh.boxCount(); i++) {
-                    cell.solid(Compare.corners(mesh, i), mesh.boxBoneName(i), view);
+                for (int i : DiagFilter.visible(mesh)) {
+                    cell.solid(Compare.corners(mesh, i), "model", view);
                 }
-                for (int i = 0; i < shape.boxCount(); i++) {
-                    cell.shape(edges(Compare.corners(shape, i)), "hitbox", 1.0f);
+                for (int i : DiagFilter.visible(shape)) {
+                    cell.shape(edges(Compare.corners(shape, i)), "hitbox", 1.6f);
                 }
             }
         }

@@ -43,10 +43,46 @@ class DiagFilterTest {
         }
         assertFalse(hidden.isEmpty(), "这个模型上应当有可隐去的冗余盒（眼睛/眉毛等）");
 
+        // 注意：这里**不能**再调用 isCoveredByOther —— 那是被测代码本身，
+        // 用它验证它自己等于自证（第三轮审查指出过：把该函数改成恒 true，这条仍绿）。
+        // 改为独立重算：把盒 i 的 8 个角点逐点问"是否落在某个**别的**同分区盒内"。
         for (int i : hidden) {
-            assertTrue(DiagFilter.isCoveredByOther(rig, i),
-                    rig.boxBoneName(i) + " 被隐去了，但并没有被同分区的盒完全包含——过滤规则失效");
+            double[][] corners = Compare.corners(rig, i);
+            boolean covered = false;
+            for (int j = 0; j < rig.boxCount() && !covered; j++) {
+                if (j == i || rig.boxPart(j) != rig.boxPart(i)) {
+                    continue;
+                }
+                boolean all = true;
+                for (double[] c : corners) {
+                    if (!rig.pointInsideBox(j, c[0], c[1], c[2], Compare.EPS)) {
+                        all = false;
+                        break;
+                    }
+                }
+                covered = all;
+            }
+            assertTrue(covered,
+                    rig.boxBoneName(i) + " 被隐去了，但独立重算显示它并未被同分区盒完全包含");
         }
+    }
+
+    @Test
+    void aBoxThatIsOnlyPartiallyInsideAnotherMustStayVisible() {
+        // 这是"误隐"最容易发生的情形：小盒**部分**伸进大盒，若过滤写成"有交集就藏"，它会被误隐，
+        // 于是伸出那一段就打不到了——而模型自带的射线测试根本覆盖不到这种构造。
+        RigTemplate nested = new RigTemplate("nested",
+                List.of(new RigBone("Only", RigBone.ROOT, 0, 0, 0, 0, 0, 0)),
+                List.of(new RigBox(0, 0, 1, 0, 0.5, 0.5, 0.5, HitPart.BODY),
+                        new RigBox(0, 0.9, 1, 0, 0.5, 0.5, 0.5, HitPart.BODY)),
+                1, 1, 1);
+        HitRig rig = new HitRigBuilder(nested).rebuild();
+        boolean[] visible = new boolean[rig.boxCount()];
+        for (int i : DiagFilter.visible(rig)) {
+            visible[i] = true;
+        }
+        assertTrue(visible[0] && visible[1],
+                "两个盒只是部分重叠，谁也没包住谁，必须都可见");
     }
 
     @Test

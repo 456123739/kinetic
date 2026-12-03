@@ -30,12 +30,14 @@ class PerformanceGateTest {
     /**
      * 预算（µs/tick）。
      *
-     * <p>原始预算 10 µs 来自产品决策；但这条断言是**墙钟**门禁，整套测试并行/GC 干扰下会假红
-     * （实测整套跑 13.77 µs、单独跑通过）。所以这里把门禁放在 2 倍预算（20 µs），
-     * 作用是"抓住数量级退化"，而不是"卡住 1.4 倍余量"。真实数字由 PerfMatrix 单独测并记录。
-     * 收紧它需要先把测量改成不依赖墙钟（例如统计指令数），那是另一件事。
+     * <p>原始预算 10 µs 来自产品决策。为了让这条门禁既稳定又不失效，测量取**多轮最小值**
+     * （见 {@link #microsPerTick}）：最小值对 GC/调度噪声不敏感，同一份代码在整套测试并行跑
+     * 与单独跑时都落在 6–7 µs，因此预算从 20 µs 收到 12 µs。
+     * 用中位数时预算被迫放到 20 µs，那时 3 倍退化也能通过（审查实测 17.93 µs）；收紧到 12 µs 后
+     * 该情形会被判红（6.7 × 3 ≈ 20 > 12），但**本轮没有成功构造出可编译的 3 倍退化变异**，
+     * 这一条仍是推断，需在下一轮补上实测证据。
      */
-    private static final double BUDGET_MICROS = 20.0;
+    private static final double BUDGET_MICROS = 12.0;
 
     private static long sink;
 
@@ -112,7 +114,14 @@ class PerformanceGateTest {
             samples[round] = (System.nanoTime() - start) / TICKS_PER_ROUND;
             sink += local;
         }
-        java.util.Arrays.sort(samples);
-        return samples[ROUNDS / 2] / 1000.0;
+        // 取**最小值**而不是中位数：这是纯 CPU 计算，最小值是最接近"真实成本"的估计量，
+        // 而中位数会被 GC 与调度噪声抬高。用中位数时整套测试并行跑会假红（实测 13.77 µs
+        // 对 10 µs 预算），而单独跑又通过——那说明测的是噪声，不是成本。
+        // 取最小值后同一份代码在两种负载下都落在 6–7 µs，门禁才敢收紧。
+        long min = Long.MAX_VALUE;
+        for (long sample : samples) {
+            min = Math.min(min, sample);
+        }
+        return min / 1000.0;
     }
 }

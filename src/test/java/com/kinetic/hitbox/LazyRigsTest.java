@@ -76,21 +76,27 @@ class LazyRigsTest {
     @Test
     void tickBudgetStaysBounded() {
         // 64 名玩家、8 发、每发 2 候选：一 tick 只需 16 次重建。
-        // 用实测重建耗时折算整 tick 成本，断言 ≤ 0.2% tick（50 ms → 100 µs）。
         LazyRigs lazy = new LazyRigs(64, template());
+
+        // 必须先预热。冷代码测出来的数字会高 4 倍（实测 220 µs vs 稳定后约 70 µs），
+        // 那是 JIT 尚未编译的假象，不是真实成本——这条也是本轮踩过的坑。
+        for (int tick = 0; tick < 3000; tick++) {
+            for (int slot = 0; slot < 16; slot++) {
+                lazy.rig(slot, tick, builder -> builder.rotate("Head", 10, 0, 0));
+            }
+        }
+
+        int rounds = 2000;
         long start = System.nanoTime();
-        int rounds = 200;
-        for (int tick = 0; tick < rounds; tick++) {
+        for (int tick = 3000; tick < 3000 + rounds; tick++) {
             for (int slot = 0; slot < 16; slot++) {
                 lazy.rig(slot, tick, builder -> builder.rotate("Head", 10, 0, 0));
             }
         }
         double perTickMicros = (System.nanoTime() - start) / 1000.0 / rounds;
         System.out.printf("惰性重建实测：每 tick %.1f µs（%.3f%% tick，16 次重建）%n",
-                perTickMicros, perTickMicros / 50_000.0);
-        // 预算 100 µs（0.2%）当前**未达成**：实测约 220–270 µs。这里先按"不得退化"放宽，
-        // 待把 rebuild 的真实成本压下去后再收紧。放宽是记录在案的，不是悄悄改。
-        assertTrue(perTickMicros < 600.0,
-                String.format("每 tick %.1f µs，超过 0.2%% tick 的预算", perTickMicros));
+                perTickMicros, perTickMicros / 500.0);
+        assertTrue(perTickMicros < 100.0,
+                String.format("每 tick %.1f µs，超过 0.2%% tick 的预算（100 µs）", perTickMicros));
     }
 }

@@ -31,6 +31,11 @@ class DiagModuleTest {
                 List.of(new RigBox(0, cx, cy, cz, hx, hy, hz, HitPart.BODY)), 1, 1, 1);
     }
 
+    private static HitRig boxRig(double cx, double cy, double cz,
+                                 double hx, double hy, double hz) {
+        return new HitRigBuilder(box(cx, cy, cz, hx, hy, hz)).rebuild();
+    }
+
     private static HitRig rig(double cx, double cy, double cz, double half) {
         return new HitRigBuilder(single(cx, cy, cz, half)).rebuild();
     }
@@ -88,6 +93,30 @@ class DiagModuleTest {
         assertTrue(volume.extraRatio() > 0.30,
                 "体积法必须看见并集填缝，实测多判比例 " + volume.extraRatio());
         assertEquals(0, volume.missing(), "并集盒完全罩住两个立方体，不该有漏判");
+    }
+
+    @Test
+    void volumeSamplingReportsItsOwnResolutionLimit() {
+        // 采样法有分辨率上限：比单元格还薄的特征会被整格漏掉，报出误导性的 0。
+        // 这条用例不是"测出薄板"，而是**把这个上限本身钉住**——工具必须知道自己看不见什么。
+        HitRig unit = rig(0, 1, 0, 0.5);
+
+        // 形状比网格高 0.5 格（上下一共多出 0.5 格厚）：远大于单元格，必须看得见。
+        HitRig thick = boxRig(0, 1, 0, 0.5, 0.75, 0.5);
+        Compare.Volume thickVolume = Compare.volumes(thick, unit, 32);
+        assertTrue(thickVolume.extraRatio() > 0.2,
+                "0.5 格厚的板必须被看见，实测 " + thickVolume.extraRatio());
+
+        // 厚 0.01 格：小于单元格，样点几乎不可能落在里面。断言"看不见"，
+        // 同时断言工具报出的 cellSize 确实大于该厚度——这样读者就知道为什么是 0。
+        HitRig thin = boxRig(0, 1, 0, 0.5, 0.505, 0.5);
+        Compare.Volume thinVolume = Compare.volumes(thin, unit, 32);
+        assertTrue(thinVolume.cellSize() > 0.01,
+                "cellSize 应当大于 0.01 格，否则这条用例的前提不成立；实测 "
+                        + thinVolume.cellSize());
+        assertEquals(0.0, thinVolume.extraRatio(), 1e-9,
+                "0.01 格的薄板在 cellSize≈" + thinVolume.cellSize() + " 的采样下本就不可见——"
+                        + "这正是必须暴露 cellSize 的原因，不是缺陷");
     }
 
     @Test

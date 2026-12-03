@@ -92,11 +92,21 @@ public final class Compare {
                 }
             }
         }
-        return new Volume(extra, missing, both);
+        double cellX = (maxX - minX) / resolution;
+        double cellY = (maxY - minY) / resolution;
+        double cellZ = (maxZ - minZ) / resolution;
+        return new Volume(extra, missing, both, Math.max(cellX, Math.max(cellY, cellZ)));
     }
 
-    /** 采样结果：多判格数、漏判格数、重合格数，以及各自占"形状体积 / 网格体积"的比例。 */
-    public record Volume(int extra, int missing, int both) {
+    /**
+     * 采样结果。
+     *
+     * <p><b>必须看 {@link #cellSize}。</b>规则网格采样的分辨率上限就是单元格边长：
+     * 比它薄的特征（薄板、小凸起）可能整格漏掉，报出误导性的 0。
+     * 0.01 格厚的薄板在 2 格模型、res=64 下（cell≈0.03）就是这种情况。
+     * 需要更细的特征时，要么提高 resolution，要么用剖切图逐像素看。
+     */
+    public record Volume(int extra, int missing, int both, double cellSize) {
         public double extraRatio() {
             int shapeCells = extra + both;
             return shapeCells == 0 ? 0 : (double) extra / shapeCells;

@@ -54,9 +54,13 @@ public final class SectionFigure {
         JsonObject animations = DiagnosticFigure.loadAnimations();
 
         String[][] poses = {{"walk", "站立"}, {"sneak", "蹲伏"}, {"climbing", "匍匐"}};
+        // 横切（固定 y，画 XZ）4 层 + 竖直剖切（固定 z，画 XY）2 层。
+        // 竖直层补的是横切看不见的错位：盒比模型高出一截、或头盒在竖直方向上偏移。
         double[] fractions = {0.15, 0.40, 0.70, 0.90};
+        double[] vertical = {0.30, 0.60};
 
-        BufferedImage image = new BufferedImage(CELL * 4, CELL * poses.length + 26,
+        int cols = fractions.length + vertical.length;
+        BufferedImage image = new BufferedImage(CELL * cols, CELL * poses.length + 26,
                 BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -64,7 +68,7 @@ public final class SectionFigure {
         g.fillRect(0, 0, image.getWidth(), image.getHeight());
         g.setFont(SMALL);
         g.setColor(TEXT);
-        g.drawString("横切面：蓝=盒与模型都有 · 灰=只有盒（多判，打得到但人不在）· 洋红=只有模型（漏判）", 10, 16);
+        g.drawString("剖切：蓝=都有 · 灰=只有盒（多判）· 洋红=只有模型（漏判）｜前 4 列横切（固定 y），后 2 列竖直剖切（固定 z）", 10, 16);
 
         for (int row = 0; row < poses.length; row++) {
             HitRig shape = BaseShapes.poseRig(shapeTemplate, animations, poses[row][0], 0.25);
@@ -73,7 +77,13 @@ public final class SectionFigure {
             double high = mesh.maxY();
             for (int c = 0; c < fractions.length; c++) {
                 double y = low + (high - low) * fractions[c];
-                drawSlice(g, c, row, poses[row][1], shape, mesh, y);
+                drawSlice(g, c, row, poses[row][1], shape, mesh, y, false);
+            }
+            double zLow = Math.min(shape.minZ(), mesh.minZ());
+            double zHigh = Math.max(shape.maxZ(), mesh.maxZ());
+            for (int v = 0; v < vertical.length; v++) {
+                double z = zLow + (zHigh - zLow) * vertical[v];
+                drawSlice(g, fractions.length + v, row, poses[row][1], shape, mesh, z, true);
             }
         }
         g.dispose();
@@ -89,19 +99,27 @@ public final class SectionFigure {
     }
 
     private static void drawSlice(Graphics2D g, int col, int row, String pose,
-                                  HitRig shape, HitRig mesh, double y) {
+                                  HitRig shape, HitRig mesh, double plane, boolean vertical) {
         int ox = col * CELL;
         int oy = 26 + row * CELL;
         g.setColor(CELL_BG);
         g.fillRect(ox + 3, oy + 3, CELL - 6, CELL - 6);
         g.setFont(TITLE);
         g.setColor(TEXT);
-        g.drawString(String.format("%s  y=%.2f", pose, y), ox + 8, oy + 15);
+        g.drawString(String.format("%s  %s=%.2f", pose, vertical ? "z" : "y", plane), ox + 8, oy + 15);
 
-        double minX = Math.min(shape.minX(), mesh.minX()) - 0.05;
-        double maxX = Math.max(shape.maxX(), mesh.maxX()) + 0.05;
-        double minZ = Math.min(shape.minZ(), mesh.minZ()) - 0.05;
-        double maxZ = Math.max(shape.maxZ(), mesh.maxZ()) + 0.05;
+        double aMin = vertical ? Math.min(shape.minX(), mesh.minX()) - 0.05
+                : Math.min(shape.minZ(), mesh.minZ()) - 0.05;
+        double aMax = vertical ? Math.max(shape.maxX(), mesh.maxX()) + 0.05
+                : Math.max(shape.maxZ(), mesh.maxZ()) + 0.05;
+        double bMin = vertical ? Math.min(shape.minY(), mesh.minY()) - 0.05
+                : Math.min(shape.minX(), mesh.minX()) - 0.05;
+        double bMax = vertical ? Math.max(shape.maxY(), mesh.maxY()) + 0.05
+                : Math.max(shape.maxX(), mesh.maxX()) + 0.05;
+        double minX = aMin;
+        double maxX = aMax;
+        double minZ = bMin;
+        double maxZ = bMax;
         double span = Math.max(maxX - minX, maxZ - minZ);
         int size = CELL - 46;
         double scale = size / span;
@@ -112,9 +130,12 @@ public final class SectionFigure {
         int extra = 0;
         int miss = 0;
         for (int py = 0; py < size; py++) {
-            double z = minZ + (py + 0.5) / scale;
+            double b = minZ + (py + 0.5) / scale;
             for (int px = 0; px < size; px++) {
-                double x = minX + (px + 0.5) / scale;
+                double a = minX + (px + 0.5) / scale;
+                double x = vertical ? a : b;
+                double y = vertical ? b : plane;
+                double z = vertical ? plane : a;
                 boolean inShape = shape.contains(x, y, z, Compare.EPS);
                 boolean inMesh = mesh.contains(x, y, z, Compare.EPS);
                 if (!inShape && !inMesh) {

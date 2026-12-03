@@ -102,6 +102,19 @@ public final class DiagCanvas {
     }
 
     public void write(String path) {
+        BufferedImage image = render();
+        File file = new File(path);
+        file.getParentFile().mkdirs();
+        try {
+            javax.imageio.ImageIO.write(image, "png", file);
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot write " + path, e);
+        }
+        System.out.println("wrote " + file.getAbsolutePath());
+    }
+
+    /** 渲染到内存图像（测试要按像素断言，不能只写文件）。 */
+    public BufferedImage render() {
         BufferedImage image = new BufferedImage(cols * cellW, rows * cellH + headerH + legendHeight(),
                 BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
@@ -116,14 +129,12 @@ public final class DiagCanvas {
         }
         drawLegend(g, headerH + rows * cellH);
         g.dispose();
-        File file = new File(path);
-        file.getParentFile().mkdirs();
-        try {
-            javax.imageio.ImageIO.write(image, "png", file);
-        } catch (Exception e) {
-            throw new IllegalStateException("cannot write " + path, e);
-        }
-        System.out.println("wrote " + file.getAbsolutePath());
+        return image;
+    }
+
+    /** 取某个类别的填充色（测试用它判断"这一像素是谁画的"）。 */
+    public static Color mutedOf(String category) {
+        return COLORS.muted(category);
     }
 
     /** 一格：一组图层 + 统计文字。 */
@@ -187,7 +198,9 @@ public final class DiagCanvas {
             Color shaded = new Color(
                     clamp(base.getRed() * shade), clamp(base.getGreen() * shade),
                     clamp(base.getBlue() * shade));
-            segments.add(new Segment(quad, shaded, 0f, 1.0));
+            Segment segment = new Segment(quad, shaded, 0f, 1.0);
+            segment.category = category;
+            segments.add(segment);
             return this;
         }
 
@@ -256,7 +269,9 @@ public final class DiagCanvas {
                 for (int i = 0; i < 4; i++) {
                     System.arraycopy(corners[f[i]], 0, quad, i * 3, 3);
                 }
-                segments.add(new Segment(quad, shaded, 0f, 1.0));
+                Segment segment = new Segment(quad, shaded, 0f, 1.0);
+                segment.category = category;
+                segments.add(segment);
             }
             return this;
         }
@@ -269,6 +284,24 @@ public final class DiagCanvas {
         public Cell extra(double[] point) {
             extraPoints.add(point);
             return this;
+        }
+
+        /**
+         * 按实际绘制顺序返回各类别序列（远的在前、近的在后）。
+         *
+         * <p>给测试用：遮挡正确性是"谁后画"决定的，直接断言顺序比按像素猜颜色可靠——
+         * 两个类别的色相可能很接近，按颜色分类会误判（本项目的测试自己就踩过）。
+         */
+        public java.util.List<String> drawOrder() {
+            java.util.List<Segment> copy = new ArrayList<>(segments);
+            copy.sort(Comparator.comparingDouble(s -> s.depth(view)));
+            java.util.List<String> out = new ArrayList<>();
+            for (Segment s : copy) {
+                if (!s.category.isEmpty()) {
+                    out.add(s.category);
+                }
+            }
+            return out;
         }
 
         void draw(Graphics2D g, int cellW, int cellH, int headerH) {
@@ -390,6 +423,7 @@ public final class DiagCanvas {
         final Color color;
         final float width;
         final boolean quad;
+        String category = "";
 
         Segment(double[] points, Color color, float width, double quadFlag) {
             this.points = points;

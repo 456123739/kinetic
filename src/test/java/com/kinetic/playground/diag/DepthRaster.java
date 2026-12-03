@@ -143,11 +143,25 @@ public final class DepthRaster {
      * 靠"画出来多少像素"间接推断会因为场景构造不当而失效（本项目连续两版用例都是这样失效的）。
      */
     public double toleranceAt(int x, int y, double base) {
-        return Math.max(base, Math.min(0.5 * localSlope(x, y) + 1e-5, 0.01));
+        return Math.max(base, Math.min(0.5 * localSlope(x, y) + 1e-5, MAX_TOLERANCE));
     }
 
-    /** 下界：不得小于调用方给的基础容差。上界：不得超过 0.01，否则线会穿透面。 */
-    public static final double MAX_TOLERANCE = 0.01;
+    /**
+     * 容差上界。取值有实测依据，不是拍的：
+     *
+     * <p>第九轮审查用独立 Python 参考渲染测了三档（hidden = 面深度 − 线深度 > 5e-3）：
+     * <ul>
+     *   <li>固定 5e-3：线框 0%、实体 0%（但陡面边会被剔成虚线）</li>
+     *   <li>整格最大梯度：线框 19.3%、实体 30.2%（线穿透面）</li>
+     *   <li>逐像素局部 + 上限 0.01：线框 0.955%、实体 <b>1.182%</b>（超 1% 门槛）</li>
+     *   <li>逐像素局部 + 上限 <b>0.008</b>：线框 0.724%、实体 <b>0.835%</b>（均 ≤1%）</li>
+     * </ul>
+     * 因此取 0.008（1.6× 基础值）。代价是约 0.7% 的线像素在陡面上断续——比线穿透面可接受。
+     *
+     * <p>不要改成"朝观察者固定偏置 1px"：最陡面的斜率是 0.43 格/px，1px 偏置就是 0.43 格，
+     * 会回到穿透面的老问题。若要用偏置，必须同时夹在 ≤0.008 格。
+     */
+    public static final double MAX_TOLERANCE = 0.008;
 
     /**
      * 该像素附近的局部深度梯度（深度/像素）。

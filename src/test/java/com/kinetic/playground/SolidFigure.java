@@ -96,19 +96,22 @@ public final class SolidFigure {
         int[][] faces = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6},
                 {0, 2, 6, 4}, {1, 3, 7, 5}};
         double[] toViewer = view.toViewer();
+        // 必须用**盒心**（8 个角点的平均）判断外法线。
+        // 曾经用"面的中心"，但面心与角点都在同一平面上，(角点 − 面心)·法线 ≡ 0，
+        // 方向判定退化成浮点噪声——朝向相机的面会被随机判成背面，边就画得忽有忽无。
+        double[] boxCentre = new double[3];
+        for (double[] pt : c) {
+            for (int k = 0; k < 3; k++) {
+                boxCentre[k] += pt[k] / c.length;
+            }
+        }
         List<double[]> out = new java.util.ArrayList<>();
         for (int[] f : faces) {
             double[] a = c[f[0]];
             double[] b = c[f[1]];
             double[] d = c[f[2]];
             double[] n = normal(a, b, d);
-            double[] centre = new double[3];
-            for (int i = 0; i < 4; i++) {
-                for (int k = 0; k < 3; k++) {
-                    centre[k] += c[f[i]][k] / 4.0;
-                }
-            }
-            double[] outward = {a[0] - centre[0], a[1] - centre[1], a[2] - centre[2]};
+            double[] outward = {a[0] - boxCentre[0], a[1] - boxCentre[1], a[2] - boxCentre[2]};
             if (n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0) {
                 n = new double[]{-n[0], -n[1], -n[2]};
             }

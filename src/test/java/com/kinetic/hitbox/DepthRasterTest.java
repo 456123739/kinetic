@@ -45,6 +45,18 @@ class DepthRasterTest {
     }
 
     @Test
+    void depthTestIsNotLastWriteWins() {
+        // 直接对着"画家算法"的失效模式：先写远的，再写近的，然后**再写一次远的**。
+        // 后写者赢的实现会让最后那次远的覆盖近的；z-buffer 不会。
+        DepthRaster raster = new DepthRaster(100, 100);
+        fill(raster, FAR, -5);
+        fill(raster, NEAR, 5);
+        fill(raster, FAR, -5);
+        assertEquals(NEAR.getRGB(), raster.colorAt(50, 50).getRGB(),
+                "最后一次写远处的面不该覆盖已写入的近处面");
+    }
+
+    @Test
     void partiallyOverlappingQuadsResolvePerPixel() {
         // 两个四边形只重叠一半：重叠区必须是近的，非重叠区各归各的。
         DepthRaster raster = new DepthRaster(100, 100);

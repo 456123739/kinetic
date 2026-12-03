@@ -61,6 +61,7 @@ public final class ServerSelfTest {
                             new net.minecraft.world.phys.Vec3(0.5, 100.5, 2)).isPresent());
                 }
                 failed += hitShapeChecks();
+                failed += edgeGapChecks(server);
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
                     log("（详细输出已开启）");
                 }
@@ -79,6 +80,64 @@ public final class ServerSelfTest {
         if (enabled("KINETIC_SELFTEST_EXIT", "kinetic.selftest.exit")) {
             server.halt(false);
         }
+    }
+
+    /**
+     * 决定性验证：同一根射线，原版 AABB 打得中、形状打不中。
+     *
+     * <p>玩家 AABB 宽 0.6（x ∈ [-0.3, 0.3]），模型身体宽 0.5（x ∈ [-0.25, 0.25]）。
+     * 取 x=0.28 的射线，落在这条缝里：原版命中、形状落空。
+     * 两条都断言，才能排除"两边都没命中"这种假通过。
+     *
+     * <p>用 Forge 的 FakePlayer 而不是 ServerPlayer：后者需要 ClientInformation 与连接，
+     * 在专用服务器上构造麻烦且签名易错；FakePlayer 就是为此设计的。
+     */
+    private static int edgeGapChecks(MinecraftServer server) {
+        int failed = 0;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "SelftestDummy");
+            net.minecraft.world.entity.player.Player player =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
+            player.moveTo(0.5, 100.0, 0.5, 0.0f, 0.0f);
+            player.setPos(0.5, 100.0, 0.5);
+
+            AABB aabb = player.getBoundingBox();
+            failed += check("玩家 AABB 宽约 0.6（实际 "
+                    + String.format("%.3f", aabb.maxX - aabb.minX) + "）",
+                    Math.abs((aabb.maxX - aabb.minX) - 0.6) < 0.08);
+
+            var from = new net.minecraft.world.phys.Vec3(0.78, 101.0, -2);
+            var to = new net.minecraft.world.phys.Vec3(0.78, 101.0, 3);
+            failed += check("原版 AABB 在 x=0.28 处命中（对照）", aabb.clip(from, to).isPresent());
+
+            // shooter 必须**不是**候选本身：Level#getEntities 会排除 shooter，
+            // 若拿 player 当 shooter，候选集为空，两边都会返回 null——
+            // 那样"形状落空"就是假通过（本用例第一版正是如此，被这条注释记下来）。
+            net.minecraft.world.entity.projectile.Arrow shooter =
+                    new net.minecraft.world.entity.projectile.Arrow(
+                            net.minecraft.world.entity.EntityType.ARROW, level);
+            shooter.moveTo(0.5, 101.0, -3.0);
+
+            net.minecraft.world.phys.EntityHitResult shaped =
+                    net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                            level, shooter, from, to, new AABB(from, to).inflate(1.0),
+                            e -> true, 0.3f);
+            failed += check("接上形状层后同一射线落空（证明 mixin 生效）", shaped == null);
+
+            var mid = new net.minecraft.world.phys.Vec3(0.5, 101.0, -2);
+            var midTo = new net.minecraft.world.phys.Vec3(0.5, 101.0, 3);
+            net.minecraft.world.phys.EntityHitResult centre =
+                    net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                            level, shooter, mid, midTo, new AABB(mid, midTo).inflate(1.0),
+                            e -> true, 0.3f);
+            failed += check("正中射线仍然命中（证明没把玩家打成打不中）", centre != null);
+        } catch (Throwable t) {
+            log("边缘缝隙检查异常：" + t);
+            failed++;
+        }
+        return failed;
     }
 
     /**

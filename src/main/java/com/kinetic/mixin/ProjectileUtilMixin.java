@@ -93,8 +93,13 @@ public class ProjectileUtilMixin {
                 Vec3 worldHit = null;
                 if (rig.raycastSegment(localStart.x, localStart.y, localStart.z,
                         localEnd.x, localEnd.y, localEnd.z, inflate)) {
-                    Vec3 localHit = localStart.add(
-                            localEnd.subtract(localStart).scale(rig.hitT()));
+                    // hitT 是**世界距离**（raycast 内部用归一化方向 + maxT=长度），
+                    // 不是 0..1 的比例。拿它乘整条 delta 会把命中点甩到射线外
+                    // （实测 yaw45 时 z=9.5，远超射线终点 3）。
+                    Vec3 delta = localEnd.subtract(localStart);
+                    double len = delta.length();
+                    Vec3 dir = len < 1e-9 ? delta : delta.scale(1.0 / len);
+                    Vec3 localHit = localStart.add(dir.scale(rig.hitT()));
                     worldHit = kinetic$toWorld(player, localHit.x, localHit.y, localHit.z, prone);
                 } else if (rig.contains(localStart.x, localStart.y, localStart.z)) {
                     worldHit = start;
@@ -172,7 +177,10 @@ public class ProjectileUtilMixin {
             ly = y * ca - z * sa;
             lz = y * sa + z * ca;
         }
-        double yaw = Math.toRadians(180.0 - player.yBodyRot);
+        // 必须是 toLocal 的严格逆：toLocal = Rx(-90) · R(θ)，
+        // 所以 toWorld 必须 = R(-θ) · Rx(+90)——先 Rx，再用**负**角度反 yaw。
+        // 早先两处都用 +θ，复合出 R(2θ)，命中点会随 yaw 偏到身体外（0/90° 恰好看不出）。
+        double yaw = -Math.toRadians(180.0 - player.yBodyRot);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
         return new Vec3(player.getX() + x * cos - lz * sin, player.getY() + ly,

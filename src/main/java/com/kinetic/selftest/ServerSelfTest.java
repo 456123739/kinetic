@@ -164,6 +164,22 @@ public final class ServerSelfTest {
                             e -> true, 0.0f);
             failed += check("转 90° 后同一条缝隙射线改为命中（朝向参与判定）", rotated != null);
 
+            // 命中点必须落在身体附近：toLocal/toWorld 若不互逆（例如 yaw 用了同号），
+            // 命中实体仍对，但返回的 hit point 会飘到身体外——0°/90° 恰好看不出来。
+            // 用 45° 这种非对称角度，半径必须仍在玩家包围盒尺度内。
+            player.setYBodyRot(45.0f);
+            player.setYRot(45.0f);
+            var c0 = new net.minecraft.world.phys.Vec3(0.5, 101.0, -2);
+            var c1 = new net.minecraft.world.phys.Vec3(0.5, 101.0, 3);
+            var centre45 = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, c0, c1, new AABB(c0, c1).inflate(1.0), e -> true, 0.0f);
+            boolean pointSane = centre45 != null
+                    && centre45.getLocation().distanceTo(new net.minecraft.world.phys.Vec3(0.5, 101.0, 0.5)) < 0.9;
+            log("yaw45 命中点=" + (centre45 == null ? "null" : centre45.getLocation()));
+            failed += check("yaw 45° 时命中点仍在身体附近（变换互逆）", pointSane);
+            player.setYBodyRot(0.0f);
+            player.setYRot(0.0f);
+
             player.setYBodyRot(0.0f);
             player.setYRot(0.0f);
 

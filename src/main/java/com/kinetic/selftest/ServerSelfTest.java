@@ -62,6 +62,7 @@ public final class ServerSelfTest {
                 }
                 failed += hitShapeChecks();
                 failed += arrowEndToEndChecks(server);
+                failed += nearestTargetChecks(server);
                 failed += perfChecks();
                 failed += edgeGapChecks(server);
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
@@ -201,6 +202,49 @@ public final class ServerSelfTest {
 
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
+    /**
+     * 最近目标选择：候选里有多个实体时，必须返回距离最近的那个。
+     *
+     * <p>这是 P0-1 修复的核心语义。早期版本对非 Player 直接 continue、且只要出现过玩家
+     * 就只返回"最佳玩家或 null"，会穿过更近的实体命中远处的。这条用例用两个玩家把
+     * "取最近"钉死：近的在前、远的在后，射线必须返回近的。
+     */
+    private static int nearestTargetChecks(MinecraftServer server) {
+        int failed = 0;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            net.minecraft.world.entity.player.Player near =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                            new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Near"));
+            net.minecraft.world.entity.player.Player far =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                            new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Far"));
+            near.setPos(0.5, 100.0, 0.5);
+            far.setPos(0.5, 100.0, 3.5);
+            level.addFreshEntity(near);
+            level.addFreshEntity(far);
+
+            net.minecraft.world.entity.projectile.Arrow shooter =
+                    new net.minecraft.world.entity.projectile.Arrow(
+                            net.minecraft.world.entity.EntityType.ARROW, level);
+            shooter.moveTo(0.5, 101.0, -3.0);
+            var from = new net.minecraft.world.phys.Vec3(0.5, 101.0, -3);
+            var to = new net.minecraft.world.phys.Vec3(0.5, 101.0, 8);
+            var hit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.0f);
+            failed += check("两个目标时返回了命中", hit != null);
+            failed += check("返回的是最近的那个目标（不是穿过近的命中远的）",
+                    hit != null && hit.getEntity() == near);
+            near.discard();
+            far.discard();
+            shooter.discard();
+        } catch (Throwable t) {
+            log("最近目标检查异常：" + t);
             failed++;
         }
         return failed;

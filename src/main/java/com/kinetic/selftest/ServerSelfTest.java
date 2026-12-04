@@ -271,16 +271,16 @@ public final class ServerSelfTest {
 
         // 2.5) 分区判据：翻转映射会让这两条互换，因此能测出前后方向。
         //      沿 X 打，只穿过一端，避免"从头穿到尾"总是先打到脚。
-        var headOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.25, pz - 0.9);
-        var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 0.9);
+        var headOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.25, pz - 0.85);
+        var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 0.85);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
         var headOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, headOnlyFrom, headOnlyTo,
                 new AABB(headOnlyFrom, headOnlyTo).inflate(1.0), e -> true, 0.0f);
         var headPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
 
-        var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.15, pz + 0.9);
-        var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.15, pz + 0.9);
+        var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.2, pz + 0.75);
+        var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.2, pz + 0.75);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
         var feetOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, feetOnlyFrom, feetOnlyTo,

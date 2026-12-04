@@ -63,6 +63,7 @@ public final class ServerSelfTest {
                 failed += hitShapeChecks();
                 failed += arrowEndToEndChecks(server);
                 failed += nearestTargetChecks(server);
+                failed += crowdScenarioCheck(server);
                 failed += perfChecks();
                 failed += edgeGapChecks(server);
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
@@ -207,6 +208,59 @@ public final class ServerSelfTest {
 
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
+    /**
+     * 目标原文场景：64 人、8 发。测的是**真实调用路径**（ProjectileUtil 入口），
+     * 不是理想化的单目标循环。
+     */
+    private static int crowdScenarioCheck(MinecraftServer server) {
+        int failed = 0;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            java.util.List<net.minecraft.world.entity.player.Player> crowd = new java.util.ArrayList<>();
+            for (int i = 0; i < 64; i++) {
+                var p = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                        new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Crowd" + i));
+                p.setPos(0.5 + (i % 8) * 1.2, 100.0, 0.5 + (i / 8) * 1.2);
+                level.addFreshEntity(p);
+                crowd.add(p);
+            }
+            var shooter = new net.minecraft.world.entity.projectile.Arrow(
+                    net.minecraft.world.entity.EntityType.ARROW, level);
+            shooter.moveTo(0.5, 101.0, -20);
+            var from = new net.minecraft.world.phys.Vec3(0.5, 101.0, -20);
+            var to = new net.minecraft.world.phys.Vec3(0.5, 101.0, 20);
+
+            // 预热 200 发
+            for (int i = 0; i < 200; i++) {
+                net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.3f);
+            }
+            int shots = 8;
+            long t0 = System.nanoTime();
+            int hits = 0;
+            for (int i = 0; i < shots; i++) {
+                if (net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.3f) != null) {
+                    hits++;
+                }
+            }
+            double perShot = (System.nanoTime() - t0) / (double) shots;
+            double pct = perShot * 8 / 50_000_000.0 * 100.0;
+            log(String.format("64人8发 单发=%.2f µs，8 发=%.2f µs，占 tick %.4f%%（命中 %d/%d）",
+                    perShot / 1000.0, perShot * 8 / 1000.0, pct, hits, shots));
+            failed += check("64 人场景下每发都命中", hits == shots);
+            failed += check("64 人 8 发占 tick < 0.2%", pct < 0.2);
+            for (var p : crowd) {
+                p.discard();
+            }
+            shooter.discard();
+        } catch (Throwable t) {
+            log("64 人场景异常：" + t);
             failed++;
         }
         return failed;

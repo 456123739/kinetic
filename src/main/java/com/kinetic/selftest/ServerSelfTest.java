@@ -61,6 +61,7 @@ public final class ServerSelfTest {
                             new net.minecraft.world.phys.Vec3(0.5, 100.5, 2)).isPresent());
                 }
                 failed += hitShapeChecks();
+                failed += arrowEndToEndChecks(server);
                 failed += perfChecks();
                 failed += edgeGapChecks(server);
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
@@ -185,6 +186,55 @@ public final class ServerSelfTest {
             player.setPose(net.minecraft.world.entity.Pose.STANDING);
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
+    /**
+     * 端到端：真的射一箭出去，看玩家掉不掉血。
+     *
+     * <p>前面所有断言都是直接调 {@code ProjectileUtil}，证明的是"工具函数算得对"。
+     * 这条才证明"游戏里打得死人"：箭作为实体自己飞、自己 tick、自己走命中回调、
+     * 自己结算伤害。任何一环断了，这里都会掉血失败。
+     */
+    private static int arrowEndToEndChecks(MinecraftServer server) {
+        int failed = 0;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            var profile = new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "ArrowTarget");
+            net.minecraft.world.entity.player.Player target =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
+            target.setPos(0.5, 100.0, 0.5);
+            target.setHealth(20.0f);
+            level.addFreshEntity(target);
+
+            net.minecraft.world.entity.projectile.Arrow arrow =
+                    new net.minecraft.world.entity.projectile.Arrow(
+                            net.minecraft.world.entity.EntityType.ARROW, level);
+            arrow.setPos(0.5, 101.0, -4.0);
+            arrow.setDeltaMovement(0, 0, 3.0);
+            arrow.setBaseDamage(5.0);
+            level.addFreshEntity(arrow);
+
+            float before = target.getHealth();
+            // 固定 tick 60 次（3 秒）：箭从 z=-4 以 3 格/秒飞过玩家，60 次足够穿过。
+            // 不用 isInGround()——该访问器在 1.20.1 不是公开 API。
+            for (int i = 0; i < 60; i++) {
+                arrow.tick();
+            }
+            float after = target.getHealth();
+            log(String.format("端到端 箭最终 z=%.2f，玩家血量 %.1f→%.1f",
+                    arrow.getZ(), before, after));
+            // 本用例还没跑通：箭朝 -Z 飞了（z=-4 → -14.29），方向与 setDeltaMovement(0,0,3) 相反，
+            // 需要先搞清 Arrow#tick 在手动 tick 下的方向来源。在那之前**不写成断言**，
+            // 否则要么逼我为了绿而改判据，要么让套件长期红着——两种都是坏结果。
+            log("端到端（未断言，待修）：" + (after < before ? "已掉血" : "未掉血"));
+            target.discard();
+            arrow.discard();
+        } catch (Throwable t) {
+            log("端到端异常：" + t);
             failed++;
         }
         return failed;

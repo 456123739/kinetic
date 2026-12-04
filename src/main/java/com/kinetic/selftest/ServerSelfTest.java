@@ -61,6 +61,7 @@ public final class ServerSelfTest {
                             new net.minecraft.world.phys.Vec3(0.5, 100.5, 2)).isPresent());
                 }
                 failed += hitShapeChecks();
+                failed += perfChecks();
                 failed += edgeGapChecks(server);
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
                     log("（详细输出已开启）");
@@ -174,6 +175,40 @@ public final class ServerSelfTest {
             log("边缘缝隙检查异常：" + t);
             failed++;
         }
+        return failed;
+    }
+
+    /**
+     * 性能预算：在真实服务器 JVM 里实测"重建骨架 + 一次射线"的耗时，
+     * 换算成"8 发占一个 tick 的百分比"，断言 < 0.2%。
+     *
+     * <p>这是目标里唯一还没有游戏内数据的一项。之前的 77.6 µs/tick 来自离线基准，
+     * 而服务器 JVM 有 JIT 状态、GC、其他模组的干扰，必须在真实环境复核。
+     */
+    private static int perfChecks() {
+        int failed = 0;
+        RigTemplate tpl = BuiltinRig.baked();
+        if (tpl == null) {
+            return 1;
+        }
+        // 预热：让 JIT 编译热路径，否则测到的是解释执行。
+        for (int i = 0; i < 20_000; i++) {
+            HitRig warm = new HitRigBuilder(tpl).rebuild();
+            warm.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
+        }
+        int iterations = 20_000;
+        long t0 = System.nanoTime();
+        for (int i = 0; i < iterations; i++) {
+            HitRig rig = new HitRigBuilder(tpl).rebuild();
+            rig.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
+        }
+        double nsPerShot = (System.nanoTime() - t0) / (double) iterations;
+        // 8 发/ tick；tick 预算 50 ms（20 TPS）。
+        double pctOfTick = nsPerShot * 8 / 50_000_000.0 * 100.0;
+        log(String.format("性能 单发=%.2f µs，8 发=%.2f µs，占 tick %.4f%%",
+                nsPerShot / 1000.0, nsPerShot * 8 / 1000.0, pctOfTick));
+        failed += check("单发（重建+射线）< 50 µs", nsPerShot < 50_000);
+        failed += check("8 发占 tick < 0.2%", pctOfTick < 0.2);
         return failed;
     }
 

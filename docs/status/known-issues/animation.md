@@ -4,9 +4,8 @@
 
 ## TaCZ player projectile hit detection
 
-- 当前构建固定依赖 Modrinth 官方 `maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix`（版本 ID `4yAbMXbz`，Minecraft 1.20.1 Forge，2026-11-15 发布；截至 2026-11-18 为该组合最新发行，对应 CurseForge 文件 `9623132`）。此发行的玩家弹道命中仍由 TaCZ `EntityUtil` / `HitboxHelper` 处理；候选实体、线段命中、历史 AABB 与 headshot 均保留 TaCZ 行为，KINETIC 尚无针对该调用链的运行时代码。
-- 服务端持有经其裁决的模型选择和 model data 来源，但不求值 KINETIC 的 animation、controller 或 bones；当前同步也不包含可被服务端信任的逐骨骼姿态。因而目前没有可证明完整的服务端 OBB 姿态支持集。客户端渲染矩阵、partial-tick 骨骼状态或客户端提交的 hitbox 不能代替服务端事实。**当前所有姿态都沿用 TaCZ 原 AABB**，并未改写 Minecraft 玩家物理 AABB。
-- 在服务端姿态 owner 和可验证形状建立以前，不接入 TaCZ Mixin，也不生成不完整 OBB。产品授权的精确例外、范围和失败边界见[决策](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)；当前调用链见[架构说明](../../architecture/integration/tacz-hit-detection.md)。缺少 TaCZ 的服务端/双客户端运行验证；当前未声称 OBB 命中可用。
+- `TaczEntityUtilMixin` 已注册在 `kinetic.mixins.json`，通过 `@Pseudo` 和 `require=0` 条件接入 TaCZ `EntityUtil.getHitResult`。当前只对高度约 `1.8`、速度平方不超过 `1.0E-4` 的玩家目标使用内置 `2_steve` 当前静态形状；形状未命中时取消该次 TaCZ 命中，移动目标及其他姿态沿用 TaCZ 原逻辑。它不会增加 TaCZ AABB 之外的候选，也不更改爆炸范围伤害。
+- 这条适配不重建 TaCZ 历史箱或移动补偿，且 TaCZ 运行时是否成功应用 Mixin、真实伤害链和双方客户端表现仍未验证。服务端不求值 KINETIC animation/controller/bones，客户端矩阵或上传 hitbox 不作为权威输入。完整范围与回退见[产品决策](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)，当前调用链见[架构说明](../../architecture/integration/tacz-hit-detection.md)。共享 `ProjectileUtil` 的投射物命中形状是另一条路径，见[支持状态](../support-and-verification.md)及[架构说明](../../architecture/integration/projectile-hit-detection.md)。
 
 ## 求值与语义
 

@@ -1,6 +1,8 @@
 # 普适命中层设计
 
-目标：让玩家受击形状对所有**原版投射物**与**近战攻击**生效，不逐个模组接入。
+> 本文保留逐轮调查记录，其中“当前”状态只对各节记录的历史轮次有效。现行命中入口和支持边界以[投射物玩家命中形状](../architecture/integration/projectile-hit-detection.md)、[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)及[交接文档](HANDOVER.md)为准。
+
+目标：让玩家受击形状对所有经过共用实体命中入口的**原版投射物**生效。近战仍由客户端选目标，保持原版逻辑；模组自有命中 API 需要独立核实与适配。
 
 ## 一、命中的三条路径
 
@@ -17,8 +19,7 @@ Minecraft 里"打没打中"分三条完全不同的路径，不能指望一个�
 ## 二、投射物：唯一漏斗
 
 `ProjectileUtil.getEntityHitResult(Level, Entity shooter, Vec3 start, Vec3 end, AABB box,
-Predicate<Entity> filter, float inflate)`（SRG `m_150175_`）是原版所有投射物的公共入口，
-箭的 `findHitEntity`、三叉戟、`ThrowableProjectile` 都走它。
+Predicate<Entity> filter, float inflate)`（SRG `m_150175_`）是 Minecraft 1.20.1 常见实体投射物的共用窄相入口。箭/三叉戟、`ThrowableProjectile`、火球类、烟花、钓鱼钩、羊驼唾液和潜影贝子弹经 `getHitResultOnMoveVector` 或委托重载进入它。复用这个入口的模组投射物也会进入同一适配；使用自有命中 API 的模组需要单独核实与适配。
 
 它内部做的是：
 
@@ -40,7 +41,7 @@ for (Entity e : level.getEntities(shooter, box, filter)) {
 **必须保留原语义**：
 - `filter` 谓词（队友、无敌、`canHitEntity`）；
 - `inflate` 参数（原版用它做"拾取半径"，玩家是 0.3）；
-- 起点在形状内时的处理（原版 `clip` 返回起点本身，即"贴脸命中"要成立）；
+- 起点在形状内时的处理（原版 `AABB.clip` 不返回贴脸交点；形状窄相也不得虚造 `t=0` 命中）；
 - 只对**玩家**替换；其他实体继续走原版 AABB（否则生物、船、盔甲架全要形状，超出范围）。
 
 ## 三、近战：为什么不能只靠形状
@@ -63,8 +64,7 @@ for (Entity e : level.getEntities(shooter, box, filter)) {
 ## 四、性能
 
 `getEntityHitResult` 在服务端每次投射物 tick 调用一次，候选通常 0–3 个实体。
-形状查询前加**守卫**：只对 `Player` 生效，且先做 AABB 粗筛（形状的包围盒），
-粗筛不过直接走原版路径。64 人 8 发的实测预算是 0.155% tick（见 hit-detection-research.md）。
+只对 `Player` 使用模型形状。当前实现先把线段逆变换到实体局部空间，再由 `HitRig` 内部的整组形状 bounds 做保守早退；不得用玩家物理 AABB 拒绝伸出箱外的站姿头顶或卧姿端点。历史性能记录不代表当前实现的性能结论，现行测试口径见[交接文档](HANDOVER.md)。
 
 ## 五、验证
 
@@ -94,9 +94,8 @@ EntityUtil.getHitResult(...) // TaCZ 自己的窄相位
 | 原版箭、三叉戟、雪球、药水、火球 | ✅ 是 |
 | **TaCZ 枪弹** | ❌ **否**，它是自己的 `EntityUtil.findEntityOnPath` |
 
-**因此"普适层"不能只 mixin `ProjectileUtil`。** 要覆盖 TaCZ 必须另做一处
-`@Mixin(com.tacz.guns.util.EntityUtil)`（对第三方类做 mixin 是常规手段，不需要改它的源码，
-也不需要动 `tacz-kinetic-addon/`），并把 `getHitResult` 的 AABB 判定换成形状判定。
+**因此"普适层"不能只 mixin `ProjectileUtil`。** 要覆盖 TaCZ 必须独立适配
+`@Mixin(com.tacz.guns.util.EntityUtil)`。当前分支已注册 `TaczEntityUtilMixin`，但其静止守卫、AABB 回退及运行验证边界见[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)。
 
 这也解释了为什么此前调研记的链路 `EntityKineticBullet.onBulletTick → EntityUtil.findEntityOnPath`
 是对的：TaCZ 完全绕开原版。
@@ -104,7 +103,7 @@ EntityUtil.getHitResult(...) // TaCZ 自己的窄相位
 ## 六、待确认
 
 - `ProjectileUtil` 的 SRG 名称在不同 Forge 版本是否需要重新映射（本项目 47.4.3 已确认 `m_150175_`）；
-- ~~模组自己的射线（TaCZ）是否调用 `ProjectileUtil`~~ **已实证：不调用**，需单独 mixin `EntityUtil`；
+- ~~模组自己的射线（TaCZ）是否调用 `ProjectileUtil`~~ **已实证：不调用**，需单独适配 `EntityUtil`；当前分支已有条件 Mixin 源码，实际注入与玩法结果待运行验证；
 - LR 的身份与命中路径**尚未确认**（仓库内无相关兼容代码），需要用户提供 modid 或链接后才能研究。
 
 ## 七、已知缺口：躺姿在逐立方体模板上无效（已定位根因）
@@ -229,8 +228,8 @@ SRG 映射）不兼容**。也就是说：即便清空所有其它模组，TaCZ 
 1. 独立的最小实例（只放 TaCZ + curios + KINETIC，不含其它附属），在工程外搭建；
 2. 在能起客户端的机器上实测。
 
-在此之前，`TaczEntityUtilMixin` 保持**未启用**（见第九节），
-且 P1-1 未修——这是明确的欠账，不是已完成项。
+当前分支已把 `TaczEntityUtilMixin` 注册进 Mixin 配置，但没有在 TaCZ 运行时验证注入和完整结果。
+P1-1 的历史讨论仍说明移动目标与 TaCZ 回溯参考系不一致，未取得对应样本的组合必须让位给 TaCZ 原路径。
 
 ## 十一、已知的验证体系弱点（两轮独立审查后整理）
 
@@ -279,7 +278,7 @@ SRG 映射）不兼容**。也就是说：即便清空所有其它模组，TaCZ 
 
 | 项 | 状态与原因 |
 |---|---|
-| **TaCZ 适配** | mixin 已写但**未启用**。TaCZ 1.2.0-hotfix 在本环境自身无法加载（`@Shadow f_9743_` 不匹配 SRG），五次尝试均失败。另有未修 P1-1（形状与 TaCZ 的速度回退参考系不一致，启用会误删移动目标的命中） |
+| **TaCZ 适配** | `TaczEntityUtilMixin` 已在配置中注册，运行时注入与命中链尚未验收。旧环境记录显示 TaCZ `1.2.0-hotfix` 在当时的 Forge 映射环境无法加载；静止守卫之外的移动/回溯路径仍沿用 TaCZ 逻辑 |
 | **LR 适配** | 未开始。至今不知道 LR 指哪个模组，无 modid / 链接 |
 | **卧姿/游泳** | 已停用。射线变换法实现过，但独立审查指出 X 轴方向反了（得到向后+下沉的体），当前一律退回原版 |
 | **近战** | 主动放弃。客户端 `Entity#pick` 选目标、服务端只校验距离；服务端改用形状会制造"打到模型却没伤害"，正是要避免的症状 |

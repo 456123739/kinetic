@@ -23,6 +23,10 @@
   - [联机网络预算与优化计划](future/network-bandwidth-budget.md)
   - [GPU Compute Renderer](future/gpu-compute-renderer.md)
   - [玩家受击箱实验计划](future/hit-shape.md)
+  - [普适命中层调查记录](future/universal-hit-layer.md)
+  - [受击形状诊断图规范](future/diagnostic-figures.md)
+  - [精确命中设计研究](future/hit-detection-research.md)
+  - [专用服务器启动基线](future/server-boot-baseline.md)
   - [枪械 LOD 裁决材料](future/gun-lod-decision.md)
   - [TaCZ 渲染优化实验与验收背景](future/tacz-render-optimization.md)
   - 当前独立 TaCZ 附属模组位于 `tacz-kinetic-addon/README.md`；[实机清单](future/tacz-mesh-handoff.md)与[证据矩阵](future/tacz-render-evidence.md)记录本仓验收边界

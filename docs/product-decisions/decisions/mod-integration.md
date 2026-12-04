@@ -11,6 +11,7 @@
   - 状态读取与输入: [DD.client-evaluates-visible-state](animation-sampling.md#ddclient-evaluates-visible-state)
 - Landing:
   - [future](../../future/mod-animation-integration.md)
+  - [architecture](../../architecture/integration/projectile-hit-detection.md)
   - [architecture](../../architecture/integration/tacz-hit-detection.md)
   - [status](../../status/known-issues/animation.md#tacz-player-projectile-hit-detection)
   - [status](../../status/known-issues/animation.md#联动与验证)
@@ -18,7 +19,7 @@
 ### BC.integration-does-not-redefine-gameplay
 
 - Decision: [DD.rendering-only-replacement](visual-gameplay-boundary.md#ddrendering-only-replacement)
-- Claim: 持枪、开枪、匍匐、连招及装备展示等联动表现不自行改变武器伤害、攻击判定、装备能力或其他模组的玩法状态；本包明确记录的玩法边界例外是 [BC.tacz-player-bullet-model-hitbox](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)，仅适用于 TaCZ 子弹对玩家的服务端验证模型 OBB 窄相，并在姿态或数据不可用时回退至 TaCZ 原 AABB。
+- Claim: 持枪、开枪、匍匐、连招及装备展示等联动表现不自行改变武器伤害、攻击判定、装备能力或其他模组的玩法状态；使用 `ProjectileUtil` 的玩家投射物命中遵循 [通用边界](visual-gameplay-boundary.md#bcprojectile-player-model-hitbox)，TaCZ 子弹使用独立的 [TaCZ 专项契约](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)。
 
 ## DD.compose-external-models-and-animation
 
@@ -31,7 +32,7 @@
 
 | 联动内容 | 外部内容职责 | KINETIC 职责 |
 |---|---|---|
-| TaCZ | 枪械模型、特效及枪械玩法 | KINETIC 保留持枪、开枪、匍匐等角色动画与状态适配；纯渲染性能实验由独立可选 `kinetic_tacz` addon 承载，缺失/不兼容时不改变 TaCZ 原路径；玩家弹道命中例外仅按 [专项目标与降级边界](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox) 执行 |
+| TaCZ | 枪械模型、特效及枪械玩法 | KINETIC 保留持枪、开枪、匍匐等角色动画与状态适配；纯渲染性能实验由独立可选 `kinetic_tacz` addon 承载，缺失/不兼容时不改变 TaCZ 原路径；玩家弹道命中仅按 [TaCZ 专项契约](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox) 执行 |
 | SlashBlade | 太刀模型、攻击特效及武器玩法 | 提供连招动画 |
 | Sophisticated Backpacks | 背包模型及背包玩法 | 接入背包渲染 |
 

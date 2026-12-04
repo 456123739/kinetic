@@ -3,7 +3,7 @@
 > **这是唯一入口文档。** 先按 §2 复现环境与命令，再读 §3 架构，然后直接看 §5 的待办。
 > 不要凭猜测改代码；本项目已经因为"看起来对了"吃过 6 次亏（见 §8）。
 >
-> 分支：`exp/hit-shape`　最后更新：2026-12-04
+> 分支：`exp/hit-shape`
 
 ---
 
@@ -11,23 +11,22 @@
 
 | 项 | 状态 |
 |---|---|
-| 原版投射物（箭/三叉戟/雪球/药水/火球）按逐骨骼形状判定 | ✅ 已验证 |
-| 端到端伤害（箭真的把人打死） | ✅ 已验证 |
-| 性能（64 人 8 发 ≤ 0.2% tick） | ✅ 净增 p50 0.037–0.069%，p95 0.124–0.132% |
-| 卧姿（趴/爬） | ⚠️ **变换数学已验证，运行时探针未打通 → 自检 2 条红** |
-| TaCZ 适配 | ⚠️ **已能加载；带 TaCZ 跑自检时另有 2 条断言红（FakePlayer 被 TaCZ 筛掉）**。默认自检不加载 TaCZ，这 2 条会被跳过 |
+| `ProjectileUtil` 共用入口的玩家投射物按逐立方体形状判定 | ✅ 服务器自检 42 PASS / 0 FAIL；不按投射物种类分支 |
+| 卧姿（趴/爬） | ✅ 头端判 HEAD、脚端判 BODY，目标都在物理 AABB 外；背后空气落空 |
+| 站姿模型头顶超出物理 AABB | ✅ `inflate=0` 时仍命中模型形状 |
+| 性能（64 人 8 发 ≤ 0.2% tick） | ✅ 净增 p50 0.0368%，p95 0.1040% |
+| 端到端伤害（箭实际飞行并造成伤害） | ⚠️ **未验证**。当前自检只打印状态，没有断言；本次运行箭位置未变，目标血量保持 10.0 |
+| TaCZ 适配 | ⚠️ `TaczEntityUtilMixin` 已在配置注册，但本次服务器未加载 TaCZ，目标方法注入及真实伤害链未验证 |
 | LR（LesRaisins Tactical） | ❌ 未开始 |
 | 近战 | ❌ 主动放弃（理由见 §7） |
 
-**接手第一件事：跑 §2 的两条命令，确认初始状态 = 单测 1002 项全绿（12 skipped）、自检 36 PASS / 2 FAIL。**
-（自检失败时门禁会先打印 `SELFTEST FAILED` 再 `halt(1)`，所以看不到 `TOTAL=` 行；
-断言总数 = PASS + FAIL = 38。）
+**当前 Windows 验证结果：受击箱相关单测通过，服务器自检 42 PASS / 0 FAIL。** 全量单测共 1002 项、12 项跳过、21 项失败；其中 20 项因未设置 `KINETIC_AUDIO_FIXTURE_DIR` 缺少音频夹具，另 1 项 `ModelExporterTest.currentContainerWrittenWithExportSuffixIsRediscoveredAsDirectArtifact` 未找到导出文件对应的 inventory 项。
 
 ---
 
 ## 1. 任务定义与验收标准
 
-用户的原始要求（按优先级）：
+目标优先级：
 
 1. **卧姿/趴下/游泳最重要**——"更真实的受击箱主要就是为了这些 MC 原版没做好的动作服务的"。
 2. **TaCZ 适配**（枪械主玩法）。
@@ -44,30 +43,26 @@
 
 ## 2. 环境与命令
 
-```bash
-cd /home/admin/NS/kinetic
-export LC_ALL=C.UTF-8 && source /home/admin/NS/gradle-env.sh
-```
+所有命令都从项目根目录运行。以下命令面向 PowerShell。
 
 | 目的 | 命令 |
 |---|---|
-| 单元测试 | `./gradlew test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache` |
-| 服务器自检（~3 分钟） | `KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 ./gradlew runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle --no-build-cache` |
+| 单元测试 | `.\gradlew.bat test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache`；完整音频夹具覆盖还需设置 `KINETIC_AUDIO_FIXTURE_DIR` |
+| 服务器自检（约 3 分钟） | 在 PowerShell 设置 `KINETIC_SELFTEST=1`、`KINETIC_SELFTEST_EXIT=1` 后运行 `.\gradlew.bat runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle --no-build-cache` |
 | 带 TaCZ 跑自检 | 同上，把 `no-collab.gradle` 换成 `tacz-only.gradle` |
 
-**环境事实**：JDK 17 `/home/admin/NS/tools/jdk-17.0.20.1+1`；Gradle 8.12；Forge `1.20.1-47.4.3`；
+**环境事实**：JDK 17；Gradle 8.12；Forge `1.20.1-47.4.3`；
 离线构建必须带 `-I gradle/dev/local-repo-init.gradle`。
 
 **三个 init 脚本已随仓库提供**（`gradle/dev/`）：
 
 | 仓库内路径 | 作用 |
 |---|---|
-| `gradle/dev/local-repo-init.gradle` | 注册本地 m2 仓库（离线必需）。默认 `/tmp/local-maven`，可用 `KINETIC_LOCAL_MAVEN` 覆盖 |
+| `gradle/dev/local-repo-init.gradle` | 注册已有的本地 m2 仓库（离线必需），可用 `KINETIC_LOCAL_MAVEN` 指定其目录 |
 | `gradle/dev/no-collab.gradle` | 从 **runtime** 排除 `maven.modrinth`/`curse.maven`/`libs`/`curios`，只留 KINETIC。自检用 |
 | `gradle/dev/tacz-only.gradle` | 同上但**保留 TaCZ**，并显式排除 19 个 `maven.modrinth` 模组（它们会崩在自身 mixin） |
 
-> 若某台机器上 `gradle/dev/local-repo-init.gradle` 里的默认路径 `/tmp/local-maven` 不存在，
-> 用 `KINETIC_LOCAL_MAVEN=/你的/m2 路径` 覆盖。
+> 若本地 Maven 缓存目录未配置或依赖缺失，可通过 `KINETIC_LOCAL_MAVEN` 指定已有的本地 Maven 仓库目录。
 
 **自检门禁**：`KINETIC_SELFTEST_EXIT=1` 时任一断言失败 → `SELFTEST FAILED` + 退出码 1 + `BUILD FAILED`
 （已变异验证：故意改坏一条断言 → 构建红）。**红的自检会让构建红，这是预期行为，不要绕过。**
@@ -77,7 +72,7 @@ export LC_ALL=C.UTF-8 && source /home/admin/NS/gradle-env.sh
 ## 3. 架构：一次命中是怎么走的
 
 入口：`net.minecraft.world.entity.projectile.ProjectileUtil#getEntityHitResult(Level, Entity, Vec3, Vec3, AABB, Predicate, float)`
-—— 原版所有投射物都走它（箭的 `findEntityOnPath`、三叉戟、`ThrowableProjectile` 等）。
+—— Minecraft 1.20.1 的箭/三叉戟、`ThrowableProjectile`、火球类、烟花、钓鱼钩、羊驼唾液和潜影贝子弹调用 `getHitResultOnMoveVector` 或委托重载，最终进入这个七参方法。Mixin 按方法入口接管，所以复用该入口的模组投射物也走同一处理；使用自有命中 API 的模组仍须单独适配，TaCZ 见 §5.2。
 
 `ProjectileUtilMixin` 用 `@Inject(method="getEntityHitResult(...)", at=HEAD, cancellable=true)`
 **整体替换**原版循环，逻辑如下：
@@ -87,15 +82,14 @@ for (Entity candidate : level.getEntities(shooter, box, filter))     // 宽相�
     ├─ 非 Player        → 原版 AABB.inflate(inflate).clip(start,end)，参与"取最近"
     ├─ Player 但姿态不符 → 同上（退回原版）
     └─ Player 且站立/趴姿
-         ├─ 粗筛：AABB.clip 空 → 跳过（形状恒在 AABB 内，所以安全）
          ├─ 世界坐标 → 局部坐标（yaw + 可选趴姿变换）
+         ├─ HitRig 形状 bounds 早退
          ├─ HitRig.raycastSegment(localStart, localEnd, inflate)
          └─ 命中 → 局部命中点反算回世界，参与"取最近"
 最后统一比较距离，返回最近的 EntityHitResult
 ```
 
-**失败策略（重要，勿改坏）**：形状烘焙失败、`rig` 未 built、姿态不认识、任何 `Throwable`
-→ **`return`（不 cancel）**，整条方法退回原版。绝不吞掉命中。
+**失败策略（重要，勿改坏）**：姿态不支持时，该玩家候选沿用原版 AABB 并参与最近目标比较。形状烘焙失败、`rig` 未 built 或任何 `Throwable` 时 **`return`（不 cancel）**，整条方法退回原版。绝不吞掉命中。
 
 **性能关键**：骨架只构建一次并缓存（`ProjectileUtilMixin.kinetic$rig()`），热路径只剩射线求交。
 `HitRig` 用可变字段存命中结果，**只能顺序复用**（服务端主线程满足）。
@@ -109,26 +103,21 @@ for (Entity candidate : level.getEntities(shooter, box, filter))     // 宽相�
 | 逐立方体骨骼空间盒 46 个 | `PerBoneBoxes.bakePerCube` / `BuiltinRig.baked` | 自检 `hitShapeChecks` | 盒数=46；躯干→BODY、头→HEAD；偏移 0.6 格落空 |
 | 随骨骼旋转（立方体自身 rotation/pivot） | `PerBoneBoxes` | 单测 `HitboxMatchesRenderMeshTest` | 与渲染顶点一致 |
 | 头子树分区（Head + 后代） | `PerBoneBoxes` | 单测 `PerBoneBoxesTest` | `headshotResolvesToHeadNotHat` |
-| 原版投射物接管 | `ProjectileUtilMixin` | 自检 `edgeGapChecks` | 三态：原版命中 → 形状落空 → 正中仍命中 |
+| `ProjectileUtil` 玩家接管 | `ProjectileUtilMixin` | 自检 `edgeGapChecks` | 缝隙落空、中心命中、站姿头顶与卧姿头脚外伸命中 |
 | `inflate` 等价原版 | `HitRig.rayBox`（半尺寸 + inflate） | 自检 | `inflate=0.3` 时同一条射线命中 |
 | 朝向 `180 - yBodyRot` | `HitFrameTransform` | 自检 + 单测 | 45° 命中点 z≈0.301，距中心 <0.9 |
 | 最近目标 / 混排 | 循环内统一比距离 | 自检 `nearestTargetChecks` | 两个目标返回近的；猪在前时命中猪 |
-| 端到端伤害 | 原版管线 | 自检 `arrowEndToEndChecks` | 箭最终 z=-1.00，目标 10.0→0.0 |
-| 性能 | 骨架缓存 + AABB 粗筛 | 自检 `crowdScenarioCheck` | 净增 p50 0.0369%–0.0685%、p95 0.1240%–0.1316%（预算 0.2%） |
+| 端到端伤害 | `arrowEndToEndChecks` | 仅日志，无 `check()` 断言 | 未验证；本次自检箭位置不变，目标血量未变 |
+| 性能 | 骨架缓存 + HitRig bounds 粗筛 | 自检 `crowdScenarioCheck` | 64 人 8 发净增 p50 0.0368%、p95 0.1040%（预算 0.2%） |
 | 姿态守卫（蹲/游/骑乘） | `kinetic$matchesStanding` | 自检 + 变异验证 | 蹲下（高1.5）整体退回原版 |
 
 ---
 
 ## 5. 当前红断言 + 精确下一步
 
-### 5.1 卧姿分区探针（**默认配置下的 2 条红**）
+### 5.1 卧姿分区探针（已修复）
 
-实测状态：`PASS=36, FAIL=2`，其余全绿。
-
-```
-FAIL 卧姿：头端必须判 HEAD（翻转映射会变成 BODY）
-FAIL 卧姿：脚端必须判 BODY（翻转映射会变成 HEAD）
-```
+2026-12-05 服务器自检结果：`PASS=42, FAIL=0`。
 
 **已排除的假设（都实测过，不要重复验证）**：
 
@@ -139,14 +128,14 @@ FAIL 卧姿：脚端必须判 BODY（翻转映射会变成 HEAD）
 | 玩家不在 world | ❌ `getEntitiesOfClass(Player.class, box).contains(player) == true` |
 | 探针位置算错 | ❌ 按单测公式 `世界 z = pz − (sy − 0.9)` 取点；且 Z 向探针能命中 |
 
-**已复现与定位（2026-12-04，Windows）**：
+**根因复现（2026-12-04，Windows）**：
 
-- 服务器自检仍为 `36 PASS / 2 FAIL`。失败项是头端 HEAD、脚端 BODY 分区。
+- 当时服务器自检为 `36 PASS / 2 FAIL`，失败项是头端 HEAD、脚端 BODY 分区；修复后的结果见下方复验。
 - 两条探针各进入候选循环 1 次，且 `targetCandidate=true`；目标玩家状态为 `spectator=false`、`alive=true`、`removed=false`。
 - 目标玩家 AABB 的世界 Z 范围为 `[0.2, 0.8]`。头端探针 Z 为 `-0.35`，脚端探针 Z 为 `1.25`，两者都在 AABB 外。
-- 两条探针的 `vanillaAabbClip=false`。`ProjectileUtilMixin` 在 `kinetic$toLocal` 之前执行 `candidateBox.clip(start, end)`，因此 X 向射线在此被粗筛跳过，`lastLocal == null`。
+- 两条探针的 `vanillaAabbClip=false`。旧逻辑在 `kinetic$toLocal` 之前执行玩家物理 AABB 粗筛，导致射线未进入形状查询。
 
-当前只完成基线诊断。分支中的 `ProjectileUtilMixin` 对原版投射物执行形状判定；产品决策 `BC.visual-size-does-not-change-physics` 将命中形状例外限定为 TaCZ 玩家弹道。后续行为变更需先闭合这项范围差异。
+**修复与复验（2026-12-05）**：移除受支持玩家姿态的物理 AABB 窄相粗筛，改用逆变换后的 `HitRig` 形状 bounds 提前筛除远离模型的射线。头端探针 `targetCandidate=true`、`vanillaAabbClip=false`、命中 `HEAD`；脚端同样进入候选且 AABB 不相交，命中 `BODY`。背后空气落空，翻转方向会改变 HEAD/BODY 分区。产品范围已由 `BC.projectile-player-model-hitbox` 闭合，覆盖共享 `ProjectileUtil` 入口的原版和复用该入口的模组投射物；TaCZ 自有 API 仍按专项契约单独验证。
 
 **卧姿映射约定（勿改，已有单测覆盖）**：
 
@@ -156,10 +145,9 @@ FAIL 卧姿：脚端必须判 BODY（翻转映射会变成 HEAD）
 注意 yBodyRot=0 时 yaw=180°，所以世界 −Z 才是"头朝的方向"
 ```
 
-### 5.2 TaCZ 命中断言（2 条红，**仅当加载 TaCZ 时执行**）
+### 5.2 TaCZ 命中验证（依赖 TaCZ 的专项链路）
 
-> 默认自检用的是 `no-collab.gradle`，不加载 TaCZ → `taczChecks` 打印"TaCZ 未安装，跳过"并返回 0。
-> 要看这两条红，必须用 `tacz-only2.gradle` 跑（见 §2）。
+> 默认自检用 `no-collab.gradle`，不加载 TaCZ → `taczChecks` 打印"TaCZ 未安装，跳过"并返回 0。当前 Mixin 已在配置中注册，但本轮没有 TaCZ 注入或真实伤害证据。
 
 ```
 FAIL TaCZ 静止玩家：中心射线不被误删
@@ -259,11 +247,14 @@ docs/future/universal-hit-layer.md                         设计 + 验证账本
 
 ## 11. 交接检查清单
 
-- [ ] `./gradlew test` 全绿 —— 当前 **1002 项、12 skipped、0 failed**
-- [ ] 服务器自检 —— 当前 **36 PASS / 2 FAIL**（卧姿分区），属已知问题，不是环境坏
+- [ ] 全量 `./gradlew test` 全绿 —— 当前 **1002 项中 20 项因缺少 `KINETIC_AUDIO_FIXTURE_DIR` 失败，另有 1 项导出文件发现测试失败，12 项跳过**
+- [x] `com.kinetic.hitbox.*` 目标单测通过
+- [x] 服务器自检 —— 当前 **42 PASS / 0 FAIL**
+- [ ] 箭端到端伤害 —— 当前自检没有断言，箭也未移动，不能声称已验证
+- [ ] TaCZ Mixin 运行时注入与真实伤害链验证
 - [ ] 改任何判据前先做变异验证
-- [ ] 不要把 `/tmp/*.gradle` 当仓库内容
-- [ ] 提交前：工作树干净、无残留 `runServer` 进程（`ps aux | grep forgeserveruserdev`）
+- [ ] 使用 `gradle/dev/` 中已入库的 init 脚本
+- [ ] 提交前：工作树干净、无残留 `runServer` 进程
 
 ---
 
@@ -282,40 +273,22 @@ cf02a14 性能达标（ABAB 4000 组）
 
 ## 13. 接手后第一条命令序列（照抄执行）
 
-```bash
-# 1) 环境
-cd /home/admin/NS/kinetic && git checkout exp/hit-shape && git pull
-export LC_ALL=C.UTF-8 && source /home/admin/NS/gradle-env.sh
+```pwsh
+# 从项目根目录运行
+.\gradlew.bat test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache --tests "com.kinetic.hitbox.*"
 
-# 2) 确认基线：应输出 "1002 项、12 skipped、0 failed"
-./gradlew test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache
-
-# 3) 确认自检基线：应输出 36 个 PASS + 2 个 FAIL（卧姿分区），退出码 1
-KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 ./gradlew runServer \
-  --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle --no-build-cache
+$env:KINETIC_SELFTEST = "1"
+$env:KINETIC_SELFTEST_EXIT = "1"
+.\gradlew.bat runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle --no-build-cache
+Remove-Item Env:KINETIC_SELFTEST
+Remove-Item Env:KINETIC_SELFTEST_EXIT
 ```
 
-若第 2 步不是全绿，或第 3 步的 FAIL 不是那两条卧姿断言 → **先修环境，不要动业务代码**。
+全量测试需要外部音频夹具目录 `KINETIC_AUDIO_FIXTURE_DIR`；缺失时音频夹具用例会失败。若自检出现失败，先定位具体断言和运行环境，不要绕过门禁。
 
-## 14. 脚本说明（已入库，此处为参考）
+## 14. Init 脚本
 
-```bash
-# /tmp/no-collab.gradle —— 自检用：只留 KINETIC
-cat > /tmp/no-collab.gradle <<'EOF'
-allprojects {
-    configurations.matching { it.name == 'runtimeClasspath' }.configureEach { c ->
-        c.exclude group: 'maven.modrinth'
-        c.exclude group: 'curse.maven'
-        c.exclude group: 'top.theillusivec4.curios'
-        c.exclude group: 'libs'
-    }
-}
-EOF
-
-# /tmp/tacz-only2.gradle —— 带 TaCZ 自检：只留 TaCZ（并排除 19 个会崩的 modrinth 模组）
-# 关键点：c.exclude group: 'libs' / group: 'curse.maven'，
-#         再对 maven.modrinth 逐个 module 排除，除 timeless-and-classics-zero 外全排。
-```
+构建与自检直接使用 `gradle/dev/local-repo-init.gradle`、`gradle/dev/no-collab.gradle` 和 `gradle/dev/tacz-only.gradle`。这些脚本已入库，不需要另行生成临时副本。
 
 `local-repo-init.gradle` 的作用是把本地 m2 注册进 `repositories`，离线构建才找得到依赖；
-若缺失，先联网跑一次 `./gradlew build` 让 Gradle 缓存依赖。
+依赖缺失时先确认可用仓库目录已配置，再联网补齐 Gradle 缓存。

@@ -161,6 +161,18 @@ public final class ServerSelfTest {
                             e -> true, 0.0f);
             failed += check("正中射线仍然命中（证明没把玩家打成打不中）", centre != null);
 
+            var headAboveFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2);
+            var headAboveTo = new net.minecraft.world.phys.Vec3(0.5, 101.9, 3);
+            var headAboveBox = new AABB(headAboveFrom, headAboveTo).inflate(1.0);
+            boolean headAboveCandidate = level.getEntities(shooter, headAboveBox, e -> true).contains(player);
+            boolean headAboveAabbClip = aabb.clip(headAboveFrom, headAboveTo).isPresent();
+            var headAbove = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, headAboveFrom, headAboveTo, headAboveBox, e -> true, 0.0f);
+            failed += check("站姿头顶：候选在实体集合中且物理 AABB 外",
+                    headAboveCandidate && !headAboveAabbClip);
+            failed += check("站姿头顶：inflate=0 时仍由模型形状命中玩家",
+                    headAbove != null && headAbove.getEntity() == player);
+
             // 朝向：把玩家转 90°，同一条"厚度缝隙"射线应当改判为命中。
             // 缝隙沿世界 X 打、在 z 上偏 0.2；转 90° 后这条射线改为沿模型厚度方向穿过身体。
             // 若 mixin 没把朝向算进去，结果会和不转时一样（落空）——用它当判据。
@@ -303,6 +315,8 @@ public final class ServerSelfTest {
                 + " targetCandidate=" + headTargetCandidate + " vanillaAabbClip=" + headAabbClip
                 + " hit=" + (headOnly != null) + " part=" + headPart
                 + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
+        failed += check("卧姿头端：玩家进入候选集但射线在物理 AABB 外",
+                headTargetCandidate && !headAabbClip);
 
         var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.2, pz + 0.75);
         var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.2, pz + 0.75);
@@ -318,6 +332,8 @@ public final class ServerSelfTest {
                 + " targetCandidate=" + feetTargetCandidate + " vanillaAabbClip=" + feetAabbClip
                 + " hit=" + (feetOnly != null) + " part=" + feetPart
                 + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
+        failed += check("卧姿脚端：玩家进入候选集但射线在物理 AABB 外",
+                feetTargetCandidate && !feetAabbClip);
 
         log("卧姿诊断 lastProne=" + com.kinetic.hitbox.HitShapeProbe.lastProne
                 + " hit=" + com.kinetic.hitbox.HitShapeProbe.lastHit

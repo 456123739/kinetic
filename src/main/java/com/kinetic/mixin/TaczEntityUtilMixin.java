@@ -26,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * 这样最坏情况是"回到原版行为"，不会出现"形状说中了、TaCZ 却没算"的不一致，
  * 也不会因为形状略小而把本来能打中的子弹判掉——那正是用户要求避免的症状。
  *
- * <p><b>当前状态：未启用（未注册进 kinetic.mixins.json）。</b>
+ * <p>该可选 Mixin 已注册进 {@code kinetic.mixins.json}，但目前没有 TaCZ 运行时注入与端到端结果的验收记录。
  *
  * <p>P1-1 的处理（已修）：TaCZ 的 {@code getHitResult} 用的是
  * {@code HitboxHelper.getFixedBoundingBox(target, shooter)}——玩家箱按速度回退

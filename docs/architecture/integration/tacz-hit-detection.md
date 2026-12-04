@@ -1,6 +1,6 @@
 # TaCZ 玩家弹道命中链
 
-> 本页记录当前依赖版本中 TaCZ 的服务器命中链。玩家子弹命中继续使用 TaCZ 自己的 AABB 路径。离线几何原型与接入前置条件见[玩家受击箱实验计划](../../future/hit-shape.md)。
+> 本页记录当前依赖版本中 TaCZ 的服务器命中链。它与通用 [ProjectileUtil 玩家命中形状](projectile-hit-detection.md)是不同入口。TaCZ 有独立的可选命中适配，但其 TaCZ 运行时注入与行为尚未通过端到端验证；约束和后续验收见[玩家受击箱实验计划](../../future/hit-shape.md)。
 
 ## 当前 TaCZ 调用链
 
@@ -18,12 +18,12 @@
 
 徒步服务器玩家的 AABB 在当前非蹲伏条件下向上扩 `1/16` 格，再沿所选位移逐轴单侧扩张，最后整体平移 `(ServerHitboxOffset − 5) × displacement`，系数默认 `−2`。骑乘及其他目标有额外分支。历史箱与当前候选收集是独立条件。历史数据不包含 KINETIC 的骨骼姿态或身体区域。
 
-## KINETIC 边界与当前限制
+## KINETIC 接入与当前限制
 
-服务端已有玩家模型选择、catalog 内容身份与受控模型来源。模型几何定义以 render-target 数据块存储；但服务端当前没有将其转换为 hitbox 的运行时 owner，也没有与客户端 `ModelRenderTargetLoader` 对应的玩家骨骼姿态求值 owner，更不求值 KINETIC animation、controller 或 bones。当前动画同步不是逐骨骼、逐时刻的权威姿态快照。客户端绘制矩阵因此不能成为服务端 hitbox 输入。
+`kinetic.mixins.json` 注册了带 `@Pseudo` 的 `TaczEntityUtilMixin`。当 TaCZ 存在且目标方法匹配时，它在 `EntityUtil.getHitResult` 入口检查玩家目标；仅在玩家高度约 `1.8` 且速度平方不超过 `1.0E-4` 时，用内置 `2_steve` 静态形状检查当前射线。形状未命中时取消这次 TaCZ 命中；形状命中时让 TaCZ 继续运行其 AABB 窄相。非玩家、移动玩家、姿态不符、形状不可用或执行异常均交还 TaCZ 原路径。
 
-KINETIC 当前的 Mixin 配置和可选依赖门面没有 TaCZ 服务器命中接入，既不生成 OBB，也不改变 TaCZ 候选收集、历史 AABB、命中点或 headshot。完整实现前，所有玩家子弹命中保持 TaCZ 原有行为；服务端姿态来源与阻塞原因见[支持缺口](../../status/known-issues/animation.md#tacz-player-projectile-hit-detection)。
+该逻辑不重建 TaCZ 的历史 AABB、位移补偿或动画骨骼，也不能为模型 AABB 外的命中新增 TaCZ 候选。当前 TaCZ `EntityUtil` 版本的目标方法是否实际注入、在线伤害链是否符合预期，仍需带对应 TaCZ 依赖的服务器/双客户端验证；仅有源码和编译通过不表示该适配已获运行支持。客户端渲染矩阵不能作为服务端 hitbox 输入。
 
 ## 版本与验证边界
 
-`EntityKineticBullet`、`EntityUtil`、`HitboxHelper` 与 `TacHitResult` 是 TaCZ 内部实现，不是稳定 API。任何后续接入必须针对构建实际固定的 1.2.0-hotfix 构件核对候选收集、回溯样本、命中点和 headshot 全链路，并在可选依赖隔离下验证缺失/不匹配回退；只通过另一个 TaCZ 版本的编译或离线检查不能证明兼容。
+`EntityKineticBullet`、`EntityUtil`、`HitboxHelper` 与 `TacHitResult` 是 TaCZ 内部实现，不是稳定 API。后续若扩大适配范围，必须针对构建实际固定的 1.2.0-hotfix 构件核对候选收集、回溯样本、命中点和 headshot 全链路，并在可选依赖隔离下验证缺失/不匹配回退；只通过另一个 TaCZ 版本的编译或离线检查不能证明兼容。

@@ -21,21 +21,13 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
- * 把原版投射物的窄相位从"AABB 求交"换成"逐骨骼形状求交"。
+ * 将 ProjectileUtil 实体投射物命中路径中的玩家窄相替换为逐骨骼形状求交。
  *
- * <p>只对**站立且 inflate 为 0** 的玩家生效，其余一律走原版逻辑。这个范围是刻意的，
- * 由独立审查（2026-12）逼出来的：
- *
- * <ul>
- *   <li><b>非玩家必须继续走原版</b>：早先版本对非 Player 直接 {@code continue}，
- *       只要候选里出现玩家就只返回玩家——箭会穿过更近的僵尸、或隔着怪命中后面的玩家。</li>
- *   <li><b>inflate 必须生效</b>：原版对每个候选做 {@code getBoundingBox().inflate(inflate)}，
- *       箭走 6 参重载时 inflate=0.3。{@code HitRig} 现在把 inflate 加到每个盒的半尺寸上，
- *       与原版等价；忽略它会平白少 0.3 格判定，制造"打到模型却没伤害"。</li>
- *   <li><b>姿态必须匹配</b>：骨架只有站立一副，蹲下/游泳/骑乘高度不同时必须退回。</li>
- * </ul>
- *
- * <p>结论：本 mixin 是**保守收窄**，不追求覆盖率。任何拿不准的情况都交还原版。
+ * <p>入口按调用方法接管，不按投射物实体类型分支，因此原版投射物和通过该入口查询的模组投射物
+ * 共用同一处理。非玩家目标仍按原版 AABB 命中；姿态不支持时该玩家候选沿用原版 AABB。
+ * 形状构建失败或查询异常时，整次调用交还原版。
+ * 玩家物理 AABB 不作形状粗筛，因为受支持模型可延伸到它之外。HitRig 自身会先用整组形状 bounds
+ * 排除不相交的射线，再执行逐盒求交。
  */
 @Mixin(net.minecraft.world.entity.projectile.ProjectileUtil.class)
 public class ProjectileUtilMixin {
@@ -94,13 +86,9 @@ public class ProjectileUtilMixin {
                     }
                     continue;
                 }
-                // 粗筛：形状恒在（膨胀后的）AABB 内，所以 AABB 不中必然形状不中。
-                // 64 候选/发的场景里，绝大多数候选在这一步就被剔掉，
-                // 不必付坐标变换 + 逐盒求交的代价。
-                Optional<Vec3> coarse = candidateBox.clip(start, end);
-                if (coarse.isEmpty()) {
-                    continue;
-                }
+                // 不能用玩家物理 AABB 做形状粗筛：卧姿模型会沿身体轴伸出实体箱，
+                // 站姿模型头顶也可能高于实体箱。HitRig.raycastSegment 先用形状自身
+                // 的保守 bounds 筛掉远离模型的射线，再执行逐盒求交。
                 HitRig rig = kinetic$rig();
                 if (rig == null || !rig.isBuilt()) {
                     return; // 形状不可用：整体交还原版

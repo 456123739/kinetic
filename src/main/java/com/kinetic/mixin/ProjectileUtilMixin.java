@@ -65,6 +65,13 @@ public class ProjectileUtilMixin {
                 if (!(candidate instanceof Player player)) {
                     continue;
                 }
+                // 姿态守卫：形状层现在只有"站立"这一副骨架。
+                // 蹲下/游泳/爬行时玩家包围盒高度不是 1.8，若继续用站立形状，
+                // 就会出现"趴着的人顶着站立的箱子"——打到空气也算中，正是要消灭的症状。
+                // 这种情况下整个方法退回原版，宁可粗糙也不能错。
+                if (!kinetic$matchesStanding(player)) {
+                    return;
+                }
                 anyPlayer = true;
                 Vec3 localStart = kinetic$toLocal(player, start);
                 Vec3 localEnd = kinetic$toLocal(player, end);
@@ -99,6 +106,12 @@ public class ProjectileUtilMixin {
         } catch (Throwable t) {
             // 形状层出任何问题都不该让射击失效：退回原版。
         }
+    }
+
+    /** 玩家当前姿态是否与"站立"骨架相符（高度 1.8）。 */
+    @Unique
+    private static boolean kinetic$matchesStanding(Player player) {
+        return Math.abs(player.getBbHeight() - 1.8D) < 0.01D;
     }
 
     @Unique

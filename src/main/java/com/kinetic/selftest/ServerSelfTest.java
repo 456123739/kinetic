@@ -154,6 +154,22 @@ public final class ServerSelfTest {
 
             player.setYBodyRot(0.0f);
             player.setYRot(0.0f);
+
+            // 姿态守卫：蹲下时包围盒高度不是 1.8，必须退回原版 AABB，
+            // 否则会出现"蹲着的人顶着站立的箱子"（打到空气也算中）。
+            player.setPose(net.minecraft.world.entity.Pose.CROUCHING);
+            failed += check("蹲下后包围盒变矮（实际 "
+                    + String.format("%.2f", player.getBbHeight()) + "）",
+                    player.getBbHeight() < 1.7);
+            net.minecraft.world.phys.EntityHitResult crouched =
+                    net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                            level, shooter, from, to, new AABB(from, to).inflate(1.0),
+                            e -> true, 0.3f);
+            boolean vanillaCrouch = player.getBoundingBox().inflate(0.3)
+                    .clip(from, to).isPresent();
+            failed += check("蹲下时退回原版（形状结果与 AABB 结果一致）",
+                    (crouched != null) == vanillaCrouch);
+            player.setPose(net.minecraft.world.entity.Pose.STANDING);
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
             failed++;

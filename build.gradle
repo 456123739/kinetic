@@ -300,6 +300,9 @@ dependencies {
     // sha1 32af2ec6ca6d30678e29fa8e632c35123a2971ac）。68 MB，不随仓库 vendored：
     // 联网时由 Modrinth maven 解析；受限网络下把同一构件放进 local-m2（已在 init-local-m2.gradle 注册）。
     collabImplementation "maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix"
+    // FG6 的 modRuntimeOnly 会对模组 jar 做 SRG→开发名重映射；collabImplementation 只用于编译，
+    // 运行期仍需这里单独声明，否则 TaCZ 的 mixin 会报 "@Shadow field f_9743_ was not located"。
+    modRuntimeOnly "maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix"
 
     // swem 需要
     collabImplementation "curse.maven:playeranimator-658587:4587214"

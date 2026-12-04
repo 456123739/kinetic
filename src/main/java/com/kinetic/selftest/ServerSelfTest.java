@@ -134,6 +134,15 @@ public final class ServerSelfTest {
                             e -> true, 0.0f);
             failed += check("接上形状层后同一射线落空（证明 mixin 生效）", shaped == null);
 
+            // 膨胀语义：原版箭走 inflate=0.3。同一条 z 偏 0.2 的射线在膨胀后应当命中——
+            // 这正是上一版把 bug 当预期的地方（当时用 0.3 断言落空）。
+            net.minecraft.world.phys.EntityHitResult inflated =
+                    net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                            level, shooter, from, to, new AABB(from, to).inflate(1.0),
+                            e -> true, 0.3f);
+            failed += check("inflate=0.3 时同一条射线命中（膨胀生效，箭不会少判）",
+                    inflated != null);
+
             var mid = new net.minecraft.world.phys.Vec3(0.5, 101.0, -2);
             var midTo = new net.minecraft.world.phys.Vec3(0.5, 101.0, 3);
             net.minecraft.world.phys.EntityHitResult centre =

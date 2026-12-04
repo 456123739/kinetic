@@ -19,6 +19,8 @@ public final class HitRig {
     private final RigTemplate template;
     private final double[] bounds = new double[6];
 
+    /** 当前查询的膨胀量（原版 AABB.inflate 的等价物）。0 表示精确形状。 */
+    private double inflate;
     private double hitT;
     private int hitBox;
     private HitPart hitPart;
@@ -261,6 +263,28 @@ public final class HitRig {
      */
     public boolean raycastSegment(double ox, double oy, double oz,
                                   double ex, double ey, double ez) {
+        return raycastSegment(ox, oy, oz, ex, ey, ez, 0.0);
+    }
+
+    /**
+     * 带膨胀的线段求交。
+     *
+     * <p>原版投射物对候选实体做 {@code getBoundingBox().inflate(inflate)} 再 clip，
+     * 箭走 6 参重载时 inflate=0.3。形状层必须提供等价能力，否则接上形状后会比原版
+     * 少判 0.3 格，直接制造"打到模型却没伤害"。
+     */
+    public boolean raycastSegment(double ox, double oy, double oz,
+                                  double ex, double ey, double ez, double inflateAmount) {
+        this.inflate = Math.max(0.0, inflateAmount);
+        try {
+            return raycastSegmentInternal(ox, oy, oz, ex, ey, ez);
+        } finally {
+            this.inflate = 0.0;
+        }
+    }
+
+    private boolean raycastSegmentInternal(double ox, double oy, double oz,
+                                           double ex, double ey, double ez) {
         double dx = ex - ox;
         double dy = ey - oy;
         double dz = ez - oz;
@@ -369,7 +393,10 @@ public final class HitRig {
         double r00 = data[b + 3], r01 = data[b + 4], r02 = data[b + 5];
         double r10 = data[b + 6], r11 = data[b + 7], r12 = data[b + 8];
         double r20 = data[b + 9], r21 = data[b + 10], r22 = data[b + 11];
-        double hx = data[b + 12], hy = data[b + 13], hz = data[b + 14];
+        // 半尺寸加上本次查询的膨胀量：等价于原版 AABB.inflate()。
+        double hx = data[b + 12] + inflate;
+        double hy = data[b + 13] + inflate;
+        double hz = data[b + 14] + inflate;
 
         // 把射线搬进盒自己的坐标系：Rᵀ·(o−c) 与 Rᵀ·d，长度不变，因此 t 仍是世界距离。
         double mx = ox - cx;

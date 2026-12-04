@@ -29,9 +29,9 @@ import java.util.function.Predicate;
  * <ul>
  *   <li><b>非玩家必须继续走原版</b>：早先版本对非 Player 直接 {@code continue}，
  *       只要候选里出现玩家就只返回玩家——箭会穿过更近的僵尸、或隔着怪命中后面的玩家。</li>
- *   <li><b>inflate &gt; 0 必须走原版</b>：原版对每个候选做 {@code getBoundingBox().inflate(inflate)}，
- *       箭走 6 参重载时 inflate=0.3。形状层没有"膨胀"能力，忽略它会平白少 0.3 格判定，
- *       正好制造"打到模型却没伤害"。宁可不接管，也不能改判成更严格。</li>
+ *   <li><b>inflate 必须生效</b>：原版对每个候选做 {@code getBoundingBox().inflate(inflate)}，
+ *       箭走 6 参重载时 inflate=0.3。{@code HitRig} 现在把 inflate 加到每个盒的半尺寸上，
+ *       与原版等价；忽略它会平白少 0.3 格判定，制造"打到模型却没伤害"。</li>
  *   <li><b>姿态必须匹配</b>：骨架只有站立一副，蹲下/游泳/骑乘高度不同时必须退回。</li>
  * </ul>
  *
@@ -50,10 +50,7 @@ public class ProjectileUtilMixin {
     private static void kinetic$shapeAwareHitResult(Level level, Entity shooter, Vec3 start, Vec3 end,
                                                     AABB box, Predicate<Entity> filter, float inflate,
                                                     CallbackInfoReturnable<EntityHitResult> cir) {
-        // inflate > 0：形状层无法膨胀，交给原版，避免少判 0.3 格。
-        if (inflate > 0.0F) {
-            return;
-        }
+        // inflate 现在由 HitRig 支持（半尺寸 + inflate），语义与原版 AABB.inflate 一致。
         try {
             Entity bestEntity = null;
             Vec3 bestHit = null;
@@ -94,7 +91,7 @@ public class ProjectileUtilMixin {
                 Vec3 localEnd = kinetic$toLocal(player, end);
                 Vec3 worldHit = null;
                 if (rig.raycastSegment(localStart.x, localStart.y, localStart.z,
-                        localEnd.x, localEnd.y, localEnd.z)) {
+                        localEnd.x, localEnd.y, localEnd.z, inflate)) {
                     Vec3 localHit = localStart.add(
                             localEnd.subtract(localStart).scale(rig.hitT()));
                     worldHit = kinetic$toWorld(player, localHit.x, localHit.y, localHit.z);

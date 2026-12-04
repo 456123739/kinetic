@@ -350,13 +350,15 @@ public final class ServerSelfTest {
             HitRig warm = wb.rebuild();
             warm.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
         }
+        // 生产路径现在缓存骨架（见 ProjectileUtilMixin.kinetic$rig），
+        // 热路径只剩射线求交，所以这里测的也必须是"缓存后每发"的成本。
+        HitRigBuilder pb = new HitRigBuilder(tpl);
+        pb.reset();
+        HitRig rig = pb.rebuild();
         int iterations = 20_000;
         int hits = 0;
         long t0 = System.nanoTime();
         for (int i = 0; i < iterations; i++) {
-            HitRigBuilder pb = new HitRigBuilder(tpl);
-            pb.reset();
-            HitRig rig = pb.rebuild();
             if (rig.raycastSegment(0, 1.0, -3, 0, 1.0, 3)) {
                 hits++;
             }

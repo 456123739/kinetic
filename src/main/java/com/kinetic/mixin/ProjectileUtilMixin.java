@@ -44,6 +44,8 @@ public class ProjectileUtilMixin {
     private static RigTemplate kinetic$template;
     @Unique
     private static boolean kinetic$templateFailed;
+    @Unique
+    private static HitRig kinetic$rig;
 
     @Inject(method = "getEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;F)Lnet/minecraft/world/phys/EntityHitResult;",
             at = @At("HEAD"), cancellable = true)
@@ -191,22 +193,35 @@ public class ProjectileUtilMixin {
                 player.getZ() + x * sin + lz * cos);
     }
 
+    /**
+     * 缓存的骨架。姿态固定（站立、无动画），所以只需要构建一次。
+     *
+     * <p>此前每次查询都 {@code new HitRigBuilder + rebuild}（约 15 KB/次），
+     * 8 发 × 多候选把它推到 tick 的 0.2% 以上。缓存后热路径只剩射线求交。
+     *
+     * <p><b>线程约束</b>：{@code HitRig} 内部用可变字段保存命中结果，只能顺序复用。
+     * 服务端的投射物命中检测跑在主线程，满足这个前提；若将来要在并行线程查询，
+     * 必须改回每次新建或改为无状态 API。
+     */
     @Unique
     private static HitRig kinetic$rig() {
         if (kinetic$templateFailed) {
             return null;
         }
-        if (kinetic$template == null) {
-            kinetic$template = BuiltinRig.baked();
+        if (kinetic$rig == null) {
             if (kinetic$template == null) {
-                kinetic$templateFailed = true;
-                return null;
+                kinetic$template = BuiltinRig.baked();
+                if (kinetic$template == null) {
+                    kinetic$templateFailed = true;
+                    return null;
+                }
             }
+            // 必须 reset()：builder 的 euler 初值全 0，不 reset 会丢掉骨骼的静止旋转
+            // （内置模型 DownBody -1.9°、双腿 ±1.9°），得到的不是生产形状。（独立审查 1.5）
+            HitRigBuilder builder = new HitRigBuilder(kinetic$template);
+            builder.reset();
+            kinetic$rig = builder.rebuild();
         }
-        // 必须 reset()：builder 的 euler 初值全 0，不 reset 会丢掉骨骼的静止旋转
-        // （内置模型 DownBody -1.9°、双腿 ±1.9°），得到的不是生产形状。（独立审查 1.5）
-        HitRigBuilder builder = new HitRigBuilder(kinetic$template);
-        builder.reset();
-        return builder.rebuild();
+        return kinetic$rig;
     }
 }

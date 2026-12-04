@@ -71,8 +71,11 @@ public class ProjectileUtilMixin {
                     }
                     continue;
                 }
-                boolean prone = kinetic$isProne(player);
-                if (!prone && !kinetic$matchesStanding(player)) {
+                // 卧姿分支已停用：独立审查 1.2 指出 X 轴方向反了（得到的是向后+下沉的体，
+                // 头在玩家背后、半埋地下），且缺 RigPoses.lying 的居中/抬升。
+                // 在修好并补上"可见头部命中 HEAD + 背后空气落空"断言前，一律退回原版。
+                boolean prone = false;
+                if (!kinetic$matchesStanding(player)) {
                     Optional<Vec3> vanilla = candidateBox.clip(start, end);
                     if (vanilla.isPresent()) {
                         double d = start.distanceToSqr(vanilla.get());
@@ -101,9 +104,10 @@ public class ProjectileUtilMixin {
                     Vec3 dir = len < 1e-9 ? delta : delta.scale(1.0 / len);
                     Vec3 localHit = localStart.add(dir.scale(rig.hitT()));
                     worldHit = kinetic$toWorld(player, localHit.x, localHit.y, localHit.z, prone);
-                } else if (rig.contains(localStart.x, localStart.y, localStart.z)) {
-                    worldHit = start;
                 }
+                // 不再用 contains 回退：原版 AABB.clip 在起点位于盒内时返回 empty，
+                // 这里凭空造一个 d=0 的贴脸命中，会让穿透中的箭每 tick 命中一次（重复伤害）。
+                // （独立审查 1.3）
                 if (worldHit == null) {
                     continue;
                 }
@@ -199,6 +203,10 @@ public class ProjectileUtilMixin {
                 return null;
             }
         }
-        return new HitRigBuilder(kinetic$template).rebuild();
+        // 必须 reset()：builder 的 euler 初值全 0，不 reset 会丢掉骨骼的静止旋转
+        // （内置模型 DownBody -1.9°、双腿 ±1.9°），得到的不是生产形状。（独立审查 1.5）
+        HitRigBuilder builder = new HitRigBuilder(kinetic$template);
+        builder.reset();
+        return builder.rebuild();
     }
 }

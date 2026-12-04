@@ -221,8 +221,13 @@ public final class HitRig {
             return false;
         }
         if (!overlapsSweep(ox, oy, oz, dx, dy, dz, maxT)) {
-            clearHit();
-            return false;
+            // 早退必须考虑膨胀：bounds 是未膨胀的整组包围盒，
+            // 射线若从"盒外但在膨胀壳内"经过，这里会直接判空，
+            // 让 inflate 在那条带上完全失效（独立审查 2.1）。
+            if (inflate <= 0.0 || !overlapsSweepInflated(ox, oy, oz, dx, dy, dz, maxT)) {
+                clearHit();
+                return false;
+            }
         }
         // 形状级"起点在内"必须整组判空，不能只靠单盒的 tmin>0：
         // 盒与盒是重叠的，起点在躯干盒里、射线仍可能从前臂盒的"外面"进入它，
@@ -373,14 +378,27 @@ public final class HitRig {
     }
 
     /** 形状是否与射线扫过的线段有包围盒交集：整条射线擦过去时直接跳过所有盒。 */
+    /** 与 overlapsSweep 相同，但包围盒先按 inflate 扩张（旋转盒最坏延伸 sqrt(3)·inflate）。 */
+    private boolean overlapsSweepInflated(double ox, double oy, double oz,
+                                          double dx, double dy, double dz, double maxT) {
+        double pad = inflate * 1.7320508075688772 + 1e-9;
+        return overlapsSweepPadded(ox, oy, oz, dx, dy, dz, maxT, pad);
+    }
+
     private boolean overlapsSweep(double ox, double oy, double oz,
                                   double dx, double dy, double dz, double maxT) {
+        return overlapsSweepPadded(ox, oy, oz, dx, dy, dz, maxT, 0.0);
+    }
+
+    private boolean overlapsSweepPadded(double ox, double oy, double oz,
+                                        double dx, double dy, double dz, double maxT,
+                                        double pad) {
         double ex = ox + dx * maxT;
         double ey = oy + dy * maxT;
         double ez = oz + dz * maxT;
-        return Math.max(ox, ex) >= bounds[0] && Math.min(ox, ex) <= bounds[3]
-                && Math.max(oy, ey) >= bounds[1] && Math.min(oy, ey) <= bounds[4]
-                && Math.max(oz, ez) >= bounds[2] && Math.min(oz, ez) <= bounds[5];
+        return Math.max(ox, ex) >= bounds[0] - pad && Math.min(ox, ex) <= bounds[3] + pad
+                && Math.max(oy, ey) >= bounds[1] - pad && Math.min(oy, ey) <= bounds[4] + pad
+                && Math.max(oz, ez) >= bounds[2] - pad && Math.min(oz, ez) <= bounds[5] + pad;
     }
 
     /** 方向分量小于这个值就当作与轴平行。 */

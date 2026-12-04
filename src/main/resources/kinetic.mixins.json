@@ -32,7 +32,6 @@
     "ConnectionMixin",
     "ProjectileEntityMixin",
     "ServerPlayerMixin",
-    "ProjectileUtilMixin",
-    "TaczEntityUtilMixin"
+    "ProjectileUtilMixin"
   ]
 }

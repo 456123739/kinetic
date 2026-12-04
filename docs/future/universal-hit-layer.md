@@ -154,7 +154,7 @@ mixin 里调 `RigPoses.lying` 不会抛错、不会崩溃，只是产出的骨�
 |---|---|
 | 玩家受击伤害结算 | 无头服务器无法构造可受伤的玩家：`ServerPlayer` 无 connection 会 NPE，`FakePlayer.hurt()` 不接受伤害 |
 | 躺姿（趴下/游泳） | `bakePerCube` 把盒子烘进**静止世界空间**，纯变换骨骼（`Root`/`MAllBody`/`AllBody`，0 立方体）被丢弃；`RigPoses.lying` 调 `rotate("MAllBody")` 因此是空操作。姿态必须在**烘焙之前**应用到骨骼树 |
-| TaCZ | P1-1 未修（"只删不减"实为 `形状 ∩ TaCZ AABB`，移动目标会被误删）；且第三方附属（slashblade/superbwarfare）各自 mixin 崩溃，无法搭出可加载 TaCZ 的最小运行时 |
+| TaCZ | **mixin 已停用**（未注册进 `kinetic.mixins.json`）。P1-1 未修："只删不减"实为 `形状 ∩ TaCZ AABB`，而 TaCZ 的玩家箱会按速度回退（`move(velocity.scale(-5.0))`）、移动时有历史 AABB 与向上偏移，用静止形状去判会**大量误删**移动目标的命中——比不启用更糟。且第三方附属（slashblade/superbwarfare）各自 mixin 崩溃，搭不出可加载 TaCZ 的最小运行时 |
 | 近战 | 主动放弃：客户端 `Entity#pick` 选目标、服务端只校验距离；服务端改用形状会制造"打到模型却没伤害" |
 
 ### 躺姿的正确修复路径
@@ -176,3 +176,20 @@ rotation/pivot，不读骨骼级 rotation**。给 `Root` 加 90° 后再烘焙�
 - 烘焙后对盒子做全局旋转合成（中心绕枢轴旋转 + 每盒 3×3 旋转左乘）。
 
 这条由 `ProneBakeTest`（当前 `@Disabled`）作为规格守着：实现正确后它会自动变绿。
+
+## 九、卧姿实现（第 19 轮，已验证）
+
+不走"重新烘焙一副趴下骨架"的路——第 18 轮已证明 `bakePerCube` 只读立方体自身的
+rotation/pivot，改骨骼表无效。
+
+改为**变换射线**：卧姿等价于站立几何绕 X 轴转 90°，因此在 `toLocal` 里追加
+`Rx(-90)` 逆变换、`toWorld` 里追加 `Rx(+90)` 正变换即可，几何与烘焙完全不动。
+
+判据（自检通过）：
+```
+卧姿 y=1.5 射线：站立=true 卧姿=false
+```
+必须有"站立命中"那一半作对照——单看"卧姿落空"会与"玩家根本不在射线上"混淆。
+
+已知近似：未做 `RigPoses.lying` 的身体居中，游泳时身体从脚底往前伸而非绕实体中心展开。
+`ProneBakeTest` 仍 `@Disabled` 作为精确版的规格。

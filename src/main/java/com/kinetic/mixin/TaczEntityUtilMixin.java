@@ -26,11 +26,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * 这样最坏情况是"回到原版行为"，不会出现"形状说中了、TaCZ 却没算"的不一致，
  * 也不会因为形状略小而把本来能打中的子弹判掉——那正是用户要求避免的症状。
  *
- * <p>用 {@code @Pseudo} + 字符串 target：未安装 TaCZ 时这条 mixin 完全不生效，
- * 不会让服务端起不来。
+ * <p><b>当前状态：未启用（未注册进 kinetic.mixins.json）。</b>
+ *
+ * <p>已知缺陷 P1-1：TaCZ 的 {@code getHitResult} 取的是
+ * {@code HitboxHelper.getFixedBoundingBox(target, shooter)}——玩家箱会按速度回退
+ * （{@code move(velocity.scale(-5.0))}），移动时还有历史 AABB 与向上偏移。
+ * 本 mixin 却用 {@code player.position()} 的当前静止形状去判，结果是对移动中的玩家
+ * **大量误删** TaCZ 本来能命中的子弹。所谓"最坏回到原版"是错的，只会更少命中。
+ *
+ * <p>启用前必须：把形状查询对齐到与 TaCZ 相同的参考系（同样的速度回退/历史 AABB），
+ * 或在 TaCZ 的 AABB 命中前提下只做"形状与该 AABB 的交集仍非空"的弱校验，
+ * 并搭出能加载 TaCZ 的最小运行时做端到端验证。
  */
 @Pseudo
 @Mixin(targets = "com.tacz.guns.util.EntityUtil")
+// ⚠️ 未注册进 kinetic.mixins.json：本 mixin 有未修的 P1 缺陷（见类注释），
+// 启用会**减少**对移动目标的命中，比不启用更糟。修好并端到端验证后再注册。
 public class TaczEntityUtilMixin {
 
     @Unique

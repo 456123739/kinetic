@@ -351,14 +351,20 @@ public final class ServerSelfTest {
             warm.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
         }
         int iterations = 20_000;
+        int hits = 0;
         long t0 = System.nanoTime();
         for (int i = 0; i < iterations; i++) {
             HitRigBuilder pb = new HitRigBuilder(tpl);
             pb.reset();
             HitRig rig = pb.rebuild();
-            rig.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
+            if (rig.raycastSegment(0, 1.0, -3, 0, 1.0, 3)) {
+                hits++;
+            }
         }
         double nsPerShot = (System.nanoTime() - t0) / (double) iterations;
+        // 没有命中计数时，JIT 可以把整个循环当死代码消除，测出来的"快"毫无意义
+        // （独立审查 3.5）。这条同时保证形状在测量期间确实工作。
+        failed += check("性能测量期间每次都命中（防止 JIT 消除循环）", hits == iterations);
         // 8 发/ tick；tick 预算 50 ms（20 TPS）。
         double pctOfTick = nsPerShot * 8 / 50_000_000.0 * 100.0;
         log(String.format("性能 单发=%.2f µs，8 发=%.2f µs，占 tick %.4f%%",

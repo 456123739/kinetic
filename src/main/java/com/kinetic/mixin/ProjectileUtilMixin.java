@@ -216,9 +216,10 @@ public class ProjectileUtilMixin {
         double ly = y;
         double lz = z;
         if (prone) {
-            // 正向映射：站立模型坐标 → 趴姿局部（toLocal 的严格逆）
-            ly = 0.25 - z;
-            lz = y - 0.9;
+            double[] tmp = kinetic$scratch3();
+            com.kinetic.hitbox.ProneTransform.standingToProne(x, y, z, tmp);
+            ly = tmp[1];
+            lz = tmp[2];
         }
         double yaw = -Math.toRadians(180.0 - player.yBodyRot);
         double cos = Math.cos(yaw);
@@ -243,13 +244,8 @@ public class ProjectileUtilMixin {
             out[2] = yz;
             return;
         }
-        // 卧姿映射（与 RigPoses.lying + 居中/抬升一致）：
-        //   站立点 (sx,sy,sz) → 趴姿局部 (sx, 0.25 - sz, sy - 0.9)
-        // 即：绕 X 放平（头朝 +Z）、身体抬到 y≈0.25、沿 Z 居中（±0.9）。
-        // 这里做的是**逆映射**：趴姿局部 → 站立模型坐标，供站姿骨架求交。
-        out[0] = yx;
-        out[1] = yz + 0.9;
-        out[2] = 0.25 - yy;
+        // 复用 ProneTransform（有往返一致性单测），避免 mixin 里再维护一份相同公式。
+        com.kinetic.hitbox.ProneTransform.proneToStanding(yx, yy, yz, out);
     }
 
     @Unique

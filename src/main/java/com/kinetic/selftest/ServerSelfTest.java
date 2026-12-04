@@ -181,9 +181,24 @@ public final class ServerSelfTest {
             failed += check("蹲下时原版 AABB 确实命中（对照有效）", vanillaCrouch);
             failed += check("蹲下时退回原版（形状结果与 AABB 结果一致）",
                     (crouched != null) == vanillaCrouch);
+            // 卧姿：站立几何绕 X 放平后，原本在 y=1.5 的射线应当落空。
+            // 同一条射线在站立时命中、卧姿时落空，才能证明姿态真的改变了判定。
+            var proneRayFrom = new net.minecraft.world.phys.Vec3(-2, 101.5, 0.5);
+            var proneRayTo = new net.minecraft.world.phys.Vec3(3, 101.5, 0.5);
+            boolean standHigh = net.minecraft.world.entity.projectile.ProjectileUtil
+                    .getEntityHitResult(level, shooter, proneRayFrom, proneRayTo,
+                            new AABB(proneRayFrom, proneRayTo).inflate(1.0), e -> true, 0.0f) != null;
+            player.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+            player.setSwimming(true);
+            boolean proneHigh = net.minecraft.world.entity.projectile.ProjectileUtil
+                    .getEntityHitResult(level, shooter, proneRayFrom, proneRayTo,
+                            new AABB(proneRayFrom, proneRayTo).inflate(1.0), e -> true, 0.0f) != null;
+            log("卧姿 y=1.5 射线：站立=" + standHigh + " 卧姿=" + proneHigh);
+            failed += check("站立时 y=1.5 命中（对照有效）", standHigh);
+            failed += check("卧姿时同一条射线落空（姿态生效）", !proneHigh);
+            player.setSwimming(false);
             player.setPose(net.minecraft.world.entity.Pose.STANDING);
 
-            player.setPose(net.minecraft.world.entity.Pose.STANDING);
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
             failed++;

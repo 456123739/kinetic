@@ -71,7 +71,8 @@ public class ProjectileUtilMixin {
                     }
                     continue;
                 }
-                if (!kinetic$matchesStanding(player)) {
+                boolean prone = kinetic$isProne(player);
+                if (!prone && !kinetic$matchesStanding(player)) {
                     Optional<Vec3> vanilla = candidateBox.clip(start, end);
                     if (vanilla.isPresent()) {
                         double d = start.distanceToSqr(vanilla.get());
@@ -87,14 +88,14 @@ public class ProjectileUtilMixin {
                 if (rig == null || !rig.isBuilt()) {
                     return; // 形状不可用：整体交还原版
                 }
-                Vec3 localStart = kinetic$toLocal(player, start);
-                Vec3 localEnd = kinetic$toLocal(player, end);
+                Vec3 localStart = kinetic$toLocal(player, start, prone);
+                Vec3 localEnd = kinetic$toLocal(player, end, prone);
                 Vec3 worldHit = null;
                 if (rig.raycastSegment(localStart.x, localStart.y, localStart.z,
                         localEnd.x, localEnd.y, localEnd.z, inflate)) {
                     Vec3 localHit = localStart.add(
                             localEnd.subtract(localStart).scale(rig.hitT()));
-                    worldHit = kinetic$toWorld(player, localHit.x, localHit.y, localHit.z);
+                    worldHit = kinetic$toWorld(player, localHit.x, localHit.y, localHit.z, prone);
                 } else if (rig.contains(localStart.x, localStart.y, localStart.z)) {
                     worldHit = start;
                 }
@@ -112,6 +113,14 @@ public class ProjectileUtilMixin {
         } catch (Throwable t) {
             // 任何异常都不干预，保持原版行为
         }
+    }
+
+    /** 趴下/游泳：用"站立几何绕 X 放平"的等效姿态。 */
+    @Unique
+    private static boolean kinetic$isProne(Player player) {
+        return player.isSwimming()
+                || player.getPose() == net.minecraft.world.entity.Pose.SWIMMING
+                || player.getPose() == net.minecraft.world.entity.Pose.FALL_FLYING;
     }
 
     /** 姿态是否与"站立"骨架相符：高度 1.8，且没有骑乘/爬梯/游泳/趴下。 */
@@ -132,22 +141,42 @@ public class ProjectileUtilMixin {
      * 早先写成 {@code -yBodyRot} 是镜像错误，只在 0/90/180/270 上碰巧重合。
      */
     @Unique
-    private static Vec3 kinetic$toLocal(Player player, Vec3 world) {
+    private static Vec3 kinetic$toLocal(Player player, Vec3 world, boolean prone) {
         Vec3 relative = world.subtract(player.position());
         double yaw = Math.toRadians(180.0 - player.yBodyRot);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
-        return new Vec3(relative.x * cos - relative.z * sin, relative.y,
+        Vec3 yawed = new Vec3(relative.x * cos - relative.z * sin, relative.y,
                 relative.x * sin + relative.z * cos);
+        if (!prone) {
+            return yawed;
+        }
+        // 卧姿 = 站立几何绕 X 轴转 90°。对射线做逆变换比重新烘焙盒子更简单可靠
+        // （bakePerCube 只读立方体 rotation，改骨骼表无效——第 18 轮已证）。
+        double a = Math.toRadians(90.0);
+        double ca = Math.cos(a);
+        double sa = Math.sin(a);
+        // 逆旋转 Rx(-90)
+        return new Vec3(yawed.x, yawed.y * ca + yawed.z * sa, -yawed.y * sa + yawed.z * ca);
     }
 
     @Unique
-    private static Vec3 kinetic$toWorld(Player player, double x, double y, double z) {
+    private static Vec3 kinetic$toWorld(Player player, double x, double y, double z, boolean prone) {
+        double ly = y;
+        double lz = z;
+        if (prone) {
+            double a = Math.toRadians(90.0);
+            double ca = Math.cos(a);
+            double sa = Math.sin(a);
+            // 正向 Rx(+90)
+            ly = y * ca - z * sa;
+            lz = y * sa + z * ca;
+        }
         double yaw = Math.toRadians(180.0 - player.yBodyRot);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
-        return new Vec3(player.getX() + x * cos - z * sin, player.getY() + y,
-                player.getZ() + x * sin + z * cos);
+        return new Vec3(player.getX() + x * cos - lz * sin, player.getY() + ly,
+                player.getZ() + x * sin + lz * cos);
     }
 
     @Unique

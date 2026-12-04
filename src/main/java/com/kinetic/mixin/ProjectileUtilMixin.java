@@ -107,6 +107,7 @@ public class ProjectileUtilMixin {
                 kinetic$toLocal(player, end, prone, le);
                 Vec3 worldHit = null;
                 if (rig.raycastSegment(ls[0], ls[1], ls[2], le[0], le[1], le[2], inflate)) {
+                    com.kinetic.hitbox.HitShapeProbe.lastPart = rig.hitPart();
                     // hitT 是**世界距离**（raycast 内部用归一化方向 + maxT=长度），
                     // 不是 0..1 的比例。拿它乘整条 delta 会把命中点甩到射线外
                     // （实测 yaw45 时 z=9.5，远超射线终点 3）。
@@ -131,6 +132,7 @@ public class ProjectileUtilMixin {
                 // 这里凭空造一个 d=0 的贴脸命中，会让穿透中的箭每 tick 命中一次（重复伤害）。
                 // （独立审查 1.3）
                 if (worldHit == null) {
+                    com.kinetic.hitbox.HitShapeProbe.lastPart = null;
                     continue;
                 }
                 double d = start.distanceToSqr(worldHit);

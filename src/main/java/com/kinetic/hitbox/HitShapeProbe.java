@@ -1,0 +1,19 @@
+package com.kinetic.hitbox;
+
+/**
+ * 供自检读取"最近一次形状命中的分区"。
+ *
+ * <p>为什么需要：{@code EntityHitResult} 只带实体与坐标，不带分区。
+ * 而内置模型前后近似对称，仅靠几何位置无法区分"头朝前"还是"头朝后"——
+ * 只有分区（HEAD/BODY）会随方向翻转而互换，所以必须把分区暴露出来做断言。
+ *
+ * <p>仅服务端命中检测线程写入，自检在同一线程读取。
+ */
+public final class HitShapeProbe {
+
+    /** 最近一次命中的分区；未命中为 null。 */
+    public static volatile HitPart lastPart;
+
+    private HitShapeProbe() {
+    }
+}

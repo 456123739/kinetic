@@ -267,6 +267,31 @@ public final class ServerSelfTest {
         log("卧姿 背后空气命中=" + (airHit != null));
         failed += check("卧姿：背后空气必须落空（方向正确性）", airHit == null);
 
+        // 2.5) 分区判据：翻转映射会让这两条互换，因此能测出前后方向。
+        //      沿 X 打，只穿过一端，避免"从头穿到尾"总是先打到脚。
+        var headOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.25, pz - 0.9);
+        var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 0.9);
+        com.kinetic.hitbox.HitShapeProbe.lastPart = null;
+        var headOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                level, shooter, headOnlyFrom, headOnlyTo,
+                new AABB(headOnlyFrom, headOnlyTo).inflate(1.0), e -> true, 0.0f);
+        var headPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
+
+        var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.15, pz + 0.9);
+        var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.15, pz + 0.9);
+        com.kinetic.hitbox.HitShapeProbe.lastPart = null;
+        var feetOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                level, shooter, feetOnlyFrom, feetOnlyTo,
+                new AABB(feetOnlyFrom, feetOnlyTo).inflate(1.0), e -> true, 0.0f);
+        var feetPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
+
+        log("卧姿 头部端命中=" + (headOnly != null) + "/" + headPart
+                + "  脚端命中=" + (feetOnly != null) + "/" + feetPart);
+        failed += check("卧姿：头端必须判 HEAD（翻转映射会变成 BODY）",
+                headOnly != null && headPart == com.kinetic.hitbox.HitPart.HEAD);
+        failed += check("卧姿：脚端必须判 BODY（翻转映射会变成 HEAD）",
+                feetOnly != null && feetPart == com.kinetic.hitbox.HitPart.BODY);
+
         // 3) 同一站立射线在趴姿下落空
         var proneHigh = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, standFrom, standTo,

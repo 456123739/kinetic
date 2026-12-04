@@ -77,6 +77,12 @@ public final class ServerSelfTest {
             log("异常：" + t);
             failed++;
         }
+        // CI 门禁：自检失败必须让 runServer 以非 0 退出，否则"构建成功"和
+        // "断言全过"是两件事，红的自检会悄悄变成绿的构建。（独立审查 3.8）
+        if (failed > 0) {
+            log("SELFTEST FAILED: " + failed + " 项失败，以退出码 1 结束");
+            Runtime.getRuntime().halt(1);
+        }
         // 断言总数用静态计数，不能写死：早先写成 passed = 5 - failed，
         // 加了 8 条形状断言之后仍打印 PASS=5，看起来像"只跑了 5 条"。
         log("TOTAL=" + TOTAL + " FAIL=" + failed);

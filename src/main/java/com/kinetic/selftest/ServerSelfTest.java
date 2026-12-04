@@ -266,6 +266,8 @@ public final class ServerSelfTest {
 
         log("卧姿诊断 pose=" + player.getPose() + " isSwimming=" + player.isSwimming()
                 + " isFallFlying=" + player.isFallFlying() + " bbHeight=" + player.getBbHeight());
+        log("卧姿诊断 playerState spectator=" + player.isSpectator()
+                + " alive=" + player.isAlive() + " removed=" + player.isRemoved());
         // 1) 可见头部：趴姿局部 z=+0.9, y=0.25
         var headFrom = new net.minecraft.world.phys.Vec3(px, 100.25, pz + 0.9 - 3);
         var headTo = new net.minecraft.world.phys.Vec3(px, 100.25, pz + 0.9 + 3);
@@ -295,7 +297,11 @@ public final class ServerSelfTest {
         var headOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, headOnlyFrom, headOnlyTo, headBox, e -> true, 0.0f);
         var headPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
-        log("探针 头端 hit=" + (headOnly != null) + " part=" + headPart
+        boolean headTargetCandidate = level.getEntities(shooter, headBox, e -> true).contains(player);
+        boolean headAabbClip = player.getBoundingBox().clip(headOnlyFrom, headOnlyTo).isPresent();
+        log("探针 头端 candidates=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
+                + " targetCandidate=" + headTargetCandidate + " vanillaAabbClip=" + headAabbClip
+                + " hit=" + (headOnly != null) + " part=" + headPart
                 + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
 
         var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.2, pz + 0.75);
@@ -306,7 +312,11 @@ public final class ServerSelfTest {
         var feetOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, feetOnlyFrom, feetOnlyTo, feetBox, e -> true, 0.0f);
         var feetPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
-        log("探针 脚端 hit=" + (feetOnly != null) + " part=" + feetPart
+        boolean feetTargetCandidate = level.getEntities(shooter, feetBox, e -> true).contains(player);
+        boolean feetAabbClip = player.getBoundingBox().clip(feetOnlyFrom, feetOnlyTo).isPresent();
+        log("探针 脚端 candidates=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
+                + " targetCandidate=" + feetTargetCandidate + " vanillaAabbClip=" + feetAabbClip
+                + " hit=" + (feetOnly != null) + " part=" + feetPart
                 + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
 
         log("卧姿诊断 lastProne=" + com.kinetic.hitbox.HitShapeProbe.lastProne

@@ -56,14 +56,17 @@ public class ProjectileUtilMixin {
         if (com.kinetic.hitbox.HitShapeToggle.disabled) {
             return;
         }
+        com.kinetic.hitbox.HitShapeProbe.lastCandidateCount = 0;
         // inflate 现在由 HitRig 支持（半尺寸 + inflate），语义与原版 AABB.inflate 一致。
         try {
             Entity bestEntity = null;
             Vec3 bestHit = null;
             double bestDist = Double.MAX_VALUE;
+            int candidateCount = 0;
 
             // 完整复刻原版循环：非玩家走原版 clip，玩家走形状，最后统一比距离。
             for (Entity candidate : level.getEntities(shooter, box, filter)) {
+                com.kinetic.hitbox.HitShapeProbe.lastCandidateCount = ++candidateCount;
                 AABB candidateBox = candidate.getBoundingBox().inflate(inflate);
                 if (!(candidate instanceof Player player)) {
                     Optional<Vec3> vanilla = candidateBox.clip(start, end);

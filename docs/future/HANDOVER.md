@@ -139,18 +139,14 @@ FAIL 卧姿：脚端必须判 BODY（翻转映射会变成 HEAD）
 | 玩家不在 world | ❌ `getEntitiesOfClass(Player.class, box).contains(player) == true` |
 | 探针位置算错 | ❌ 按单测公式 `世界 z = pz − (sy − 0.9)` 取点；且 Z 向探针能命中 |
 
-**现象**：两条 **X 向**探针的 `HitShapeProbe.lastLocal == null`
-→ mixin 的 `for (... : level.getEntities(shooter, box, filter))` **没有产出任何 Player 候选**。
+**已复现与定位（2026-12-04，Windows）**：
 
-**下一步（按顺序，每步只改一处）**：
+- 服务器自检仍为 `36 PASS / 2 FAIL`。失败项是头端 HEAD、脚端 BODY 分区。
+- 两条探针各进入候选循环 1 次，且 `targetCandidate=true`；目标玩家状态为 `spectator=false`、`alive=true`、`removed=false`。
+- 目标玩家 AABB 的世界 Z 范围为 `[0.2, 0.8]`。头端探针 Z 为 `-0.35`，脚端探针 Z 为 `1.25`，两者都在 AABB 外。
+- 两条探针的 `vanillaAabbClip=false`。`ProjectileUtilMixin` 在 `kinetic$toLocal` 之前执行 `candidateBox.clip(start, end)`，因此 X 向射线在此被粗筛跳过，`lastLocal == null`。
 
-1. 在 `ProjectileUtilMixin` 循环前加候选计数（新增 `HitShapeProbe.lastCandidateCount`），
-   同时打印 `player.isSpectator()` / `isAlive()` / `isRemoved()`。
-2. **首要怀疑：`FakePlayer.isSpectator()` 为 true**。`Level.getEntities(except, box, predicate)`
-   内部套 `EntitySelector.NO_SPECTATORS`，而 `getEntitiesOfClass` 不套——
-   这正好解释"后者能找到、前者找不到"的矛盾。
-3. 若确认是 spectator：换用**真实 mob**（`Pig`）验证变换链路，或改用真实连接玩家。
-   **不要**为了让断言变绿去改判据——判据（头端 HEAD / 脚端 BODY）是对的。
+当前只完成基线诊断。分支中的 `ProjectileUtilMixin` 对原版投射物执行形状判定；产品决策 `BC.visual-size-does-not-change-physics` 将命中形状例外限定为 TaCZ 玩家弹道。后续行为变更需先闭合这项范围差异。
 
 **卧姿映射约定（勿改，已有单测覆盖）**：
 

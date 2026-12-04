@@ -211,7 +211,20 @@ rotation/pivot，改骨骼表无效。
 自己的依赖。而每排除一个，就冒出下一个——这不是配置问题，是这些 jar 本身与
 Forge 47.4.3 / 1.20.1 的 mixin 不兼容。
 
-**结论**：在这台机器上，TaCZ 的端到端验证不可达。不是"还没做"，是"环境不允许"。
+**第五次尝试（决定性）**：绕开 Gradle，直接把 TaCZ 与 curios 的 jar 放进 `run/server/mods/`。
+结果 TaCZ **自己**就崩了：
+
+```
+InvalidMixinException: @Shadow field f_9743_ was not located in the target class
+net.minecraft.server.network.ServerGamePacketListenerImpl. Using refmap tacz.refmap.json
+Mixin [tacz.mixins.json:common.ServerPlayNetHandlerMixin] FAILED during APPLY
+```
+
+这跟其它附属无关，是 **TaCZ 1.2.0-hotfix 自身的 mixin 与本环境（Forge 1.20.1-47.4.3、
+SRG 映射）不兼容**。也就是说：即便清空所有其它模组，TaCZ 在这里也跑不起来。
+
+**结论**：在这台机器上，TaCZ 的端到端验证不可达。不是"还没做"，也不是"别的模组挡路"，
+而是 **TaCZ 本身在此环境无法加载**。
 要继续只有两条路，都需要环境变化：
 1. 独立的最小实例（只放 TaCZ + curios + KINETIC，不含其它附属），在工程外搭建；
 2. 在能起客户端的机器上实测。

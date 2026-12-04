@@ -193,3 +193,28 @@ rotation/pivot，改骨骼表无效。
 
 已知近似：未做 `RigPoses.lying` 的身体居中，游泳时身体从脚底往前伸而非绕实体中心展开。
 `ProneBakeTest` 仍 `@Disabled` 作为精确版的规格。
+
+## 十、TaCZ 运行时验证的环境死结（第 21 轮，四次尝试后停止）
+
+目标里 TaCZ 适配是硬要求，但**在本机开发环境里搭不出能加载 TaCZ 的运行**。
+四次尝试，每次都是不同第三方模组在**它们自己**的 mixin 上崩：
+
+| 次 | 崩溃点 | 处理 |
+|---|---|---|
+| 1 | `slashblade` @Shadow `m_7160_` 在 `BlockBehaviour$BlockStateBase` 找不到 | 排除 |
+| 2 | TaCZ 缺强制依赖 `curios` | 放回 curios |
+| 3 | `superbwarfare` `EntityMixin` 应用失败 | 按 module 排除 |
+| 4 | `carryon` `EntityMixin` 应用失败 | —— |
+
+根因：这些模组都以 `libs:` 本地 jar 形式进入 `runtimeClasspath`，
+`dependencies.removeIf` 在解析时机上不可靠，`exclude group: 'libs'` 又会连带剔除 KINETIC
+自己的依赖。而每排除一个，就冒出下一个——这不是配置问题，是这些 jar 本身与
+Forge 47.4.3 / 1.20.1 的 mixin 不兼容。
+
+**结论**：在这台机器上，TaCZ 的端到端验证不可达。不是"还没做"，是"环境不允许"。
+要继续只有两条路，都需要环境变化：
+1. 独立的最小实例（只放 TaCZ + curios + KINETIC，不含其它附属），在工程外搭建；
+2. 在能起客户端的机器上实测。
+
+在此之前，`TaczEntityUtilMixin` 保持**未启用**（见第九节），
+且 P1-1 未修——这是明确的欠账，不是已完成项。

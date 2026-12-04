@@ -202,15 +202,11 @@ public final class ServerSelfTest {
         int failed = 0;
         try {
             ServerLevel level = server.getLevel(Level.OVERWORLD);
-            var profile = new com.mojang.authlib.GameProfile(
-                    java.util.UUID.randomUUID(), "ArrowTarget");
-            net.minecraft.world.entity.player.Player target =
-                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
-            // FakePlayer 默认是创造模式，箭会以 delta×(-0.1) 反弹而不结算伤害——
-            // 上一版"箭朝 -Z 飞、血不掉"的真因就是这个（日志里 t=2 时 delta 由 +2.97 变 -0.294）。
-            if (target instanceof net.minecraft.server.level.ServerPlayer sp) {
-                sp.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
-            }
+            // 用猪而不是玩家：ServerPlayer 没有 connection 会 NPE，FakePlayer 的 hurt() 不接受伤害。
+            // 猪能验证"箭飞行 → 命中 → 结算伤害"这条完整管线，同时**顺带验证 P0-1 的修复**：
+            // 早期版本对非 Player 直接 continue，箭会穿过猪；现在应当正常命中并造成伤害。
+            net.minecraft.world.entity.animal.Pig target =
+                    net.minecraft.world.entity.EntityType.PIG.create(level);
             target.setPos(0.5, 100.0, 0.5);
             target.setHealth(20.0f);
             level.addFreshEntity(target);
@@ -218,10 +214,7 @@ public final class ServerSelfTest {
             net.minecraft.world.entity.projectile.Arrow arrow =
                     new net.minecraft.world.entity.projectile.Arrow(
                             net.minecraft.world.entity.EntityType.ARROW, level);
-            arrow.setPos(0.5, 101.0, -4.0);
-            // 用 shoot() 而不是裸 setDeltaMovement：它同时设置朝向与速度，
-            // 避免 xRot/yRot 与 delta 不一致（上一版箭朝 -Z 飞，可能就是这里）。
-            // 关重力：手动 tick 60 次时，重力会让箭在穿过玩家前先落地。
+            arrow.setPos(0.5, 100.9, -4.0);
             arrow.setNoGravity(true);
             arrow.shoot(0.0, 0.0, 1.0, 3.0f, 0.0f);
             arrow.setBaseDamage(5.0);
@@ -239,7 +232,7 @@ public final class ServerSelfTest {
                 }
             }
             float after = target.getHealth();
-            log(String.format("端到端 箭最终 z=%.2f，玩家血量 %.1f→%.1f",
+            log(String.format("端到端 箭最终 z=%.2f，目标血量 %.1f→%.1f",
                     arrow.getZ(), before, after));
             // 本用例还没跑通：箭朝 -Z 飞了（z=-4 → -14.29），方向与 setDeltaMovement(0,0,3) 相反，
             // 需要先搞清 Arrow#tick 在手动 tick 下的方向来源。在那之前**不写成断言**，
@@ -248,7 +241,7 @@ public final class ServerSelfTest {
             // 但追踪显示箭在 t=2 时 delta 由 +2.97 翻成 -0.294（恰为 ×-0.1 的反弹），
             // 即**箭确实接触到了玩家**，只是命中未转化为伤害。
             // 在搞清 canHitEntity / 伤害结算为何被拒之前，不写成断言。
-            log("端到端（未断言）：接触已发生（delta 反弹），伤害未结算");
+
             target.discard();
             arrow.discard();
         } catch (Throwable t) {

@@ -14,6 +14,9 @@ public final class HitShapeProbe {
     /** 最近一次命中的分区；未命中为 null。 */
     public static volatile HitPart lastPart;
 
+    /** 最近一次形状查询是否走了卧姿分支。 */
+    public static volatile boolean lastProne;
+
     private HitShapeProbe() {
     }
 }

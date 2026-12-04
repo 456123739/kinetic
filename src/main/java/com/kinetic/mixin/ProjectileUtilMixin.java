@@ -78,6 +78,7 @@ public class ProjectileUtilMixin {
                     continue;
                 }
                 boolean prone = kinetic$isProne(player);
+                com.kinetic.hitbox.HitShapeProbe.lastProne = prone;
                 if (!prone && !kinetic$matchesStanding(player)) {
                     Optional<Vec3> vanilla = candidateBox.clip(start, end);
                     if (vanilla.isPresent()) {

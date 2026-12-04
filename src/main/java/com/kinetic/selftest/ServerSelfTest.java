@@ -247,6 +247,22 @@ public final class ServerSelfTest {
 
         player.setPose(net.minecraft.world.entity.Pose.SWIMMING);
         player.setSwimming(false);
+        // 关键：前面的用例会 discard 玩家，这里必须确保它真的在世界里，
+        // 否则 level.getEntities 拿不到候选，所有探针都会 local=null（已实测 玩家在候选集=false）。
+        if (!level.getEntitiesOfClass(net.minecraft.world.entity.player.Player.class,
+                player.getBoundingBox().inflate(1.0)).contains(player)) {
+            level.addFreshEntity(player);
+            log("卧姿：玩家此前不在 world，已重新加入 -> " + player.isRemoved()
+                    + " alive=" + player.isAlive());
+        }
+        // 先确认"这个玩家真的在 level 的候选集里"——上一轮 local=null 说明候选集是空的，
+        // 若这里断言失败，就与几何无关，是用例状态泄漏。
+        // 注意：getEntities 的第一个参数是"要排除的实体"，传 player 会把自己排掉——
+        // 之前 `玩家在候选集=false` 就是这个错，不是玩家真的不在世界。
+        boolean inLevel = level.getEntitiesOfClass(net.minecraft.world.entity.player.Player.class,
+                player.getBoundingBox().inflate(1.0)).contains(player);
+        log("卧姿诊断 玩家在候选集=" + inLevel + " 位置=" + player.position()
+                + " AABB=" + player.getBoundingBox());
 
         log("卧姿诊断 pose=" + player.getPose() + " isSwimming=" + player.isSwimming()
                 + " isFallFlying=" + player.isFallFlying() + " bbHeight=" + player.getBbHeight());

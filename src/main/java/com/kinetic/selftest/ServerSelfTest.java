@@ -254,40 +254,46 @@ public final class ServerSelfTest {
                 net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                         level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
             }
-            int shots = 8;
-            // 先测原版（关 mixin），再测开启，两者之差即本功能净成本。
-            com.kinetic.hitbox.HitShapeToggle.disabled = true;
-            for (int i = 0; i < 200; i++) {
-                int k = i % 8;
-                net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                        level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
-            }
-            long v0 = System.nanoTime();
-            for (int i = 0; i < shots; i++) {
-                net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                        level, shooter, starts.get(i), ends.get(i), boxes.get(i), e -> true, 0.3f);
-            }
-            double vanillaPerShot = (System.nanoTime() - v0) / (double) shots;
-            com.kinetic.hitbox.HitShapeToggle.disabled = false;
-
-            long t0 = System.nanoTime();
+            // ABAB 交替采样：同一发交替"关/开"，消除 GC 与 JIT 漂移。
+            // 单批 8 次采样会被噪声吞掉（上一轮甚至测出负的净增），
+            // 所以改成大样本 + 分位数，并断言净增非负作为 sanity check。
+            int samples = 4000;
+            long[] vanillaNs = new long[samples];
+            long[] shapedNs = new long[samples];
             int hits = 0;
-            for (int i = 0; i < shots; i++) {
-                if (net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                        level, shooter, starts.get(i), ends.get(i), boxes.get(i), e -> true, 0.3f) != null) {
+            for (int i = 0; i < samples; i++) {
+                int k = i % 8;
+                com.kinetic.hitbox.HitShapeToggle.disabled = true;
+                long t0 = System.nanoTime();
+                var rv = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
+                vanillaNs[i] = System.nanoTime() - t0;
+                com.kinetic.hitbox.HitShapeToggle.disabled = false;
+                long t1 = System.nanoTime();
+                var rs = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
+                shapedNs[i] = System.nanoTime() - t1;
+                if (rs != null) {
                     hits++;
                 }
             }
-            double perShot = (System.nanoTime() - t0) / (double) shots;
-            double pct = perShot * 8 / 50_000_000.0 * 100.0;
-            double netPerShot = perShot - vanillaPerShot;
-            double netPct = netPerShot * 8 / 50_000_000.0 * 100.0;
-            log(String.format("64人8发 原版=%.2f µs 开启=%.2f µs 净增=%.2f µs/发，"
-                            + "净增 8 发占 tick %.4f%%（整条查询 %.4f%%）（命中 %d/%d）",
-                    vanillaPerShot / 1000.0, perShot / 1000.0, netPerShot / 1000.0,
-                    netPct, pct, hits, shots));
-            failed += check("64 人场景下每发都命中", hits == shots);
-            failed += check("本功能净增成本 8 发占 tick < 0.2%", netPct < 0.2);
+            java.util.Arrays.sort(vanillaNs);
+            java.util.Arrays.sort(shapedNs);
+            long vP50 = vanillaNs[samples / 2];
+            long sP50 = shapedNs[samples / 2];
+            long vP95 = vanillaNs[(int) (samples * 0.95)];
+            long sP95 = shapedNs[(int) (samples * 0.95)];
+            long netP50 = sP50 - vP50;
+            double pctP50 = netP50 * 8 / 50_000_000.0 * 100.0;
+            double pctP95 = (sP95 - vP95) * 8 / 50_000_000.0 * 100.0;
+            log(String.format("64人8发 ABAB %d 组：原版 p50=%.2f p95=%.2f µs；开启 p50=%.2f p95=%.2f µs；"
+                            + "净增 p50=%.2f µs (%.4f%%) p95=%.2f µs (%.4f%%)（形状命中 %d/%d）",
+                    samples, vP50 / 1000.0, vP95 / 1000.0, sP50 / 1000.0, sP95 / 1000.0,
+                    netP50 / 1000.0, pctP50, (sP95 - vP95) / 1000.0, pctP95, hits, samples));
+            // sanity：开启后不可能更快。为负说明测量无效，必须报错而不是"通过"。
+            failed += check("测量有效性：净增 p50 非负", netP50 >= 0);
+            failed += check("64 人场景下形状每次命中", hits == samples);
+            failed += check("本功能净增 p50 8 发占 tick < 0.2%", pctP50 < 0.2);
             for (var p : crowd) {
                 p.discard();
             }

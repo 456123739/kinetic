@@ -11,16 +11,17 @@
 
 | 项 | 状态 |
 |---|---|
-| `ProjectileUtil` 共用入口的玩家投射物按逐立方体形状判定 | ✅ 服务器自检 42 PASS / 0 FAIL；不按投射物种类分支 |
+| Minecraft `ProjectileUtil` 共用入口 | ✅ 逐候选替换受支持玩家的 AABB 窄相；原版与复用此入口的投射物共用处理 |
+| LR `ThrowableItemEntity` | ✅ LR `0.4.4` 自有入口已接入；服务器 Mixin apply、缝隙否决、中心命中通过 |
 | 卧姿（趴/爬） | ✅ 头端判 HEAD、脚端判 BODY，目标都在物理 AABB 外；背后空气落空 |
 | 站姿模型头顶超出物理 AABB | ✅ `inflate=0` 时仍命中模型形状 |
-| 性能（64 人 8 发 ≤ 0.2% tick） | ✅ 净增 p50 0.0368%，p95 0.1040% |
-| 端到端伤害（箭实际飞行并造成伤害） | ⚠️ **未验证**。当前自检只打印状态，没有断言；本次运行箭位置未变，目标血量保持 10.0 |
-| TaCZ 适配 | ⚠️ `TaczEntityUtilMixin` 已在配置注册，但本次服务器未加载 TaCZ，目标方法注入及真实伤害链未验证 |
-| LR（LesRaisins Tactical） | ❌ 未开始 |
+| 性能（64 人 8 发） | ✅ 最终代码 ABAB × 3 组，每组 4000 轮；净增 p50 1.00–1.70 µs（0.0160–0.0272% tick）、p95 3.30–4.80 µs（0.0528–0.0768% tick） |
+| 箭端到端伤害 | ⚠️ **未验证**。本次服务器中箭未移动，目标血量保持 10.0；现有代码没有成功伤害断言 |
+| TaCZ 专项入口 | ⚠️ `TaczEntityUtilMixin` 已应用；静止中心/缝隙与移动守卫的直接窄相通过，完整候选与伤害链未通过验证 |
+| 投射物覆盖边界 | ⚠️ 已覆盖共享 `ProjectileUtil` 入口与 LR `0.4.4` 专项入口；其他绕开这些入口的模组 API 需要逐项适配 |
 | 近战 | ❌ 主动放弃（理由见 §7） |
 
-**当前 Windows 验证结果：受击箱相关单测通过，服务器自检 42 PASS / 0 FAIL。** 全量单测共 1002 项、12 项跳过、21 项失败；其中 20 项因未设置 `KINETIC_AUDIO_FIXTURE_DIR` 缺少音频夹具，另 1 项 `ModelExporterTest.currentContainerWrittenWithExportSuffixIsRediscoveredAsDirectArtifact` 未找到导出文件对应的 inventory 项。
+**2026-12-05 Windows 验证：受击箱定向单测共 124 项，123 项通过、1 项跳过、0 失败；带 TaCZ 与 LR `0.4.4` 的服务器自检 49 PASS / 0 FAIL。** 全量单测本轮未运行。
 
 ---
 
@@ -28,9 +29,9 @@
 
 目标优先级：
 
-1. **卧姿/趴下/游泳最重要**——"更真实的受击箱主要就是为了这些 MC 原版没做好的动作服务的"。
-2. **TaCZ 适配**（枪械主玩法）。
-3. **LR 适配**（LesRaisins Tactical Equipements）。
+1. **Minecraft `ProjectileUtil` 共用入口**——所有通过该入口执行实体窄相的原版投射物与模组投射物共用受击形状。
+2. **专属命中入口**——TaCZ 与 LR 已分别接入；按目标模组版本与命中调用链验证。
+3. **姿态判定**——卧姿、趴下及游泳姿态依服务端可验证状态选择形状。
 
 验收标准（可判定，不要用"看起来对"代替）：
 
@@ -54,13 +55,14 @@
 **环境事实**：JDK 17；Gradle 8.12；Forge `1.20.1-47.4.3`；
 离线构建必须带 `-I gradle/dev/local-repo-init.gradle`。
 
-**三个 init 脚本已随仓库提供**（`gradle/dev/`）：
+**开发期 init 脚本已随仓库提供**（`gradle/dev/`）：
 
 | 仓库内路径 | 作用 |
 |---|---|
 | `gradle/dev/local-repo-init.gradle` | 注册已有的本地 m2 仓库（离线必需），可用 `KINETIC_LOCAL_MAVEN` 指定其目录 |
 | `gradle/dev/no-collab.gradle` | 从 **runtime** 排除 `maven.modrinth`/`curse.maven`/`libs`/`curios`，只留 KINETIC。自检用 |
 | `gradle/dev/tacz-only.gradle` | 同上但**保留 TaCZ**，并显式排除 19 个 `maven.modrinth` 模组（它们会崩在自身 mixin） |
+| `gradle/dev/lr-test.gradle` | 显式使用本地 LR 测试 Maven，并将 `test.local:lrtactical:0.4.4` 加入 `modRuntimeOnly`；需设置 `KINETIC_LR_TEST_MAVEN` |
 
 > 若本地 Maven 缓存目录未配置或依赖缺失，可通过 `KINETIC_LOCAL_MAVEN` 指定已有的本地 Maven 仓库目录。
 
@@ -74,25 +76,22 @@
 入口：`net.minecraft.world.entity.projectile.ProjectileUtil#getEntityHitResult(Level, Entity, Vec3, Vec3, AABB, Predicate, float)`
 —— Minecraft 1.20.1 的箭/三叉戟、`ThrowableProjectile`、火球类、烟花、钓鱼钩、羊驼唾液和潜影贝子弹调用 `getHitResultOnMoveVector` 或委托重载，最终进入这个七参方法。Mixin 按方法入口接管，所以复用该入口的模组投射物也走同一处理；使用自有命中 API 的模组仍须单独适配，TaCZ 见 §5.2。
 
-`ProjectileUtilMixin` 用 `@Inject(method="getEntityHitResult(...)", at=HEAD, cancellable=true)`
-**整体替换**原版循环，逻辑如下：
+`ProjectileUtilMixin` 用 `@WrapOperation` 包装原方法中逐候选执行的 `AABB.clip`，只替换受支持玩家的窄相。原版候选循环、过滤谓词、非玩家命中和最近目标比较仍按宿主方法运行：
 
 ```
-for (Entity candidate : level.getEntities(shooter, box, filter))     // 宽相位，原样
-    ├─ 非 Player        → 原版 AABB.inflate(inflate).clip(start,end)，参与"取最近"
-    ├─ Player 但姿态不符 → 同上（退回原版）
-    └─ Player 且站立/趴姿
-         ├─ 世界坐标 → 局部坐标（yaw + 可选趴姿变换）
-         ├─ HitRig 形状 bounds 早退
+原版候选循环与 filter
+    ├─ 非玩家 / 不支持的姿态 → 原版 inflated AABB.clip
+    └─ 支持的玩家 → ProjectilePlayerHitQuery
+         ├─ 世界线段转局部坐标
+         ├─ 整组 bounds 与单盒 bounds 早退
          ├─ HitRig.raycastSegment(localStart, localEnd, inflate)
-         └─ 命中 → 局部命中点反算回世界，参与"取最近"
-最后统一比较距离，返回最近的 EntityHitResult
+         └─ 命中 → 按同一线段比例还原世界交点
+原版方法继续比较候选距离并创建 EntityHitResult
 ```
 
-**失败策略（重要，勿改坏）**：姿态不支持时，该玩家候选沿用原版 AABB 并参与最近目标比较。形状烘焙失败、`rig` 未 built 或任何 `Throwable` 时 **`return`（不 cancel）**，整条方法退回原版。绝不吞掉命中。
+**失败策略（重要，勿改坏）**：姿态不支持时，该玩家候选沿用原版 AABB 并参与最近目标比较。共享形状不可用或当前候选查询异常时，当前玩家候选立即沿用原版 AABB clip。LR 形状不可用或整次专项查询异常时，原 Mixin 不取消结果，LR 原方法继续执行。
 
-**性能关键**：骨架只构建一次并缓存（`ProjectileUtilMixin.kinetic$rig()`），热路径只剩射线求交。
-`HitRig` 用可变字段存命中结果，**只能顺序复用**（服务端主线程满足）。
+**性能关键**：`ProjectilePlayerHitQuery` 共享一次烘焙的 `HitRig` 与局部坐标 scratch 数组；HitRig 先做 bounds 筛选，再进入逐盒求交。Rig 和查询状态可变，必须在游戏主线程顺序复用。
 
 ---
 
@@ -104,11 +103,11 @@ for (Entity candidate : level.getEntities(shooter, box, filter))     // 宽相�
 | 随骨骼旋转（立方体自身 rotation/pivot） | `PerBoneBoxes` | 单测 `HitboxMatchesRenderMeshTest` | 与渲染顶点一致 |
 | 头子树分区（Head + 后代） | `PerBoneBoxes` | 单测 `PerBoneBoxesTest` | `headshotResolvesToHeadNotHat` |
 | `ProjectileUtil` 玩家接管 | `ProjectileUtilMixin` | 自检 `edgeGapChecks` | 缝隙落空、中心命中、站姿头顶与卧姿头脚外伸命中 |
-| `inflate` 等价原版 | `HitRig.rayBox`（半尺寸 + inflate） | 自检 | `inflate=0.3` 时同一条射线命中 |
+| `inflate` 保持宿主范围语义 | `HitRig.rayBox`（盒半尺寸 + inflate） | 自检 + 单测 | `inflate=0.3` 命中；负值能收窄旋转盒且 bounds 粗筛不漏剩余交点 |
 | 朝向 `180 - yBodyRot` | `HitFrameTransform` | 自检 + 单测 | 45° 命中点 z≈0.301，距中心 <0.9 |
 | 最近目标 / 混排 | 循环内统一比距离 | 自检 `nearestTargetChecks` | 两个目标返回近的；猪在前时命中猪 |
-| 端到端伤害 | `arrowEndToEndChecks` | 仅日志，无 `check()` 断言 | 未验证；本次自检箭位置不变，目标血量未变 |
-| 性能 | 骨架缓存 + HitRig bounds 粗筛 | 自检 `crowdScenarioCheck` | 64 人 8 发净增 p50 0.0368%、p95 0.1040%（预算 0.2%） |
+| 端到端伤害 | `arrowEndToEndChecks` | 当前没有成功命中与伤害断言 | 未验证；本次运行箭位置不变，目标血量未变 |
+| 性能 | 共享 Rig、整组及单盒 bounds 粗筛 | 自检 `crowdScenarioCheck` | 最终代码 ABAB × 3 组，每组 4000 轮；64 人 8 发净增 p50 0.0160–0.0272%、p95 0.0528–0.0768%（预算 0.2%） |
 | 姿态守卫（蹲/游/骑乘） | `kinetic$matchesStanding` | 自检 + 变异验证 | 蹲下（高1.5）整体退回原版 |
 
 ---
@@ -117,7 +116,7 @@ for (Entity candidate : level.getEntities(shooter, box, filter))     // 宽相�
 
 ### 5.1 卧姿分区探针（已修复）
 
-2026-12-05 服务器自检结果：`PASS=42, FAIL=0`。
+2026-12-05 服务器自检结果：`PASS=49, FAIL=0`，其中包含头端/脚端分区、物理 AABB 外命中与背后空气落空断言。
 
 **已排除的假设（都实测过，不要重复验证）**：
 
@@ -147,31 +146,9 @@ for (Entity candidate : level.getEntities(shooter, box, filter))     // 宽相�
 
 ### 5.2 TaCZ 命中验证（依赖 TaCZ 的专项链路）
 
-> 默认自检用 `no-collab.gradle`，不加载 TaCZ → `taczChecks` 打印"TaCZ 未安装，跳过"并返回 0。当前 Mixin 已在配置中注册，但本轮没有 TaCZ 注入或真实伤害证据。
+2026-12-05 带 TaCZ `1.2.0-hotfix` 的服务器启动成功，Mixin 日志确认 `TaczEntityUtilMixin` 已应用。直接调用 `EntityUtil.getHitResult` 的中心、缝隙和移动守卫断言通过。`findEntityOnPath` 的 FakePlayer 候选仍返回空，所以完整候选路径与真实伤害链仍未验证。
 
-```
-FAIL TaCZ 静止玩家：中心射线不被误删
-FAIL TaCZ 移动玩家：不被静止守卫误删
-```
-
-**已知**：TaCZ 的历史箱与实体 AABB 完全一致（`[0.2,100,0.2] → [0.8,101.8,0.8]`），
-中心射线必然穿过却返回 null → `com.tacz.guns.util.EntityUtil.findEntityOnPath` 在
-**候选筛选阶段**排除了 FakePlayer。
-
-**已试无效**：`addFreshEntity`、`setGameMode(SURVIVAL)`、手动喂 8 帧 `HitboxHelper.onPlayerTick`。
-
-**下一步**：
-
-```bash
-javap -c -p -classpath <tacz.jar解压目录> com.tacz.guns.util.EntityUtil
-# 看 findEntityOnPath 用的谓词：EntitySelector.NO_SPECTATORS？还是自定义 canHitEntity？
-```
-
-同样优先怀疑 **spectator**——与 §5.1 可能是同一根因。若是，两处一起解决。
-
-**P1-1 的设计（已实现，勿回退）**：`TaczEntityUtilMixin` 用**静止守卫**——
-只有玩家速度 ≈ 0 时才允许形状否决。因为 TaCZ 用 `HitboxHelper` 的历史 AABB 做延迟补偿，
-移动时参考系分离，任何否决都可能误删命中；静止时历史箱 == 当前箱，两参考系重合才安全。
+**当前实现**：只有站立、约 1.8 格高且速度平方 ≤`1.0E-4` 的玩家进入模型窄相。缝隙射线被否决，中心射线保留。移动玩家、非玩家、姿态不受支持、形状不可用或出现异常时沿用 TaCZ 原路径。TaCZ 历史样本与当前姿态仍未对齐验证，不能将窄相测试当作真实开枪结果。
 
 ---
 
@@ -183,16 +160,15 @@ javap -c -p -classpath <tacz.jar解压目录> com.tacz.guns.util.EntityUtil
   （`Hat` 盒 inflate:0.5 会包含 Head，只看最近盒会导致永远不判头）。
 - **inflate**：形状层把 inflate 加到每个盒的半尺寸上（等价 `AABB.inflate`）；
   inflate=0 时是精确形状。
-- **姿态守卫**：高度 ≠1.8 / 骑乘 / 游泳 / 鞘翅 → 整体退回原版。
-- **骨架缓存**：`kinetic$rig()` 返回**共享实例**，`HitRig` 命中字段是可变状态，**不能并发**。
+- **姿态守卫**：共享入口支持站立与非真实游泳、非鞘翅状态下的 `Pose.SWIMMING` 卧姿；蹲、骑乘、真实游泳和鞘翅状态沿用各自宿主 AABB。
+- **骨架缓存**：`ProjectilePlayerHitQuery` 返回共享实例，`HitRig` 命中字段和 scratch 坐标数组可变，**不能并发**。
 
 ---
 
-## 7. 未开始 / 主动放弃
+## 7. 未完成 / 主动放弃
 
-- **LR**：github.com/LesRaisins-Studios/LesRaisins-Tactical-Equipements。
-  第一步：查它的子弹是否走 `ProjectileUtil`；不走则仿 `TaczEntityUtilMixin` 单列一个，
-  策略同样是"先静止守卫、只删不减"。
+- **LR `0.4.4`**：`ThrowableItemEntity` 使用独立静态命中入口，`LrThrowableItemEntityMixin` 已复用共享玩家形状查询，服务器自检覆盖缝隙否决和中心命中。适配范围不延伸到其他 LR 版本；真实客户端投掷、伤害、弹跳和爆炸流程仍未验证。
+- **其他自定义投射物 API**：共用 `ProjectileUtil` 的投射物自动覆盖。绕过该入口的其他模组需确认具体版本和查询函数，再添加专项适配；当前没有对任意模组 API 的通用承诺。
 - **近战**：**主动放弃**。客户端 `Entity#pick` 选目标、服务端只校验距离；
   服务端改用形状会把客户端看起来打中的判成落空 → 制造"打到模型却没伤害"，正是本项目要消灭的症状。
   真要做得两端一起改，且需要能起客户端的环境。
@@ -229,7 +205,9 @@ javap -c -p -classpath <tacz.jar解压目录> com.tacz.guns.util.EntityUtil
 ```
 src/main/java/com/kinetic/mixin/ProjectileUtilMixin.java   原版投射物接管（核心）
 src/main/java/com/kinetic/mixin/TaczEntityUtilMixin.java   TaCZ 路径（已注册，静止守卫）
+src/main/java/com/kinetic/mixin/LrThrowableItemEntityMixin.java   LR `0.4.4` 投掷物路径
 src/main/java/com/kinetic/hitbox/
+    ProjectilePlayerHitQuery.java  各专项入口共享的姿态、缓存与玩家窄相
     PerBoneBoxes.java       烘焙（bake / bakeClustered / bakePerCube）
     HitRig.java             求交（raycastSegment(...,inflate) / contains / hitPart / hitT）
     HitRigBuilder.java      构建 + reset()
@@ -241,17 +219,20 @@ src/main/java/com/kinetic/hitbox/
 src/main/java/com/kinetic/selftest/ServerSelfTest.java    服务器自检
 src/test/java/com/kinetic/hitbox/                          单元测试
 docs/future/universal-hit-layer.md                         设计 + 验证账本 + 未完成项
+docs/architecture/integration/lr-throwable-hit-detection.md LR 版本与入口边界
 ```
 
 ---
 
 ## 11. 交接检查清单
 
-- [ ] 全量 `./gradlew test` 全绿 —— 当前 **1002 项中 20 项因缺少 `KINETIC_AUDIO_FIXTURE_DIR` 失败，另有 1 项导出文件发现测试失败，12 项跳过**
-- [x] `com.kinetic.hitbox.*` 目标单测通过
-- [x] 服务器自检 —— 当前 **42 PASS / 0 FAIL**
-- [ ] 箭端到端伤害 —— 当前自检没有断言，箭也未移动，不能声称已验证
-- [ ] TaCZ Mixin 运行时注入与真实伤害链验证
+- [ ] 全量 `./gradlew test` —— 本轮未运行
+- [x] `com.kinetic.hitbox.*` 目标单测通过（123 项通过，1 项跳过，0 失败）
+- [x] 服务器自检 —— 2026-12-05 带 TaCZ 与 LR `0.4.4` **49 PASS / 0 FAIL**
+- [x] 性能自检 —— 最终代码 ABAB × 3 组，每组 4000 轮，64 人 8 发净增 p50 0.0160–0.0272%、p95 0.0528–0.0768%
+- [ ] 箭端到端伤害 —— 本次自检箭未移动，目标血量保持 10.0，仍无成功伤害断言
+- [ ] TaCZ 完整候选路径与真实伤害链 —— FakePlayer 未进入 `findEntityOnPath` 候选结果
+- [ ] LR 客户端投掷、真实伤害、弹跳与爆炸完整流程
 - [ ] 改任何判据前先做变异验证
 - [ ] 使用 `gradle/dev/` 中已入库的 init 脚本
 - [ ] 提交前：工作树干净、无残留 `runServer` 进程
@@ -284,11 +265,27 @@ Remove-Item Env:KINETIC_SELFTEST
 Remove-Item Env:KINETIC_SELFTEST_EXIT
 ```
 
+带 TaCZ 与 LR `0.4.4` 的组合自检需先准备 LR 本地 Maven 构件，再运行：
+
+```pwsh
+$env:KINETIC_LR_TEST_MAVEN = "D:\path\to\local-maven"
+$env:KINETIC_SELFTEST = "1"
+$env:KINETIC_SELFTEST_EXIT = "1"
+.\gradlew.bat runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/tacz-only.gradle -I gradle/dev/lr-test.gradle --no-build-cache
+Remove-Item Env:KINETIC_LR_TEST_MAVEN
+Remove-Item Env:KINETIC_SELFTEST
+Remove-Item Env:KINETIC_SELFTEST_EXIT
+```
+
+本地 Maven 仓库需包含 `test/local/lrtactical/0.4.4/lrtactical-0.4.4.jar` 及对应 POM。
+
 全量测试需要外部音频夹具目录 `KINETIC_AUDIO_FIXTURE_DIR`；缺失时音频夹具用例会失败。若自检出现失败，先定位具体断言和运行环境，不要绕过门禁。
 
 ## 14. Init 脚本
 
-构建与自检直接使用 `gradle/dev/local-repo-init.gradle`、`gradle/dev/no-collab.gradle` 和 `gradle/dev/tacz-only.gradle`。这些脚本已入库，不需要另行生成临时副本。
+构建与自检直接使用 `gradle/dev/local-repo-init.gradle`、`gradle/dev/no-collab.gradle`、`gradle/dev/tacz-only.gradle` 和 `gradle/dev/lr-test.gradle`。这些脚本已入库，不需要另行生成临时副本。
 
 `local-repo-init.gradle` 的作用是把本地 m2 注册进 `repositories`，离线构建才找得到依赖；
 依赖缺失时先确认可用仓库目录已配置，再联网补齐 Gradle 缓存。
+
+LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库或生产依赖。启用 LR 自检时，将测试构件放入本地 Maven 仓库并设置 `KINETIC_LR_TEST_MAVEN`，再显式加载 `gradle/dev/lr-test.gradle`；缺少 LR 时 `lrThrowableChecks` 会明确跳过。

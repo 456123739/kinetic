@@ -11,6 +11,9 @@ package com.kinetic.hitbox;
  */
 public final class HitShapeProbe {
 
+    /** 热路径诊断默认关闭；服务器自检按需启用。 */
+    public static volatile boolean enabled;
+
     /** 最近一次命中的分区；未命中为 null。 */
     public static volatile HitPart lastPart;
 
@@ -21,7 +24,7 @@ public final class HitShapeProbe {
     public static volatile int lastCandidateCount;
 
     /** 调试：最近一次玩家候选的局部射线端点（6 个数）与是否命中。 */
-    public static volatile double[] lastLocal;
+    public static final double[] lastLocal = new double[6];
     public static volatile boolean lastHit;
 
     private HitShapeProbe() {

@@ -14,6 +14,7 @@
 | 客户端输入与命令 | `client.input`、`client.command`、`command` | 产生选择、动画或管理意图，继续经过所属领域入口 |
 | Entity 替换绘制 | `GeoReplacedEntityRenderer`、`client.renderer` | 消费已准备的 `GeoRenderData`，选择 render state 并交给 renderer |
 | 玩家投射物直接命中 | [投射物玩家命中形状](projectile-hit-detection.md) | 共享 `ProjectileUtil` 路径对支持姿态使用逐立方体形状；旁路模组 API 单独核验 |
+| LR 投掷物直接命中 | [LesRaisins Tactical 投掷物命中形状](lr-throwable-hit-detection.md) | LR `0.4.4` 的 `ThrowableItemEntity` 自有查询入口及 `0.3` 膨胀；限定玩家直接命中 |
 | TaCZ 玩家弹道命中链 | [TaCZ 命中架构](tacz-hit-detection.md) | TaCZ 使用独立 `EntityUtil` 路径，有单独的可选命中适配与运行时验证边界 |
 | 可选模组适配 | `client.compat` 与 controller collection | 把外部动作、装备、视角和材质条件投影为当前输入或绘制行为；需要服务端事实的联动通过 common 反射桥进入 |
 | TLM 服务端事件 | `network.compat.TlmServerHooks`、`CopyKineticModelEvent` | TLM 存在时由 common setup 幂等注册，事件只在 logical server 处理 Garage Kit/Statue 模型复制；common owner 不直接链接可选 API |

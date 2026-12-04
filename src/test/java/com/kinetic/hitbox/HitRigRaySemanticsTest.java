@@ -41,6 +41,29 @@ class HitRigRaySemanticsTest {
         // 多走一点点就该命中，且距离等于 1.5。
         assertTrue(rig.raycast(0, 0.5, -2, 0, 0, 1, 1.5 + 1e-6));
         assertEquals(1.5, rig.hitT(), 1e-6);
+        assertEquals(1.5 / (1.5 + 1e-6), rig.hitFraction(), 1e-6);
+        assertTrue(rig.raycastSegment(0, 0.5, -2, 0, 0.5, 2));
+        assertEquals(0.375, rig.hitFraction(), 1e-6);
+    }
+
+    @Test
+    void originInsideInflatedBoxIsAMiss() {
+        HitRig rig = new HitRigBuilder(unitBox(HitPart.BODY)).rebuild();
+        assertFalse(rig.raycastSegment(0, 0.5, -0.6, 0, 0.5, 2, 0.3),
+                "起点在膨胀后的形状内必须沿用 clip 的空结果");
+        assertTrue(Double.isNaN(rig.hitT()));
+    }
+
+    @Test
+    void negativeInflateShrinksRotatedBoxesAndKeepsTheirBoundsConservative() {
+        HitRigBuilder builder = new HitRigBuilder(unitBox(HitPart.BODY));
+        builder.rotate(0, 0, 45, 0);
+        HitRig rig = builder.rebuild();
+
+        assertTrue(rig.raycastSegment(0.55, 0.5, -1, 0.55, 0.5, 1, -0.1),
+                "负 inflate 收窄旋转盒时，bounds 粗筛仍需包含剩余的射线交点");
+        assertFalse(rig.raycastSegment(0.6, 0.5, -1, 0.6, 0.5, 1, -0.1),
+                "负 inflate 应收窄旋转盒，不应按零膨胀处理");
     }
 
     @Test

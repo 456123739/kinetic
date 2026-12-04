@@ -1,15 +1,14 @@
 package com.kinetic.mixin;
 
-import com.kinetic.hitbox.BuiltinRig;
 import com.kinetic.hitbox.HitRig;
-import com.kinetic.hitbox.HitRigBuilder;
-import com.kinetic.hitbox.RigTemplate;
+import com.kinetic.hitbox.HitShapeToggle;
+import com.kinetic.hitbox.ProjectilePlayerHitQuery;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -45,11 +44,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 public class TaczEntityUtilMixin {
 
-    @Unique
-    private static RigTemplate kinetic$taczTemplate;
-    @Unique
-    private static boolean kinetic$taczFailed;
-
     /**
      * 只拦"打到空气"的那一种：形状判定不命中就取消。
      *
@@ -60,6 +54,9 @@ public class TaczEntityUtilMixin {
     private static void kinetic$rejectAirHits(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
                                               Vec3 start, Vec3 end,
                                               CallbackInfoReturnable<Object> cir) {
+        if (HitShapeToggle.disabled) {
+            return;
+        }
         try {
             if (!(target instanceof Player player)) {
                 return; // 只对玩家生效
@@ -67,20 +64,23 @@ public class TaczEntityUtilMixin {
             if (Math.abs(player.getBbHeight() - 1.8D) > 0.01D) {
                 return; // 姿态不符，交给 TaCZ 原逻辑
             }
+            if (player.getPose() != Pose.STANDING || player.isPassenger()
+                    || player.isSwimming() || player.isFallFlying()) {
+                return; // 只允许当前已验证的站姿
+            }
+            ProjectilePlayerHitQuery.SupportedPose pose =
+                    ProjectilePlayerHitQuery.supportedPose(player);
+            if (pose != ProjectilePlayerHitQuery.SupportedPose.STANDING) {
+                return;
+            }
             // 静止守卫：移动中的玩家 TaCZ 用历史 AABB 做延迟补偿，参考系与本形状不同，
             // 任何否决都可能误删命中，因此只在速度≈0 时接管。
             if (player.getDeltaMovement().lengthSqr() > 1.0E-4) {
                 return;
             }
-            HitRig rig = kinetic$rig();
+            HitRig rig = ProjectilePlayerHitQuery.raycastPlayer(
+                    player, pose, start, end, 0.0, false);
             if (rig == null) {
-                return;
-            }
-            Vec3 localStart = kinetic$toLocal(player, start);
-            Vec3 localEnd = kinetic$toLocal(player, end);
-            if (!rig.raycastSegment(localStart.x, localStart.y, localStart.z,
-                    localEnd.x, localEnd.y, localEnd.z)
-                    && !rig.contains(localStart.x, localStart.y, localStart.z)) {
                 cir.setReturnValue(null); // 形状说没打中 → 取消
             }
         } catch (Throwable ignored) {
@@ -88,28 +88,4 @@ public class TaczEntityUtilMixin {
         }
     }
 
-    @Unique
-    private static Vec3 kinetic$toLocal(Player player, Vec3 world) {
-        Vec3 relative = world.subtract(player.position());
-        double yaw = Math.toRadians(-player.yBodyRot);
-        double cos = Math.cos(yaw);
-        double sin = Math.sin(yaw);
-        return new Vec3(relative.x * cos - relative.z * sin, relative.y,
-                relative.x * sin + relative.z * cos);
-    }
-
-    @Unique
-    private static HitRig kinetic$rig() {
-        if (kinetic$taczFailed) {
-            return null;
-        }
-        if (kinetic$taczTemplate == null) {
-            kinetic$taczTemplate = BuiltinRig.baked();
-            if (kinetic$taczTemplate == null) {
-                kinetic$taczFailed = true;
-                return null;
-            }
-        }
-        return new HitRigBuilder(kinetic$taczTemplate).rebuild();
-    }
 }

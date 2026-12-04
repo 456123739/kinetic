@@ -15,6 +15,7 @@ public final class HitRig {
     public static final int STRIDE = 15;
 
     private final double[] data;
+    private final double[] boxBounds;
     private final byte[] parts;
     private final RigTemplate template;
     private final double[] bounds = new double[6];
@@ -22,6 +23,7 @@ public final class HitRig {
     /** 当前查询的膨胀量（原版 AABB.inflate 的等价物）。0 表示精确形状。 */
     private double inflate;
     private double hitT;
+    private double hitFraction;
     private int hitBox;
     private HitPart hitPart;
     /**
@@ -36,6 +38,7 @@ public final class HitRig {
         this.template = template;
         int boxCount = template.boxCount();
         this.data = new double[boxCount * STRIDE];
+        this.boxBounds = new double[boxCount * 6];
         this.parts = new byte[boxCount];
     }
 
@@ -81,6 +84,17 @@ public final class HitRig {
         bounds[5] = maxZ;
     }
 
+    void setBoxBounds(int index, double minX, double minY, double minZ,
+                      double maxX, double maxY, double maxZ) {
+        int offset = index * 6;
+        boxBounds[offset] = minX;
+        boxBounds[offset + 1] = minY;
+        boxBounds[offset + 2] = minZ;
+        boxBounds[offset + 3] = maxX;
+        boxBounds[offset + 4] = maxY;
+        boxBounds[offset + 5] = maxZ;
+    }
+
     public double minX() {
         return bounds[0];
     }
@@ -112,6 +126,11 @@ public final class HitRig {
      */
     public double hitT() {
         return hitT;
+    }
+
+    /** 最近一次线段命中沿起点到终点的比例，范围为 (0, 1)。 */
+    public double hitFraction() {
+        return hitFraction;
     }
 
     /** 最近一次命中的分区；没有命中时是 {@code null}。 */
@@ -229,18 +248,38 @@ public final class HitRig {
                 return false;
             }
         }
-        // 形状级"起点在内"必须整组判空，不能只靠单盒的 tmin>0：
-        // 盒与盒是重叠的，起点在躯干盒里、射线仍可能从前臂盒的"外面"进入它，
-        // 于是同一发穿甲弹在目标体内连续多个 tick 各命中一次。
-        if (contains(ox, oy, oz) || insideGuard(ox, oy, oz,
-                gx0, gy0, gz0, gx1, gy1, gz1)) {
+        // 实体守卫盒先判定。形状内判定合并进逐盒窄相，避免每次查询多扫一遍全部盒子。
+        if (insideGuard(ox, oy, oz, gx0, gy0, gz0, gx1, gy1, gz1)) {
             clearHit();
             return false;
         }
+        double endX = ox + dx * maxT;
+        double endY = oy + dy * maxT;
+        double endZ = oz + dz * maxT;
+        double rayMinX = Math.min(ox, endX);
+        double rayMinY = Math.min(oy, endY);
+        double rayMinZ = Math.min(oz, endZ);
+        double rayMaxX = Math.max(ox, endX);
+        double rayMaxY = Math.max(oy, endY);
+        double rayMaxZ = Math.max(oz, endZ);
+        double boxPad = Math.max(0.0, inflate) * 1.7320508075688772 + 1e-9;
         double best = maxT;
         int bestBox = -1;
         for (int i = 0; i < parts.length; i++) {
+            int boundsOffset = i * 6;
+            if (rayMaxX < boxBounds[boundsOffset] - boxPad
+                    || rayMinX > boxBounds[boundsOffset + 3] + boxPad
+                    || rayMaxY < boxBounds[boundsOffset + 1] - boxPad
+                    || rayMinY > boxBounds[boundsOffset + 4] + boxPad
+                    || rayMaxZ < boxBounds[boundsOffset + 2] - boxPad
+                    || rayMinZ > boxBounds[boundsOffset + 5] + boxPad) {
+                continue;
+            }
             double t = rayBox(ox, oy, oz, dx, dy, dz, i, best);
+            if (t == ORIGIN_INSIDE) {
+                clearHit();
+                return false;
+            }
             // 严格开区间：与 TaCZ 使用的 AABB.clip 一致（要求 0 < d0 < 射程）。
             // 起点在盒内、或终点正好贴面，都必须判未命中——否则穿甲子弹会在目标体内连续命中。
             if (t > 0 && t < maxT && (bestBox < 0 || t < best
@@ -255,6 +294,7 @@ public final class HitRig {
             return false;
         }
         hitT = best;
+        hitFraction = best / maxT;
         hitBox = bestBox;
         hitPart = HitPart.of(parts[bestBox]);
         return true;
@@ -280,7 +320,11 @@ public final class HitRig {
      */
     public boolean raycastSegment(double ox, double oy, double oz,
                                   double ex, double ey, double ez, double inflateAmount) {
-        this.inflate = Math.max(0.0, inflateAmount);
+        if (!Double.isFinite(inflateAmount)) {
+            clearHit();
+            return false;
+        }
+        this.inflate = inflateAmount;
         try {
             return raycastSegmentInternal(ox, oy, oz, ex, ey, ez);
         } finally {
@@ -324,6 +368,7 @@ public final class HitRig {
      */
     private void clearHit() {
         hitT = Double.NaN;
+        hitFraction = Double.NaN;
         hitBox = -1;
         hitPart = null;
     }
@@ -407,6 +452,7 @@ public final class HitRig {
 
     /** 方向分量小于这个值就当作与轴平行。 */
     private static final double PARALLEL_EPS = 1e-12;
+    private static final double ORIGIN_INSIDE = -2.0;
 
     private double rayBox(double ox, double oy, double oz,
                           double dx, double dy, double dz, int i, double maxT) {
@@ -419,6 +465,9 @@ public final class HitRig {
         double hx = data[b + 12] + inflate;
         double hy = data[b + 13] + inflate;
         double hz = data[b + 14] + inflate;
+        if (hx < 0 || hy < 0 || hz < 0) {
+            return -1;
+        }
 
         // 把射线搬进盒自己的坐标系：Rᵀ·(o−c) 与 Rᵀ·d，长度不变，因此 t 仍是世界距离。
         double mx = ox - cx;
@@ -427,6 +476,9 @@ public final class HitRig {
         double lox = r00 * mx + r10 * my + r20 * mz;
         double loy = r01 * mx + r11 * my + r21 * mz;
         double loz = r02 * mx + r12 * my + r22 * mz;
+        if (Math.abs(lox) <= hx && Math.abs(loy) <= hy && Math.abs(loz) <= hz) {
+            return ORIGIN_INSIDE;
+        }
         double ldx = r00 * dx + r10 * dy + r20 * dz;
         double ldy = r01 * dx + r11 * dy + r21 * dz;
         double ldz = r02 * dx + r12 * dy + r22 * dz;

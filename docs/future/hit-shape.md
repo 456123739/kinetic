@@ -1,12 +1,12 @@
 # 玩家受击箱实验计划
 
-> `ProjectileUtil` 共用入口的玩家投射物命中形状已在当前分支实现，机制与支持范围见[投射物玩家命中形状](../architecture/integration/projectile-hit-detection.md)。本文聚焦 TaCZ 自有命中 API 的剩余适配与历史样本约束；当前 TaCZ 源码适配和未验事项见[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)。授权范围见[视觉与玩法边界](../product-decisions/decisions/visual-gameplay-boundary.md#bcprojectile-player-model-hitbox)。
+> `ProjectileUtil` 共用入口与 LR `0.4.4` 自有投掷物入口的玩家命中形状已在当前分支实现，机制和运行自检见[ProjectileUtil 架构](../architecture/integration/projectile-hit-detection.md)、[LR 架构](../architecture/integration/lr-throwable-hit-detection.md)及[交接文档](HANDOVER.md)。本文继续记录 TaCZ 自有命中 API 的历史样本、移动补偿和真实伤害验证缺口；当前调用链见[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)。授权范围分别见[通用投射物决策](../product-decisions/decisions/visual-gameplay-boundary.md#bcprojectile-player-model-hitbox)、[LR 决策](../product-decisions/decisions/visual-gameplay-boundary.md#bclr-throwable-player-model-hitbox)和[TaCZ 决策](../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)。
 
 ## 目标与范围
 
 玩家保留一条血量。头部与身体分开判定，手臂随 Steve、Alex 各自的粗细计入身体，手持武器和其他附着物排除。姿态由四副基形（站立、蹲伏、匍匐、骑乘）加俯仰、侧滚两个参数覆盖；游泳、攀爬、滑铲、翻滚这些本质上只是整体旋转的动作不需要额外基形。**方案 A 已确认，侧面按身体轮廓，无额外几何补偿。** 服务器碰撞箱和移动沿用宿主逻辑。
 
-本文剩余的模组专属接入范围是 TaCZ `1.2.0-hotfix` 自有 API 的玩家直接命中，涵盖单发、穿透及爆炸弹的直接命中；爆炸范围伤害仍保持原行为。原版投射物及复用 `ProjectileUtil` 的模组投射物已由共用入口统一处理，非玩家目标仍沿用宿主 AABB。当前 TaCZ Mixin 只提供静止高度匹配玩家的形状否决，还未完成 TaCZ 历史样本与真实伤害链验证。近战爆头及服务端开关是独立后续项；现有产品契约排除近战，需明确适用武器、单目标或范围攻击的接触语义和倍率后才能扩展。TaCZ 枪械近战按锥形选择目标，当前没有逐目标交点，不能把爆头开关解释为授权改成单目标射线。
+本文剩余的模组专属研究重点是 TaCZ `1.2.0-hotfix` 自有 API 的玩家直接命中，涵盖单发、穿透及爆炸弹直击；爆炸范围伤害仍保持原行为。其运行 Mixin apply 和中心/缝隙/移动静止守卫窄相自检已通过，TaCZ 历史样本、候选路径、真实开枪与伤害链仍未闭合。LR `0.4.4` 投掷物入口已单独接入并通过服务器窄相自检，适用边界见[LR 专项架构](../architecture/integration/lr-throwable-hit-detection.md)。原版投射物及复用 `ProjectileUtil` 的模组投射物由共用入口统一处理，非玩家目标仍沿用宿主 AABB。近战爆头及服务端开关是独立后续项；现有产品契约排除近战，需明确适用武器、单目标或范围攻击的接触语义和倍率后才能扩展。TaCZ 枪械近战按锥形选择目标，当前没有逐目标交点，不能把爆头开关解释为授权改成单目标射线。
 
 ## 形状与姿态证据
 
@@ -191,6 +191,7 @@ TaCZ 允许服主用 `HeadShotAABB` 为单个实体类型自定义头部盒，�
 
 | 阶段 | 条件与交付 |
 |---|---|
-| 通用投射物入口 | `ProjectileUtilMixin` 已在 `ProjectileUtil` 入口使用逐立方体形状查询玩家，支持姿态与回退边界见[架构页](../architecture/integration/projectile-hit-detection.md)。卧姿端点不再受物理 AABB 粗筛限制；运行时验收结果见[交接文档](HANDOVER.md)。 |
-| TaCZ 专属路径 | TaCZ 使用独立 `EntityUtil` 查询。源码适配已注册，但完整的固定版本调用链、历史样本、移动目标、命中点与伤害验证仍待闭合；缺证据的组合沿用 TaCZ 原命中行为。 |
+| 通用投射物入口 | `ProjectileUtilMixin` 在原候选循环内按玩家包裹 AABB clip，逐立方体形状、支持姿态和回退见[架构页](../architecture/integration/projectile-hit-detection.md)。卧姿头脚外伸不受物理 AABB 窄相限制；运行时验收见[交接文档](HANDOVER.md)。 |
+| LR 专属路径 | LR `0.4.4` 的 `ThrowableItemEntity` 继承入口已适配；服务器实测形状缝隙被否决、中心仍命中。真实客户端投掷、伤害、弹跳和爆炸链仍待验收，见[LR 架构页](../architecture/integration/lr-throwable-hit-detection.md)。 |
+| TaCZ 专属路径 | TaCZ 使用独立 `EntityUtil` 查询。Mixin apply 及窄相中心/缝隙/移动守卫自检通过；候选路径、历史样本、真实开枪和伤害验证仍待闭合，缺证据的组合沿用 TaCZ 原命中行为。 |
 | 联动验收 | 通过真实组合的正确性与负载对照后才能发布支持结论。此次审阅的离线结果仅覆盖准备工作。 |

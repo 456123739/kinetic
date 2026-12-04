@@ -33,6 +33,7 @@
     "ProjectileEntityMixin",
     "ServerPlayerMixin",
     "ProjectileUtilMixin",
+    "LrThrowableItemEntityMixin",
     "TaczEntityUtilMixin"
   ]
 }

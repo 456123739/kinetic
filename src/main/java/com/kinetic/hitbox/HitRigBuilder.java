@@ -281,6 +281,8 @@ public final class HitRigBuilder {
             maxX = Math.max(maxX, scx + ex);
             maxY = Math.max(maxY, scy + ey);
             maxZ = Math.max(maxZ, scz + ez);
+            rig.setBoxBounds(i, scx - ex, scy - ey, scz - ez,
+                    scx + ex, scy + ey, scz + ez);
         }
 
         if (boxes.length == 0) {

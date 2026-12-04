@@ -2,7 +2,7 @@
 
 > 本文保留逐轮调查记录，其中“当前”状态只对各节记录的历史轮次有效。现行命中入口和支持边界以[投射物玩家命中形状](../architecture/integration/projectile-hit-detection.md)、[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)及[交接文档](HANDOVER.md)为准。
 
-目标：让玩家受击形状对所有经过共用实体命中入口的**原版投射物**生效。近战仍由客户端选目标，保持原版逻辑；模组自有命中 API 需要独立核实与适配。
+目标：让玩家受击形状覆盖经过 Minecraft `ProjectileUtil` 共用实体命中入口的原版与模组投射物，并为确认使用独立实体查询的模组添加专项适配。当前专项入口包括 TaCZ `1.2.0-hotfix` 与 LR `0.4.4`，版本、验证及失败回退以对应架构页和[交接文档](HANDOVER.md)为准。其他自有命中 API 仍须逐项核实。近战继续保留原版逻辑。
 
 ## 一、命中的三条路径
 
@@ -31,12 +31,7 @@ for (Entity e : level.getEntities(shooter, box, filter)) {
 }
 ```
 
-**改造方式**：`@Inject(at = HEAD, cancellable = true)` 整个替换，用逐骨骼形状替代 `aabb.clip`：
-
-- 宽相位仍用 `level.getEntities(shooter, box, filter)`（不动，保证性能与语义）；
-- 窄相位：把射线端点变换到实体局部空间，问 `HitRig` 要最近入射点；
-- 返回 `EntityHitResult(entity, worldHitPoint)`，`worldHitPoint` 由局部 t 反算回世界坐标，
-  保证调用方拿到的命中点与视觉一致（血粒子、音效位置都靠它）。
+**当前接入方式**：`ProjectileUtilMixin` 包装原方法逐候选调用的 `AABB.clip`，只替换受支持玩家的形状窄相。宿主继续执行候选收集、谓词过滤、非玩家求交和最近目标比较；形状交点沿原始线段映射回世界坐标。`ProjectilePlayerHitQuery` 供这些入口共享姿态判定、缓存 Rig 和窄相计算。TaCZ 与 LR 通过各自的自有入口适配，不被 `ProjectileUtil` 接管。
 
 **必须保留原语义**：
 - `filter` 谓词（队友、无敌、`canHitEntity`）；
@@ -104,7 +99,7 @@ EntityUtil.getHitResult(...) // TaCZ 自己的窄相位
 
 - `ProjectileUtil` 的 SRG 名称在不同 Forge 版本是否需要重新映射（本项目 47.4.3 已确认 `m_150175_`）；
 - ~~模组自己的射线（TaCZ）是否调用 `ProjectileUtil`~~ **已实证：不调用**，需单独适配 `EntityUtil`；当前分支已有条件 Mixin 源码，实际注入与玩法结果待运行验证；
-- LR 的身份与命中路径**尚未确认**（仓库内无相关兼容代码），需要用户提供 modid 或链接后才能研究。
+- LR `0.4.4` 的 `ThrowableItemEntity` 自有入口已确认并适配；范围和验证见[LR 投掷物架构](../architecture/integration/lr-throwable-hit-detection.md)。其他绕过已知入口的模组仍需确认版本与命中函数。
 
 ## 七、已知缺口：躺姿在逐立方体模板上无效（已定位根因）
 
@@ -132,7 +127,7 @@ mixin 里调 `RigPoses.lying` 不会抛错、不会崩溃，只是产出的骨�
 方案 2 更小、更贴近现有烘焙流程；方案 1 更通用但需要重做盒子坐标系。
 无论哪种，都必须先有一条"躺姿下形状高度 < 1.0"的断言，且用变异验证确认它会红。
 
-## 八、当前验证状态（第 17 轮）
+## 八、第 17 轮历史验证记录
 
 ### 已验证（真实专用服务器内，24 条断言 + 116 项单元测试）
 
@@ -261,7 +256,7 @@ P1-1 的历史讨论仍说明移动目标与 TaCZ 回溯参考系不一致，未
   得到 `SELFTEST FAILED: 1 项失败` + `BUILD FAILED in 53s` + 退出码 1；恢复后复绿；
 - `ProneBakeTest` 是 `@Disabled` 的规格，卧姿实现目前**停用**，不是可用状态。
 
-## 十二、最终验证状态（第 38 轮，可交付部分）
+## 十二、第 38 轮历史交付状态
 
 ### 目标四项硬指标
 
@@ -279,7 +274,7 @@ P1-1 的历史讨论仍说明移动目标与 TaCZ 回溯参考系不一致，未
 | 项 | 状态与原因 |
 |---|---|
 | **TaCZ 适配** | `TaczEntityUtilMixin` 已在配置中注册，运行时注入与命中链尚未验收。旧环境记录显示 TaCZ `1.2.0-hotfix` 在当时的 Forge 映射环境无法加载；静止守卫之外的移动/回溯路径仍沿用 TaCZ 逻辑 |
-| **LR 适配** | 未开始。至今不知道 LR 指哪个模组，无 modid / 链接 |
+| **LR 适配** | 第 38 轮记录时尚未识别目标模组；后续已确认 LR `0.4.4` 并适配其投掷物入口，当前范围见[LR 架构页](../architecture/integration/lr-throwable-hit-detection.md) |
 | **卧姿/游泳** | 已停用。射线变换法实现过，但独立审查指出 X 轴方向反了（得到向后+下沉的体），当前一律退回原版 |
 | **近战** | 主动放弃。客户端 `Entity#pick` 选目标、服务端只校验距离；服务端改用形状会制造"打到模型却没伤害"，正是要避免的症状 |
 

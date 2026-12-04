@@ -1,0 +1,16 @@
+def lrTestMavenPath = System.getenv('KINETIC_LR_TEST_MAVEN')
+if (lrTestMavenPath == null || lrTestMavenPath.trim().isEmpty()) {
+    throw new GradleException('Set KINETIC_LR_TEST_MAVEN to the local Maven repository containing test.local:lrtactical:0.4.4.')
+}
+
+allprojects {
+    repositories {
+        maven { url = uri(lrTestMavenPath) }
+    }
+
+    afterEvaluate {
+        if (configurations.findByName('modRuntimeOnly') != null) {
+            dependencies.add('modRuntimeOnly', 'test.local:lrtactical:0.4.4')
+        }
+    }
+}

@@ -65,8 +65,15 @@ public final class ServerSelfTest {
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
                 failed += taczChecks(server);
+                failed += lrThrowableChecks(server);
                 failed += perfChecks();
-                failed += edgeGapChecks(server);
+                boolean previousProbeState = com.kinetic.hitbox.HitShapeProbe.enabled;
+                com.kinetic.hitbox.HitShapeProbe.enabled = true;
+                try {
+                    failed += edgeGapChecks(server);
+                } finally {
+                    com.kinetic.hitbox.HitShapeProbe.enabled = previousProbeState;
+                }
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
                     log("（详细输出已开启）");
                 }
@@ -305,7 +312,7 @@ public final class ServerSelfTest {
         var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 0.85);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
         var headBox = player.getBoundingBox().inflate(2.0);
-        com.kinetic.hitbox.HitShapeProbe.lastLocal = null;
+        java.util.Arrays.fill(com.kinetic.hitbox.HitShapeProbe.lastLocal, Double.NaN);
         var headOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, headOnlyFrom, headOnlyTo, headBox, e -> true, 0.0f);
         var headPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
@@ -322,7 +329,7 @@ public final class ServerSelfTest {
         var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.2, pz + 0.75);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
         var feetBox = player.getBoundingBox().inflate(2.0);
-        com.kinetic.hitbox.HitShapeProbe.lastLocal = null;
+        java.util.Arrays.fill(com.kinetic.hitbox.HitShapeProbe.lastLocal, Double.NaN);
         var feetOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                 level, shooter, feetOnlyFrom, feetOnlyTo, feetBox, e -> true, 0.0f);
         var feetPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
@@ -376,6 +383,12 @@ public final class ServerSelfTest {
             var find = util.getMethod("findEntityOnPath",
                     net.minecraft.world.entity.projectile.Projectile.class,
                     net.minecraft.world.phys.Vec3.class, net.minecraft.world.phys.Vec3.class);
+            var direct = util.getDeclaredMethod("getHitResult",
+                    net.minecraft.world.entity.projectile.Projectile.class,
+                    net.minecraft.world.entity.Entity.class,
+                    net.minecraft.world.phys.Vec3.class,
+                    net.minecraft.world.phys.Vec3.class);
+            direct.setAccessible(true);
 
             ServerLevel level = server.getLevel(Level.OVERWORLD);
             net.minecraft.world.entity.player.Player target =
@@ -385,7 +398,10 @@ public final class ServerSelfTest {
             if (target instanceof net.minecraft.server.level.ServerPlayer sp) {
                 sp.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
             }
-            target.setPos(0.5, 100.0, 0.5);
+            target.moveTo(0.5, 100.0, 0.5);
+            target.xOld = target.getX();
+            target.yOld = target.getY();
+            target.zOld = target.getZ();
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
             level.addFreshEntity(target);
 
@@ -418,22 +434,93 @@ public final class ServerSelfTest {
             } catch (Throwable t) {
                 log("TaCZ 诊断失败：" + t);
             }
-            Object gapHit = find.invoke(null, shooter, gapFrom, gapTo);
-            Object centreHit = find.invoke(null, shooter, centreFrom, centreTo);
-            log("TaCZ 静止：缝隙命中=" + (gapHit != null) + " 中心命中=" + (centreHit != null));
-            failed += check("TaCZ 静止玩家：中心射线不被误删", centreHit != null);
-            failed += check("TaCZ 静止玩家：缝隙射线被形状否决", gapHit == null);
+            var vanillaCentreHit = target.getBoundingBox().inflate(0.3).clip(centreFrom, centreTo);
+            failed += check("TaCZ 测试夹具：中心射线穿过原 AABB",
+                    vanillaCentreHit.isPresent());
+            Object directGapHit = direct.invoke(null, shooter, target, gapFrom, gapTo);
+            Object directCentreHit = direct.invoke(null, shooter, target, centreFrom, centreTo);
+            Object pathGapHit = find.invoke(null, shooter, gapFrom, gapTo);
+            Object pathCentreHit = find.invoke(null, shooter, centreFrom, centreTo);
+            log("TaCZ 静止：窄相缝隙命中=" + (directGapHit != null)
+                    + " 窄相中心命中=" + (directCentreHit != null)
+                    + " 候选路径缝隙/中心=" + (pathGapHit != null) + "/" + (pathCentreHit != null));
+            failed += check("TaCZ 静止玩家：中心射线不被形状误删", directCentreHit != null);
+            failed += check("TaCZ 静止玩家：缝隙射线被形状否决", directGapHit == null);
 
             // 移动中的玩家：静止守卫应放行
             target.setDeltaMovement(0.25, 0, 0);
-            Object movingHit = find.invoke(null, shooter, gapFrom, gapTo);
-            log("TaCZ 移动：缝隙命中=" + (movingHit != null));
-            failed += check("TaCZ 移动玩家：不被静止守卫误删", movingHit != null);
+            Object movingDirectHit = direct.invoke(null, shooter, target, gapFrom, gapTo);
+            Object movingPathHit = find.invoke(null, shooter, gapFrom, gapTo);
+            log("TaCZ 移动：窄相缝隙命中=" + (movingDirectHit != null)
+                    + " 候选路径命中=" + (movingPathHit != null));
+            failed += check("TaCZ 移动玩家：原 AABB 窄相不被静止守卫误删",
+                    movingDirectHit != null);
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
             target.discard();
             shooter.discard();
         } catch (Throwable t) {
             log("TaCZ 检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
+    /** LR 的 throwable 使用自己的静态实体查询，不经过 ProjectileUtil。 */
+    private static int lrThrowableChecks(MinecraftServer server) {
+        int failed = 0;
+        try {
+            Class<?> throwableClass;
+            try {
+                throwableClass = Class.forName("me.xjqsh.lrtactical.entity.ThrowableItemEntity");
+            } catch (Throwable absent) {
+                log("LR ThrowableItemEntity 未安装，跳过 LR 断言");
+                return 0;
+            }
+            var find = throwableClass.getMethod("getEntityHitResult",
+                    Level.class,
+                    net.minecraft.world.entity.Entity.class,
+                    net.minecraft.world.phys.Vec3.class,
+                    net.minecraft.world.phys.Vec3.class,
+                    AABB.class,
+                    java.util.function.Predicate.class);
+
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            var target = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                    new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "LrTarget"));
+            ((net.minecraft.server.level.ServerPlayer) target)
+                    .setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            target.moveTo(0.5, 100.0, 0.5);
+            target.xOld = target.getX();
+            target.yOld = target.getY();
+            target.zOld = target.getZ();
+            target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            level.addFreshEntity(target);
+
+            var shooter = new net.minecraft.world.entity.projectile.Arrow(
+                    net.minecraft.world.entity.EntityType.ARROW, level);
+            shooter.moveTo(0.5, 101.0, -3.0);
+
+            var gapFrom = new net.minecraft.world.phys.Vec3(-2, 101.0, 1.0);
+            var gapTo = new net.minecraft.world.phys.Vec3(3, 101.0, 1.0);
+            var centreFrom = new net.minecraft.world.phys.Vec3(0.5, 101.0, -2);
+            var centreTo = new net.minecraft.world.phys.Vec3(0.5, 101.0, 3);
+            var box = new AABB(gapFrom, gapTo).inflate(1.0);
+            java.util.function.Predicate<net.minecraft.world.entity.Entity> filter = entity -> true;
+
+            boolean originalGapHit = target.getBoundingBox().inflate(0.3)
+                    .clip(gapFrom, gapTo).isPresent();
+            failed += check("LR 测试夹具：缝隙射线穿过原 AABB", originalGapHit);
+            Object gapHit = find.invoke(null, level, shooter, gapFrom, gapTo, box, filter);
+            Object centreHit = find.invoke(null, level, shooter, centreFrom, centreTo,
+                    new AABB(centreFrom, centreTo).inflate(1.0), filter);
+            log("LR ThrowableItemEntity：缝隙命中=" + (gapHit != null)
+                    + " 中心命中=" + (centreHit != null));
+            failed += check("LR 投掷物：形状缝隙命中被否决", gapHit == null);
+            failed += check("LR 投掷物：模型中心仍然命中", centreHit != null);
+            target.discard();
+            shooter.discard();
+        } catch (Throwable t) {
+            log("LR 投掷物检查异常：" + t);
             failed++;
         }
         return failed;

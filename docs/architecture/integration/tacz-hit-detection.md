@@ -1,6 +1,6 @@
 # TaCZ 玩家弹道命中链
 
-> 本页记录当前依赖版本中 TaCZ 的服务器命中链。它与通用 [ProjectileUtil 玩家命中形状](projectile-hit-detection.md)是不同入口。TaCZ 有独立的可选命中适配，但其 TaCZ 运行时注入与行为尚未通过端到端验证；约束和后续验收见[玩家受击箱实验计划](../../future/hit-shape.md)。
+> 本页记录当前依赖版本中 TaCZ 的服务器命中链。它与通用 [ProjectileUtil 玩家命中形状](projectile-hit-detection.md)是不同入口。`TaczEntityUtilMixin` 已在 TaCZ `1.2.0-hotfix` 测试运行中应用，窄相自检通过；真实开枪、历史延迟补偿和端到端伤害仍未验收。后续边界见[玩家受击箱实验计划](../../future/hit-shape.md)。
 
 ## 当前 TaCZ 调用链
 
@@ -20,9 +20,9 @@
 
 ## KINETIC 接入与当前限制
 
-`kinetic.mixins.json` 注册了带 `@Pseudo` 的 `TaczEntityUtilMixin`。当 TaCZ 存在且目标方法匹配时，它在 `EntityUtil.getHitResult` 入口检查玩家目标；仅在玩家高度约 `1.8` 且速度平方不超过 `1.0E-4` 时，用内置 `2_steve` 静态形状检查当前射线。形状未命中时取消这次 TaCZ 命中；形状命中时让 TaCZ 继续运行其 AABB 窄相。非玩家、移动玩家、姿态不符、形状不可用或执行异常均交还 TaCZ 原路径。
+`kinetic.mixins.json` 注册了带 `@Pseudo` 的 `TaczEntityUtilMixin`。当 TaCZ 存在且目标方法匹配时，它在 `EntityUtil.getHitResult` 入口检查玩家目标；仅在玩家高度约 `1.8`、站姿且速度平方不超过 `1.0E-4` 时，用内置 `2_steve` 静态形状检查当前射线。形状未命中时取消这次 TaCZ 窄相结果；形状命中时让 TaCZ 继续运行其 AABB 窄相。非玩家、移动玩家、姿态不符、形状不可用或执行异常均交还 TaCZ 原路径。带 TaCZ 的服务器日志确认该 Mixin 已应用。直接调用 `EntityUtil.getHitResult` 的中心/缝隙/移动自检通过；FakePlayer 未能进入 `findEntityOnPath` 的候选结果，因此候选收集与真实伤害链仍未覆盖。
 
-该逻辑不重建 TaCZ 的历史 AABB、位移补偿或动画骨骼，也不能为模型 AABB 外的命中新增 TaCZ 候选。当前 TaCZ `EntityUtil` 版本的目标方法是否实际注入、在线伤害链是否符合预期，仍需带对应 TaCZ 依赖的服务器/双客户端验证；仅有源码和编译通过不表示该适配已获运行支持。客户端渲染矩阵不能作为服务端 hitbox 输入。
+该逻辑不重建 TaCZ 的历史 AABB、位移补偿或动画骨骼，也不能为模型 AABB 外的命中新增 TaCZ 候选。在线开枪、历史样本和伤害分区仍需带对应 TaCZ 依赖的服务器/双客户端验证；窄相自检和 Mixin apply 只证明相应局部链路。客户端渲染矩阵不能作为服务端 hitbox 输入。
 
 ## 版本与验证边界
 

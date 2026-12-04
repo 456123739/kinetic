@@ -5,7 +5,7 @@
 ## TaCZ player projectile hit detection
 
 - `TaczEntityUtilMixin` 已注册在 `kinetic.mixins.json`，通过 `@Pseudo` 和 `require=0` 条件接入 TaCZ `EntityUtil.getHitResult`。当前只对高度约 `1.8`、速度平方不超过 `1.0E-4` 的玩家目标使用内置 `2_steve` 当前静态形状；形状未命中时取消该次 TaCZ 命中，移动目标及其他姿态沿用 TaCZ 原逻辑。它不会增加 TaCZ AABB 之外的候选，也不更改爆炸范围伤害。
-- 这条适配不重建 TaCZ 历史箱或移动补偿，且 TaCZ 运行时是否成功应用 Mixin、真实伤害链和双方客户端表现仍未验证。服务端不求值 KINETIC animation/controller/bones，客户端矩阵或上传 hitbox 不作为权威输入。完整范围与回退见[产品决策](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)，当前调用链见[架构说明](../../architecture/integration/tacz-hit-detection.md)。共享 `ProjectileUtil` 的投射物命中形状是另一条路径，见[支持状态](../support-and-verification.md)及[架构说明](../../architecture/integration/projectile-hit-detection.md)。
+- TaCZ `1.2.0-hotfix` 的测试服务器日志已确认 Mixin apply，直接窄相中心、缝隙和移动守卫断言通过。FakePlayer 未能通过 `findEntityOnPath` 候选阶段，因此真实开枪、历史箱/移动补偿和伤害链仍未验收。适配不重建 TaCZ 历史箱或动画骨骼。服务端不求值 KINETIC animation/controller/bones，客户端矩阵或上传 hitbox 不作为权威输入。完整范围与回退见[产品决策](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)，当前调用链见[架构说明](../../architecture/integration/tacz-hit-detection.md)。共享 `ProjectileUtil` 与 LR 投掷物是另两条路径，见[支持状态](../support-and-verification.md)、[ProjectileUtil 架构](../../architecture/integration/projectile-hit-detection.md)及[LR 架构](../../architecture/integration/lr-throwable-hit-detection.md)。
 
 ## 求值与语义
 

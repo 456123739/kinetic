@@ -303,13 +303,17 @@ public final class HitRig {
         return raycast(ox, oy, oz, dx / length, dy / length, dz / length, length);
     }
 
-    private static boolean insideGuard(double x, double y, double z,
+    private boolean insideGuard(double x, double y, double z,
                                        double x0, double y0, double z0,
                                        double x1, double y1, double z1) {
         if (Double.isNaN(x0)) {
             return false;
         }
-        return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
+        // 与 rayBox 一致地考虑膨胀：否则"起点在膨胀壳内"在多盒缝隙里会被漏掉，
+        // 导致体内连续多次命中。（独立审查 2.2）
+        double p = inflate;
+        return x >= x0 - p && x <= x1 + p && y >= y0 - p && y <= y1 + p
+                && z >= z0 - p && z <= z1 + p;
     }
 
     /**

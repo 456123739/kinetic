@@ -339,13 +339,17 @@ public final class ServerSelfTest {
         }
         // 预热：让 JIT 编译热路径，否则测到的是解释执行。
         for (int i = 0; i < 20_000; i++) {
-            HitRig warm = new HitRigBuilder(tpl).rebuild();
+            HitRigBuilder wb = new HitRigBuilder(tpl);
+            wb.reset();
+            HitRig warm = wb.rebuild();
             warm.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
         }
         int iterations = 20_000;
         long t0 = System.nanoTime();
         for (int i = 0; i < iterations; i++) {
-            HitRig rig = new HitRigBuilder(tpl).rebuild();
+            HitRigBuilder pb = new HitRigBuilder(tpl);
+            pb.reset();
+            HitRig rig = pb.rebuild();
             rig.raycastSegment(0, 1.0, -3, 0, 1.0, 3);
         }
         double nsPerShot = (System.nanoTime() - t0) / (double) iterations;
@@ -372,7 +376,9 @@ public final class ServerSelfTest {
         if (template == null) {
             return failed;
         }
-        HitRig rig = new HitRigBuilder(template).rebuild();
+        HitRigBuilder b = new HitRigBuilder(template);
+        b.reset();
+        HitRig rig = b.rebuild();
         failed += check("形状已标记可用", rig.isBuilt());
         failed += check("盒数 > 30（逐立方体，实际 " + rig.boxCount() + "）", rig.boxCount() > 30);
 

@@ -104,19 +104,31 @@ public class ProjectileUtilMixin {
                 if (rig == null || !rig.isBuilt()) {
                     return; // 形状不可用：整体交还原版
                 }
-                Vec3 localStart = kinetic$toLocal(player, start, prone);
-                Vec3 localEnd = kinetic$toLocal(player, end, prone);
+                double[] ls = kinetic$scratch();
+                double[] le = kinetic$scratch2();
+                kinetic$toLocal(player, start, prone, ls);
+                kinetic$toLocal(player, end, prone, le);
                 Vec3 worldHit = null;
-                if (rig.raycastSegment(localStart.x, localStart.y, localStart.z,
-                        localEnd.x, localEnd.y, localEnd.z, inflate)) {
+                if (rig.raycastSegment(ls[0], ls[1], ls[2], le[0], le[1], le[2], inflate)) {
                     // hitT 是**世界距离**（raycast 内部用归一化方向 + maxT=长度），
                     // 不是 0..1 的比例。拿它乘整条 delta 会把命中点甩到射线外
                     // （实测 yaw45 时 z=9.5，远超射线终点 3）。
-                    Vec3 delta = localEnd.subtract(localStart);
-                    double len = delta.length();
-                    Vec3 dir = len < 1e-9 ? delta : delta.scale(1.0 / len);
-                    Vec3 localHit = localStart.add(dir.scale(rig.hitT()));
-                    worldHit = kinetic$toWorld(player, localHit.x, localHit.y, localHit.z, prone);
+                    double dx = le[0] - ls[0];
+                    double dy = le[1] - ls[1];
+                    double dz = le[2] - ls[2];
+                    double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    double t = rig.hitT();
+                    double hx = ls[0];
+                    double hy = ls[1];
+                    double hz = ls[2];
+                    if (len > 1e-9) {
+                        hx += dx / len * t;
+                        hy += dy / len * t;
+                        hz += dz / len * t;
+                    }
+                    double[] wh = kinetic$scratch3();
+                    kinetic$toWorld(player, hx, hy, hz, prone, wh);
+                    worldHit = new Vec3(wh[0], wh[1], wh[2]);
                 }
                 // 不再用 contains 回退：原版 AABB.clip 在起点位于盒内时返回 empty，
                 // 这里凭空造一个 d=0 的贴脸命中，会让穿透中的箭每 tick 命中一次（重复伤害）。
@@ -162,16 +174,70 @@ public class ProjectileUtilMixin {
      * （{@code GeoEntityRenderer.setupRotations} / {@code RenderUtil} 都是 180-yaw）。
      * 早先写成 {@code -yBodyRot} 是镜像错误，只在 0/90/180/270 上碰巧重合。
      */
+    /** 复用的输出数组：避免每候选分配 Vec3（64 人场景里分配开销压过计算）。 */
     @Unique
-    private static Vec3 kinetic$toLocal(Player player, Vec3 world, boolean prone) {
+    private static double[] s0;
+    @Unique
+    private static double[] s1;
+    @Unique
+    private static double[] s2;
+
+    @Unique
+    private static double[] kinetic$scratch() {
+        if (s0 == null) {
+            s0 = new double[3];
+            s1 = new double[3];
+            s2 = new double[3];
+        }
+        return s0;
+    }
+
+    @Unique
+    private static double[] kinetic$scratch2() {
+        kinetic$scratch();
+        return s1;
+    }
+
+    @Unique
+    private static double[] kinetic$scratch3() {
+        kinetic$scratch();
+        return s2;
+    }
+
+    @Unique
+    private static void kinetic$toWorld(Player player, double x, double y, double z,
+                                        boolean prone, double[] out) {
+        double ly = y;
+        double lz = z;
+        if (prone) {
+            double a = Math.toRadians(90.0);
+            double ca = Math.cos(a);
+            double sa = Math.sin(a);
+            ly = y * ca - z * sa;
+            lz = y * sa + z * ca;
+        }
+        double yaw = -Math.toRadians(180.0 - player.yBodyRot);
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+        out[0] = player.getX() + x * cos - lz * sin;
+        out[1] = player.getY() + ly;
+        out[2] = player.getZ() + x * sin + lz * cos;
+    }
+
+    @Unique
+    private static void kinetic$toLocal(Player player, Vec3 world, boolean prone, double[] out) {
         Vec3 relative = world.subtract(player.position());
         double yaw = Math.toRadians(180.0 - player.yBodyRot);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
-        Vec3 yawed = new Vec3(relative.x * cos - relative.z * sin, relative.y,
-                relative.x * sin + relative.z * cos);
+        double yx = relative.x * cos - relative.z * sin;
+        double yy = relative.y;
+        double yz = relative.x * sin + relative.z * cos;
         if (!prone) {
-            return yawed;
+            out[0] = yx;
+            out[1] = yy;
+            out[2] = yz;
+            return;
         }
         // 卧姿 = 站立几何绕 X 轴转 90°。对射线做逆变换比重新烘焙盒子更简单可靠
         // （bakePerCube 只读立方体 rotation，改骨骼表无效——第 18 轮已证）。
@@ -179,7 +245,9 @@ public class ProjectileUtilMixin {
         double ca = Math.cos(a);
         double sa = Math.sin(a);
         // 逆旋转 Rx(-90)
-        return new Vec3(yawed.x, yawed.y * ca + yawed.z * sa, -yawed.y * sa + yawed.z * ca);
+        out[0] = yx;
+        out[1] = yy * ca + yz * sa;
+        out[2] = -yy * sa + yz * ca;
     }
 
     @Unique

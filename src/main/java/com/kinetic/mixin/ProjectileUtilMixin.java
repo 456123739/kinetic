@@ -89,6 +89,13 @@ public class ProjectileUtilMixin {
                     }
                     continue;
                 }
+                // 粗筛：形状恒在（膨胀后的）AABB 内，所以 AABB 不中必然形状不中。
+                // 64 候选/发的场景里，绝大多数候选在这一步就被剔掉，
+                // 不必付坐标变换 + 逐盒求交的代价。
+                Optional<Vec3> coarse = candidateBox.clip(start, end);
+                if (coarse.isEmpty()) {
+                    continue;
+                }
                 HitRig rig = kinetic$rig();
                 if (rig == null || !rig.isBuilt()) {
                     return; // 形状不可用：整体交还原版

@@ -102,19 +102,26 @@ public final class ServerSelfTest {
                     net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
             player.moveTo(0.5, 100.0, 0.5, 0.0f, 0.0f);
             player.setPos(0.5, 100.0, 0.5);
+            // 必须真的进 level：Level#getEntities 只遍历世界里的实体，
+            // 没 add 的 FakePlayer 永远不在候选集里，mixin 会一路返回 null。
+            level.addFreshEntity(player);
 
             AABB aabb = player.getBoundingBox();
             failed += check("玩家 AABB 宽约 0.6（实际 "
                     + String.format("%.3f", aabb.maxX - aabb.minX) + "）",
                     Math.abs((aabb.maxX - aabb.minX) - 0.6) < 0.08);
 
-            var from = new net.minecraft.world.phys.Vec3(0.78, 101.0, -2);
-            var to = new net.minecraft.world.phys.Vec3(0.78, 101.0, 3);
-            failed += check("原版 AABB 在 x=0.28 处命中（对照）", aabb.clip(from, to).isPresent());
+            // 真正的缝在**厚度**方向：玩家 AABB 是 0.6×0.6 的方块，
+            // 而模型身体只有约 0.25 厚（z ∈ [-0.125, 0.125]）。
+            // 沿 X 方向、在 z 偏移 0.2 处打，落在"AABB 内、模型外"。
+            // （试过 x 方向 0.28 的缝：躯干高度被手臂填满，头部高度被帽子
+            //   inflate 0.5 填到 ±0.28125，缝只有 0.019 宽，不可靠。）
+            var from = new net.minecraft.world.phys.Vec3(-2, 101.0, 0.7);
+            var to = new net.minecraft.world.phys.Vec3(3, 101.0, 0.7);
+            failed += check("原版 AABB 在厚度缝隙处命中（对照）", aabb.clip(from, to).isPresent());
 
-            // shooter 必须**不是**候选本身：Level#getEntities 会排除 shooter，
-            // 若拿 player 当 shooter，候选集为空，两边都会返回 null——
-            // 那样"形状落空"就是假通过（本用例第一版正是如此，被这条注释记下来）。
+            // shooter 必须不是候选本身：Level#getEntities 排除 shooter，
+            // 拿 player 当 shooter 会让候选集为空、两边都返回 null（假通过）。
             net.minecraft.world.entity.projectile.Arrow shooter =
                     new net.minecraft.world.entity.projectile.Arrow(
                             net.minecraft.world.entity.EntityType.ARROW, level);

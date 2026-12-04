@@ -45,7 +45,7 @@ public class TaczEntityUtilMixin {
      * {@code protected static EntityResult getHitResult(Projectile, Entity, Vec3, Vec3)}
      */
     @Inject(method = "getHitResult", at = @At("HEAD"), cancellable = true, require = 0)
-    private static void kinetic$rejectAirHits(Object projectile, Entity target,
+    private static void kinetic$rejectAirHits(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
                                               Vec3 start, Vec3 end,
                                               CallbackInfoReturnable<Object> cir) {
         try {

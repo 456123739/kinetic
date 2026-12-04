@@ -131,7 +131,7 @@ public final class ServerSelfTest {
             net.minecraft.world.phys.EntityHitResult shaped =
                     net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                             level, shooter, from, to, new AABB(from, to).inflate(1.0),
-                            e -> true, 0.3f);
+                            e -> true, 0.0f);
             failed += check("接上形状层后同一射线落空（证明 mixin 生效）", shaped == null);
 
             var mid = new net.minecraft.world.phys.Vec3(0.5, 101.0, -2);
@@ -139,7 +139,7 @@ public final class ServerSelfTest {
             net.minecraft.world.phys.EntityHitResult centre =
                     net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                             level, shooter, mid, midTo, new AABB(mid, midTo).inflate(1.0),
-                            e -> true, 0.3f);
+                            e -> true, 0.0f);
             failed += check("正中射线仍然命中（证明没把玩家打成打不中）", centre != null);
 
             // 朝向：把玩家转 90°，同一条"厚度缝隙"射线应当改判为命中。
@@ -150,7 +150,7 @@ public final class ServerSelfTest {
             net.minecraft.world.phys.EntityHitResult rotated =
                     net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                             level, shooter, from, to, new AABB(from, to).inflate(1.0),
-                            e -> true, 0.3f);
+                            e -> true, 0.0f);
             failed += check("转 90° 后同一条缝隙射线改为命中（朝向参与判定）", rotated != null);
 
             player.setYBodyRot(0.0f);
@@ -165,9 +165,10 @@ public final class ServerSelfTest {
             net.minecraft.world.phys.EntityHitResult crouched =
                     net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
                             level, shooter, from, to, new AABB(from, to).inflate(1.0),
-                            e -> true, 0.3f);
-            boolean vanillaCrouch = player.getBoundingBox().inflate(0.3)
-                    .clip(from, to).isPresent();
+                            e -> true, 0.0f);
+            boolean vanillaCrouch = player.getBoundingBox().clip(from, to).isPresent();
+            // 先独立断言对照本身成立，否则"两边都为 null"会被误当成一致。
+            failed += check("蹲下时原版 AABB 确实命中（对照有效）", vanillaCrouch);
             failed += check("蹲下时退回原版（形状结果与 AABB 结果一致）",
                     (crouched != null) == vanillaCrouch);
             player.setPose(net.minecraft.world.entity.Pose.STANDING);

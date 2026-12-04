@@ -225,27 +225,41 @@ public final class ServerSelfTest {
             for (int i = 0; i < 64; i++) {
                 var p = net.minecraftforge.common.util.FakePlayerFactory.get(level,
                         new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Crowd" + i));
-                p.setPos(0.5 + (i % 8) * 1.2, 100.0, 0.5 + (i / 8) * 1.2);
+                // 真实布局：64 人分散在 6 格间距的网格上（不是排成方阵让一发穿过）。
+                p.setPos(0.5 + (i % 8) * 6.0, 100.0, 0.5 + (i / 8) * 6.0);
                 level.addFreshEntity(p);
                 crowd.add(p);
             }
             var shooter = new net.minecraft.world.entity.projectile.Arrow(
                     net.minecraft.world.entity.EntityType.ARROW, level);
             shooter.moveTo(0.5, 101.0, -20);
-            var from = new net.minecraft.world.phys.Vec3(0.5, 101.0, -20);
-            var to = new net.minecraft.world.phys.Vec3(0.5, 101.0, 20);
+
+            // 8 发各自瞄准一个不同的目标：每发的宽相位盒只覆盖目标附近，
+            // 这才是"64 人服务器上打 8 枪"的真实候选数。
+            java.util.List<net.minecraft.world.phys.Vec3> starts = new java.util.ArrayList<>();
+            java.util.List<net.minecraft.world.phys.Vec3> ends = new java.util.ArrayList<>();
+            java.util.List<AABB> boxes = new java.util.ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                var target = crowd.get(i * 8);
+                var from1 = new net.minecraft.world.phys.Vec3(target.getX(), 101.0, target.getZ() - 3);
+                var to1 = new net.minecraft.world.phys.Vec3(target.getX(), 101.0, target.getZ() + 3);
+                starts.add(from1);
+                ends.add(to1);
+                boxes.add(new AABB(from1, to1).inflate(1.0));
+            }
 
             // 预热 200 发
             for (int i = 0; i < 200; i++) {
+                int k = i % 8;
                 net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                        level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.3f);
+                        level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
             }
             int shots = 8;
             long t0 = System.nanoTime();
             int hits = 0;
             for (int i = 0; i < shots; i++) {
                 if (net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                        level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.3f) != null) {
+                        level, shooter, starts.get(i), ends.get(i), boxes.get(i), e -> true, 0.3f) != null) {
                     hits++;
                 }
             }

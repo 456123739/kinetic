@@ -77,11 +77,8 @@ public class ProjectileUtilMixin {
                     }
                     continue;
                 }
-                // 卧姿分支已停用：独立审查 1.2 指出 X 轴方向反了（得到的是向后+下沉的体，
-                // 头在玩家背后、半埋地下），且缺 RigPoses.lying 的居中/抬升。
-                // 在修好并补上"可见头部命中 HEAD + 背后空气落空"断言前，一律退回原版。
-                boolean prone = false;
-                if (!kinetic$matchesStanding(player)) {
+                boolean prone = kinetic$isProne(player);
+                if (!prone && !kinetic$matchesStanding(player)) {
                     Optional<Vec3> vanilla = candidateBox.clip(start, end);
                     if (vanilla.isPresent()) {
                         double d = start.distanceToSqr(vanilla.get());
@@ -149,12 +146,18 @@ public class ProjectileUtilMixin {
         }
     }
 
-    /** 趴下/游泳：用"站立几何绕 X 放平"的等效姿态。 */
+    /**
+     * 是否处于"趴/爬"姿态。
+     *
+     * <p>只认 {@code Pose.SWIMMING} 且**不在真正游泳**、不在鞘翅飞行：
+     * 真游泳与鞘翅是另外的姿态，套用趴姿变换会与渲染不符。
+     * （客户端 ProneAction 的判据是 swimmingPose && !swimming && onGround，这里取服务端可得的部分。）
+     */
     @Unique
     private static boolean kinetic$isProne(Player player) {
-        return player.isSwimming()
-                || player.getPose() == net.minecraft.world.entity.Pose.SWIMMING
-                || player.getPose() == net.minecraft.world.entity.Pose.FALL_FLYING;
+        return player.getPose() == net.minecraft.world.entity.Pose.SWIMMING
+                && !player.isSwimming()
+                && !player.isFallFlying();
     }
 
     /** 姿态是否与"站立"骨架相符：高度 1.8，且没有骑乘/爬梯/游泳/趴下。 */
@@ -210,11 +213,9 @@ public class ProjectileUtilMixin {
         double ly = y;
         double lz = z;
         if (prone) {
-            double a = Math.toRadians(90.0);
-            double ca = Math.cos(a);
-            double sa = Math.sin(a);
-            ly = y * ca - z * sa;
-            lz = y * sa + z * ca;
+            // 正向映射：站立模型坐标 → 趴姿局部（toLocal 的严格逆）
+            ly = 0.25 - z;
+            lz = y - 0.9;
         }
         double yaw = -Math.toRadians(180.0 - player.yBodyRot);
         double cos = Math.cos(yaw);
@@ -239,15 +240,13 @@ public class ProjectileUtilMixin {
             out[2] = yz;
             return;
         }
-        // 卧姿 = 站立几何绕 X 轴转 90°。对射线做逆变换比重新烘焙盒子更简单可靠
-        // （bakePerCube 只读立方体 rotation，改骨骼表无效——第 18 轮已证）。
-        double a = Math.toRadians(90.0);
-        double ca = Math.cos(a);
-        double sa = Math.sin(a);
-        // 逆旋转 Rx(-90)
+        // 卧姿映射（与 RigPoses.lying + 居中/抬升一致）：
+        //   站立点 (sx,sy,sz) → 趴姿局部 (sx, 0.25 - sz, sy - 0.9)
+        // 即：绕 X 放平（头朝 +Z）、身体抬到 y≈0.25、沿 Z 居中（±0.9）。
+        // 这里做的是**逆映射**：趴姿局部 → 站立模型坐标，供站姿骨架求交。
         out[0] = yx;
-        out[1] = yy * ca + yz * sa;
-        out[2] = -yy * sa + yz * ca;
+        out[1] = yz + 0.9;
+        out[2] = 0.25 - yy;
     }
 
     @Unique

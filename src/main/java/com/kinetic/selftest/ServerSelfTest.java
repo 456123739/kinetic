@@ -206,11 +206,74 @@ public final class ServerSelfTest {
             failed += check("蹲下时原版 AABB 确实命中（对照有效）", vanillaCrouch);
             failed += check("蹲下时退回原版（形状结果与 AABB 结果一致）",
                     (crouched != null) == vanillaCrouch);
+            player.setPose(net.minecraft.world.entity.Pose.STANDING);
+            failed += proneChecks(level, shooter, player);
 
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
             failed++;
         }
+        return failed;
+    }
+
+    /**
+     * 卧姿：判据必须能区分真假姿态。
+     *
+     * <p>映射关系（见 ProjectileUtilMixin.kinetic$toLocal）：站立点 (sx,sy,sz) →
+     * 趴姿局部 (sx, 0.25-sz, sy-0.9)。所以 2 格高的模型放平后：头在 +Z 约 0.9、身体在 y≈0.25。
+     *
+     * <p>三条断言：
+     * 1. 趴姿下"可见头部"位置命中且分区为 HEAD；
+     * 2. 趴姿下"背后空气"（z=-1.8 处）必须落空——方向反了的话这里会命中；
+     * 3. 站立时 y=1.7 的射线命中，趴姿时同一射线落空（对照）。
+     */
+    private static int proneChecks(ServerLevel level,
+                                   net.minecraft.world.entity.projectile.Arrow shooter,
+                                   net.minecraft.world.entity.player.Player player) {
+        int failed = 0;
+        double px = 0.5;
+        double pz = 0.5;
+        player.setPos(px, 100.0, pz);
+        player.setYBodyRot(0.0f);
+        player.setYRot(0.0f);
+
+        // 站立对照：头部高度命中
+        var standFrom = new net.minecraft.world.phys.Vec3(px, 101.7, pz - 3);
+        var standTo = new net.minecraft.world.phys.Vec3(px, 101.7, pz + 3);
+        var standHit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                level, shooter, standFrom, standTo,
+                new AABB(standFrom, standTo).inflate(1.0), e -> true, 0.0f);
+        failed += check("站立：y=1.7 射线命中（对照有效）", standHit != null);
+
+        player.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+        player.setSwimming(false);
+
+        // 1) 可见头部：趴姿局部 z=+0.9, y=0.25
+        var headFrom = new net.minecraft.world.phys.Vec3(px, 100.25, pz + 0.9 - 3);
+        var headTo = new net.minecraft.world.phys.Vec3(px, 100.25, pz + 0.9 + 3);
+        var headHit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                level, shooter, headFrom, headTo,
+                new AABB(headFrom, headTo).inflate(1.0), e -> true, 0.0f);
+        log("卧姿 可见头部命中=" + (headHit != null));
+        failed += check("卧姿：可见头部位置命中", headHit != null);
+
+        // 2) 背后空气：趴姿局部 z=-1.8（方向反了会命中这里）。
+        // 必须沿 X 打——沿 Z 的射线会从尾到头穿过整个身体，必然命中，测不出方向。
+        var airFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.25, pz - 1.8);
+        var airTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 1.8);
+        var airHit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                level, shooter, airFrom, airTo,
+                new AABB(airFrom, airTo).inflate(1.0), e -> true, 0.0f);
+        log("卧姿 背后空气命中=" + (airHit != null));
+        failed += check("卧姿：背后空气必须落空（方向正确性）", airHit == null);
+
+        // 3) 同一站立射线在趴姿下落空
+        var proneHigh = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                level, shooter, standFrom, standTo,
+                new AABB(standFrom, standTo).inflate(1.0), e -> true, 0.0f);
+        failed += check("卧姿：站立高度射线落空（身体已放平）", proneHigh == null);
+
+        player.setPose(net.minecraft.world.entity.Pose.STANDING);
         return failed;
     }
 

@@ -171,6 +171,8 @@ public final class ServerSelfTest {
             failed += check("蹲下时退回原版（形状结果与 AABB 结果一致）",
                     (crouched != null) == vanillaCrouch);
             player.setPose(net.minecraft.world.entity.Pose.STANDING);
+
+            player.setPose(net.minecraft.world.entity.Pose.STANDING);
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
             failed++;

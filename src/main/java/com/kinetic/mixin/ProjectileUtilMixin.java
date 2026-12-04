@@ -52,10 +52,6 @@ public class ProjectileUtilMixin {
                                                     AABB box, Predicate<Entity> filter, float inflate,
                                                     CallbackInfoReturnable<EntityHitResult> cir) {
         try {
-            HitRig rig = kinetic$rig();
-            if (rig == null) {
-                return; // 退回原版
-            }
             Entity bestEntity = null;
             Vec3 bestHit = null;
             double bestDist = Double.MAX_VALUE;
@@ -70,9 +66,13 @@ public class ProjectileUtilMixin {
                 // 就会出现"趴着的人顶着站立的箱子"——打到空气也算中，正是要消灭的症状。
                 // 这种情况下整个方法退回原版，宁可粗糙也不能错。
                 if (!kinetic$matchesStanding(player)) {
-                    return;
+                    return; // 姿态不认识（蹲下/游泳/爬行）：整体退回原版
                 }
                 anyPlayer = true;
+                HitRig rig = kinetic$rig();
+                if (rig == null) {
+                    return; // 形状烘焙失败：退回原版
+                }
                 Vec3 localStart = kinetic$toLocal(player, start);
                 Vec3 localEnd = kinetic$toLocal(player, end);
                 boolean hit = rig.raycastSegment(localStart.x, localStart.y, localStart.z,

@@ -1,0 +1,8 @@
+// 离线构建用：把本地 m2 仓库注册进 repositories。
+// 默认 /tmp/local-maven，可用环境变量 KINETIC_LOCAL_MAVEN 覆盖。
+allprojects {
+    repositories {
+        def localMaven = System.getenv('KINETIC_LOCAL_MAVEN') ?: '/tmp/local-maven'
+        maven { url = uri(localMaven) }
+    }
+}

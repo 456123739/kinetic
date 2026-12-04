@@ -51,20 +51,23 @@ export LC_ALL=C.UTF-8 && source /home/admin/NS/gradle-env.sh
 
 | 目的 | 命令 |
 |---|---|
-| 单元测试 | `./gradlew test --offline -I /tmp/local-repo-init.gradle --no-build-cache` |
-| 服务器自检（~3 分钟） | `KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 ./gradlew runServer --offline -I /tmp/local-repo-init.gradle -I /tmp/no-collab.gradle --no-build-cache` |
-| 带 TaCZ 跑自检 | 同上，把 `-I /tmp/no-collab.gradle` 换成 `-I /tmp/tacz-only2.gradle` |
+| 单元测试 | `./gradlew test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache` |
+| 服务器自检（~3 分钟） | `KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 ./gradlew runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle --no-build-cache` |
+| 带 TaCZ 跑自检 | 同上，把 `no-collab.gradle` 换成 `tacz-only.gradle` |
 
 **环境事实**：JDK 17 `/home/admin/NS/tools/jdk-17.0.20.1+1`；Gradle 8.12；Forge `1.20.1-47.4.3`；
-离线构建必须带 `-I /tmp/local-repo-init.gradle`。
+离线构建必须带 `-I gradle/dev/local-repo-init.gradle`。
 
-**`/tmp/*.gradle` 是临时文件，不在仓库里**，接手环境若缺需重建：
+**三个 init 脚本已随仓库提供**（`gradle/dev/`）：
 
-- `local-repo-init.gradle`：注册本地 m2 仓库（离线必需）。
-- `no-collab.gradle`：从 **runtime** 配置排除 `maven.modrinth` / `curse.maven` / `libs` / `curios`，
-  只留 KINETIC。自检用（外部模组的 mixin 与本环境冲突）。
-- `tacz-only2.gradle`：同上但**保留 TaCZ**，并显式排除 19 个 `maven.modrinth` 模组
-  （parcool / jei / jade / better-combat / tinkers / moonlight / emi …，它们都会崩在自身 mixin）。
+| 仓库内路径 | 作用 |
+|---|---|
+| `gradle/dev/local-repo-init.gradle` | 注册本地 m2 仓库（离线必需）。默认 `/tmp/local-maven`，可用 `KINETIC_LOCAL_MAVEN` 覆盖 |
+| `gradle/dev/no-collab.gradle` | 从 **runtime** 排除 `maven.modrinth`/`curse.maven`/`libs`/`curios`，只留 KINETIC。自检用 |
+| `gradle/dev/tacz-only.gradle` | 同上但**保留 TaCZ**，并显式排除 19 个 `maven.modrinth` 模组（它们会崩在自身 mixin） |
+
+> 若某台机器上 `gradle/dev/local-repo-init.gradle` 里的默认路径 `/tmp/local-maven` 不存在，
+> 用 `KINETIC_LOCAL_MAVEN=/你的/m2 路径` 覆盖。
 
 **自检门禁**：`KINETIC_SELFTEST_EXIT=1` 时任一断言失败 → `SELFTEST FAILED` + 退出码 1 + `BUILD FAILED`
 （已变异验证：故意改坏一条断言 → 构建红）。**红的自检会让构建红，这是预期行为，不要绕过。**
@@ -289,16 +292,16 @@ cd /home/admin/NS/kinetic && git checkout exp/hit-shape && git pull
 export LC_ALL=C.UTF-8 && source /home/admin/NS/gradle-env.sh
 
 # 2) 确认基线：应输出 "1002 项、12 skipped、0 failed"
-./gradlew test --offline -I /tmp/local-repo-init.gradle --no-build-cache
+./gradlew test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache
 
 # 3) 确认自检基线：应输出 36 个 PASS + 2 个 FAIL（卧姿分区），退出码 1
 KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 ./gradlew runServer \
-  --offline -I /tmp/local-repo-init.gradle -I /tmp/no-collab.gradle --no-build-cache
+  --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle --no-build-cache
 ```
 
 若第 2 步不是全绿，或第 3 步的 FAIL 不是那两条卧姿断言 → **先修环境，不要动业务代码**。
 
-## 14. 若 `/tmp` 脚本不存在（重建指引）
+## 14. 脚本说明（已入库，此处为参考）
 
 ```bash
 # /tmp/no-collab.gradle —— 自检用：只留 KINETIC

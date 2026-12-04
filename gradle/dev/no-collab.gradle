@@ -1,0 +1,10 @@
+// 自检用：把外部联动模组从 runtime 配置剔除，只留 KINETIC 自身。
+// 这些模组的 mixin 在开发环境（官方名映射）下会各自崩在 @Shadow 上。
+allprojects {
+    configurations.matching { it.name == 'runtimeClasspath' }.configureEach { c ->
+        c.exclude group: 'maven.modrinth'
+        c.exclude group: 'curse.maven'
+        c.exclude group: 'top.theillusivec4.curios'
+        c.exclude group: 'libs'
+    }
+}

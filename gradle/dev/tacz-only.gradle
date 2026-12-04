@@ -1,0 +1,29 @@
+// 带 TaCZ 的自检用：只保留 TaCZ（timeless-and-classics-zero），其余外部模组全部剔除。
+// 注意：TaCZ 必须通过 build.gradle 的 modRuntimeOnly 引入才会被 FG6 重映射；
+// 直接放 run/server/mods/ 会因为 SRG 名 f_9743_ 在开发环境不存在而崩。
+allprojects {
+    configurations.matching { it.name.toLowerCase().contains('runtime') }.configureEach { c ->
+        c.exclude group: 'libs'
+        c.exclude group: 'curse.maven'
+        c.exclude group: 'top.theillusivec4.curios'
+        c.exclude group: 'maven.modrinth', module: 'better-combat'
+        c.exclude group: 'maven.modrinth', module: 'cloth-config'
+        c.exclude group: 'maven.modrinth', module: 'curtain'
+        c.exclude group: 'maven.modrinth', module: 'emi'
+        c.exclude group: 'maven.modrinth', module: 'immersive-aircraft'
+        c.exclude group: 'maven.modrinth', module: 'immersive-melodies'
+        c.exclude group: 'maven.modrinth', module: 'irons-spells-n-spellbooks'
+        c.exclude group: 'maven.modrinth', module: 'jade'
+        c.exclude group: 'maven.modrinth', module: 'jei'
+        c.exclude group: 'maven.modrinth', module: 'mantle'
+        c.exclude group: 'maven.modrinth', module: 'mmmmmmmmmmmm'
+        c.exclude group: 'maven.modrinth', module: 'moonlight'
+        c.exclude group: 'maven.modrinth', module: 'parcool'
+        c.exclude group: 'maven.modrinth', module: 'simple-hats'
+        c.exclude group: 'maven.modrinth', module: 'simple-planes'
+        c.exclude group: 'maven.modrinth', module: 'slashblade-resharped'
+        c.exclude group: 'maven.modrinth', module: 'sophisticated-backpacks'
+        c.exclude group: 'maven.modrinth', module: 'sophisticated-core'
+        c.exclude group: 'maven.modrinth', module: 'tinkers-construct'
+    }
+}

@@ -64,6 +64,7 @@ public final class ServerSelfTest {
                 failed += arrowEndToEndChecks(server);
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
+                failed += taczChecks(server);
                 failed += perfChecks();
                 failed += edgeGapChecks(server);
                 if (Boolean.getBoolean("kinetic.selftest.verbose")) {
@@ -208,6 +209,90 @@ public final class ServerSelfTest {
 
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
+    /**
+     * TaCZ 路径：只有装了他们家的 mod 才跑（用反射，避免编译期硬依赖）。
+     *
+     * <p>验三件事：
+     * 1. 静止玩家 + 穿过"厚度缝隙"的射线 → TaCZ 原本的 AABB 会命中，形状应否决（返回 null）；
+     * 2. 同一条射线打正中心 → 不能误删（必须非 null）；
+     * 3. 移动中的玩家 + 缝隙射线 → 静止守卫放行，不否决（必须非 null）。
+     */
+    private static int taczChecks(MinecraftServer server) {
+        int failed = 0;
+        try {
+            Class<?> util;
+            try {
+                util = Class.forName("com.tacz.guns.util.EntityUtil");
+            } catch (Throwable absent) {
+                log("TaCZ 未安装，跳过 TaCZ 断言");
+                return 0;
+            }
+            var find = util.getMethod("findEntityOnPath",
+                    net.minecraft.world.entity.projectile.Projectile.class,
+                    net.minecraft.world.phys.Vec3.class, net.minecraft.world.phys.Vec3.class);
+
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            net.minecraft.world.entity.player.Player target =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                            new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TaczTarget"));
+            // FakePlayer 默认创造模式，枪械模组通常会过滤创造/旁观玩家。
+            if (target instanceof net.minecraft.server.level.ServerPlayer sp) {
+                sp.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            }
+            target.setPos(0.5, 100.0, 0.5);
+            target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            level.addFreshEntity(target);
+
+            // TaCZ 用 HitboxHelper 的历史 AABB 队列；FakePlayer 从不 tick，队列是空的，
+            // getFixedBoundingBox 会退化。手动喂几帧历史。
+            Class<?> helper = Class.forName("com.tacz.guns.util.HitboxHelper");
+            var onTick = helper.getMethod("onPlayerTick",
+                    net.minecraft.world.entity.player.Player.class);
+            for (int i = 0; i < 8; i++) {
+                onTick.invoke(null, target);
+            }
+
+            net.minecraft.world.entity.projectile.Arrow shooter =
+                    new net.minecraft.world.entity.projectile.Arrow(
+                            net.minecraft.world.entity.EntityType.ARROW, level);
+            shooter.moveTo(0.5, 101.0, -3.0);
+
+            // 厚度缝隙：沿 X 打、z 偏 0.2（体内半厚 0.125，0.6 宽 AABB 半深 0.3）
+            var gapFrom = new net.minecraft.world.phys.Vec3(-2, 101.0, 0.7);
+            var gapTo = new net.minecraft.world.phys.Vec3(3, 101.0, 0.7);
+            var centreFrom = new net.minecraft.world.phys.Vec3(0.5, 101.0, -2);
+            var centreTo = new net.minecraft.world.phys.Vec3(0.5, 101.0, 3);
+
+            try {
+                var bb = helper.getMethod("getBoundingBox",
+                        net.minecraft.world.entity.player.Player.class, int.class);
+                log("TaCZ 诊断：historyBox=" + bb.invoke(null, target, 0)
+                        + " 实体AABB=" + target.getBoundingBox()
+                        + " pos=" + target.position());
+            } catch (Throwable t) {
+                log("TaCZ 诊断失败：" + t);
+            }
+            Object gapHit = find.invoke(null, shooter, gapFrom, gapTo);
+            Object centreHit = find.invoke(null, shooter, centreFrom, centreTo);
+            log("TaCZ 静止：缝隙命中=" + (gapHit != null) + " 中心命中=" + (centreHit != null));
+            failed += check("TaCZ 静止玩家：中心射线不被误删", centreHit != null);
+            failed += check("TaCZ 静止玩家：缝隙射线被形状否决", gapHit == null);
+
+            // 移动中的玩家：静止守卫应放行
+            target.setDeltaMovement(0.25, 0, 0);
+            Object movingHit = find.invoke(null, shooter, gapFrom, gapTo);
+            log("TaCZ 移动：缝隙命中=" + (movingHit != null));
+            failed += check("TaCZ 移动玩家：不被静止守卫误删", movingHit != null);
+            target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            target.discard();
+            shooter.discard();
+        } catch (Throwable t) {
+            log("TaCZ 检查异常：" + t);
             failed++;
         }
         return failed;

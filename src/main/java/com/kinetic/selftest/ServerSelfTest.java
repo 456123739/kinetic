@@ -274,18 +274,24 @@ public final class ServerSelfTest {
         var headOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.25, pz - 0.85);
         var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 0.85);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
+        var headBox = player.getBoundingBox().inflate(2.0);
+        com.kinetic.hitbox.HitShapeProbe.lastLocal = null;
         var headOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                level, shooter, headOnlyFrom, headOnlyTo,
-                new AABB(headOnlyFrom, headOnlyTo).inflate(1.0), e -> true, 0.0f);
+                level, shooter, headOnlyFrom, headOnlyTo, headBox, e -> true, 0.0f);
         var headPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
+        log("探针 头端 hit=" + (headOnly != null) + " part=" + headPart
+                + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
 
         var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.2, pz + 0.75);
         var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.2, pz + 0.75);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
+        var feetBox = player.getBoundingBox().inflate(2.0);
+        com.kinetic.hitbox.HitShapeProbe.lastLocal = null;
         var feetOnly = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                level, shooter, feetOnlyFrom, feetOnlyTo,
-                new AABB(feetOnlyFrom, feetOnlyTo).inflate(1.0), e -> true, 0.0f);
+                level, shooter, feetOnlyFrom, feetOnlyTo, feetBox, e -> true, 0.0f);
         var feetPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
+        log("探针 脚端 hit=" + (feetOnly != null) + " part=" + feetPart
+                + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
 
         log("卧姿诊断 lastProne=" + com.kinetic.hitbox.HitShapeProbe.lastProne
                 + " hit=" + com.kinetic.hitbox.HitShapeProbe.lastHit

@@ -140,6 +140,20 @@ public final class ServerSelfTest {
                             level, shooter, mid, midTo, new AABB(mid, midTo).inflate(1.0),
                             e -> true, 0.3f);
             failed += check("正中射线仍然命中（证明没把玩家打成打不中）", centre != null);
+
+            // 朝向：把玩家转 90°，同一条"厚度缝隙"射线应当改判为命中。
+            // 缝隙沿世界 X 打、在 z 上偏 0.2；转 90° 后这条射线改为沿模型厚度方向穿过身体。
+            // 若 mixin 没把朝向算进去，结果会和不转时一样（落空）——用它当判据。
+            player.setYBodyRot(90.0f);
+            player.setYRot(90.0f);
+            net.minecraft.world.phys.EntityHitResult rotated =
+                    net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                            level, shooter, from, to, new AABB(from, to).inflate(1.0),
+                            e -> true, 0.3f);
+            failed += check("转 90° 后同一条缝隙射线改为命中（朝向参与判定）", rotated != null);
+
+            player.setYBodyRot(0.0f);
+            player.setYRot(0.0f);
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
             failed++;

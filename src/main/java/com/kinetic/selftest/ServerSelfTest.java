@@ -214,7 +214,11 @@ public final class ServerSelfTest {
                     new net.minecraft.world.entity.projectile.Arrow(
                             net.minecraft.world.entity.EntityType.ARROW, level);
             arrow.setPos(0.5, 101.0, -4.0);
-            arrow.setDeltaMovement(0, 0, 3.0);
+            // 用 shoot() 而不是裸 setDeltaMovement：它同时设置朝向与速度，
+            // 避免 xRot/yRot 与 delta 不一致（上一版箭朝 -Z 飞，可能就是这里）。
+            // 关重力：手动 tick 60 次时，重力会让箭在穿过玩家前先落地。
+            arrow.setNoGravity(true);
+            arrow.shoot(0.0, 0.0, 1.0, 3.0f, 0.0f);
             arrow.setBaseDamage(5.0);
             level.addFreshEntity(arrow);
 

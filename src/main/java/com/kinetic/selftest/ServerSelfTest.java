@@ -287,7 +287,9 @@ public final class ServerSelfTest {
                 new AABB(feetOnlyFrom, feetOnlyTo).inflate(1.0), e -> true, 0.0f);
         var feetPart = com.kinetic.hitbox.HitShapeProbe.lastPart;
 
-        log("卧姿诊断 lastProne=" + com.kinetic.hitbox.HitShapeProbe.lastProne);
+        log("卧姿诊断 lastProne=" + com.kinetic.hitbox.HitShapeProbe.lastProne
+                + " hit=" + com.kinetic.hitbox.HitShapeProbe.lastHit
+                + " local=" + java.util.Arrays.toString(com.kinetic.hitbox.HitShapeProbe.lastLocal));
         log("卧姿 头部端命中=" + (headOnly != null) + "/" + headPart
                 + "  脚端命中=" + (feetOnly != null) + "/" + feetPart);
         failed += check("卧姿：头端必须判 HEAD（翻转映射会变成 BODY）",

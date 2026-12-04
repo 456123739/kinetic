@@ -17,6 +17,10 @@ public final class HitShapeProbe {
     /** 最近一次形状查询是否走了卧姿分支。 */
     public static volatile boolean lastProne;
 
+    /** 调试：最近一次玩家候选的局部射线端点（6 个数）与是否命中。 */
+    public static volatile double[] lastLocal;
+    public static volatile boolean lastHit;
+
     private HitShapeProbe() {
     }
 }

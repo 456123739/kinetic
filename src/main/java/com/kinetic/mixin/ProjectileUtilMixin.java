@@ -107,7 +107,11 @@ public class ProjectileUtilMixin {
                 kinetic$toLocal(player, start, prone, ls);
                 kinetic$toLocal(player, end, prone, le);
                 Vec3 worldHit = null;
-                if (rig.raycastSegment(ls[0], ls[1], ls[2], le[0], le[1], le[2], inflate)) {
+                boolean kinetic$hit = rig.raycastSegment(ls[0], ls[1], ls[2], le[0], le[1], le[2], inflate);
+                com.kinetic.hitbox.HitShapeProbe.lastLocal =
+                        new double[]{ls[0], ls[1], ls[2], le[0], le[1], le[2]};
+                com.kinetic.hitbox.HitShapeProbe.lastHit = kinetic$hit;
+                if (kinetic$hit) {
                     com.kinetic.hitbox.HitShapeProbe.lastPart = rig.hitPart();
                     // hitT 是**世界距离**（raycast 内部用归一化方向 + maxT=长度），
                     // 不是 0..1 的比例。拿它乘整条 delta 会把命中点甩到射线外

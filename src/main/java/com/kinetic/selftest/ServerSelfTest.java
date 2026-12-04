@@ -255,6 +255,21 @@ public final class ServerSelfTest {
                         level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
             }
             int shots = 8;
+            // 先测原版（关 mixin），再测开启，两者之差即本功能净成本。
+            com.kinetic.hitbox.HitShapeToggle.disabled = true;
+            for (int i = 0; i < 200; i++) {
+                int k = i % 8;
+                net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        level, shooter, starts.get(k), ends.get(k), boxes.get(k), e -> true, 0.3f);
+            }
+            long v0 = System.nanoTime();
+            for (int i = 0; i < shots; i++) {
+                net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                        level, shooter, starts.get(i), ends.get(i), boxes.get(i), e -> true, 0.3f);
+            }
+            double vanillaPerShot = (System.nanoTime() - v0) / (double) shots;
+            com.kinetic.hitbox.HitShapeToggle.disabled = false;
+
             long t0 = System.nanoTime();
             int hits = 0;
             for (int i = 0; i < shots; i++) {
@@ -265,10 +280,14 @@ public final class ServerSelfTest {
             }
             double perShot = (System.nanoTime() - t0) / (double) shots;
             double pct = perShot * 8 / 50_000_000.0 * 100.0;
-            log(String.format("64人8发 单发=%.2f µs，8 发=%.2f µs，占 tick %.4f%%（命中 %d/%d）",
-                    perShot / 1000.0, perShot * 8 / 1000.0, pct, hits, shots));
+            double netPerShot = perShot - vanillaPerShot;
+            double netPct = netPerShot * 8 / 50_000_000.0 * 100.0;
+            log(String.format("64人8发 原版=%.2f µs 开启=%.2f µs 净增=%.2f µs/发，"
+                            + "净增 8 发占 tick %.4f%%（整条查询 %.4f%%）（命中 %d/%d）",
+                    vanillaPerShot / 1000.0, perShot / 1000.0, netPerShot / 1000.0,
+                    netPct, pct, hits, shots));
             failed += check("64 人场景下每发都命中", hits == shots);
-            failed += check("64 人 8 发占 tick < 0.2%", pct < 0.2);
+            failed += check("本功能净增成本 8 发占 tick < 0.2%", netPct < 0.2);
             for (var p : crowd) {
                 p.discard();
             }

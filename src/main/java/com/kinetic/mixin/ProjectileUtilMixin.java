@@ -40,6 +40,7 @@ import java.util.function.Predicate;
 @Mixin(net.minecraft.world.entity.projectile.ProjectileUtil.class)
 public class ProjectileUtilMixin {
 
+
     @Unique
     private static RigTemplate kinetic$template;
     @Unique
@@ -52,6 +53,9 @@ public class ProjectileUtilMixin {
     private static void kinetic$shapeAwareHitResult(Level level, Entity shooter, Vec3 start, Vec3 end,
                                                     AABB box, Predicate<Entity> filter, float inflate,
                                                     CallbackInfoReturnable<EntityHitResult> cir) {
+        if (com.kinetic.hitbox.HitShapeToggle.disabled) {
+            return;
+        }
         // inflate 现在由 HitRig 支持（半尺寸 + inflate），语义与原版 AABB.inflate 一致。
         try {
             Entity bestEntity = null;

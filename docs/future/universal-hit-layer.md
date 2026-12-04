@@ -257,5 +257,7 @@ SRG 映射）不兼容**。也就是说：即便清空所有其它模组，TaCZ 
 - `yaw45` 的距离断言对绕玩家中心的旋转不变，把 yaw 符号改回 `+θ` 仍会通过；
 - `inflated` / `centre` / `rotated` 三条只判非 null，不判 `getEntity()` 与位置；
 - `TOTAL` 只统计 `check()`，`catch` 里的 `failed++` 不增加总数，可能出现 `FAIL > TOTAL`；
-- 自检失败不会让 Gradle 构建失败（没有 CI 门禁）；
+- ~~自检失败不会让 Gradle 构建失败（没有 CI 门禁）~~ → 已修并**变异验证**：
+  把 `check("overworld 存在", level != null)` 改成 `false` 后重跑，
+  得到 `SELFTEST FAILED: 1 项失败` + `BUILD FAILED in 53s` + 退出码 1；恢复后复绿；
 - `ProneBakeTest` 是 `@Disabled` 的规格，卧姿实现目前**停用**，不是可用状态。

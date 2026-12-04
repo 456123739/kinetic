@@ -240,6 +240,21 @@ public final class ServerSelfTest {
             failed += check("两个目标时返回了命中", hit != null);
             failed += check("返回的是最近的那个目标（不是穿过近的命中远的）",
                     hit != null && hit.getEntity() == near);
+
+            // 混排：非玩家在前、玩家在后。这是 P0-1 原始缺陷最容易暴露的场景——
+            // 早期版本对非 Player 直接 continue，会穿过猪命中后面的玩家。
+            near.setPos(0.5, 100.0, 4.5);
+            net.minecraft.world.entity.animal.Pig pig =
+                    net.minecraft.world.entity.EntityType.PIG.create(level);
+            // 射线在 y=101.0，猪高 0.9，必须抬高一点让身体覆盖射线高度；
+            // 放在 y=100 的话猪顶只到 100.9，压根没被射线扫到（本用例第一版就是这个错误）。
+            pig.setPos(0.5, 100.2, 1.2);
+            level.addFreshEntity(pig);
+            var hit2 = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.0f);
+            failed += check("混排时命中近处的猪（不穿过非玩家打玩家）",
+                    hit2 != null && hit2.getEntity() == pig);
+            pig.discard();
             near.discard();
             far.discard();
             shooter.discard();

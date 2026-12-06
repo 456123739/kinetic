@@ -28,6 +28,7 @@ import java.lang.reflect.Constructor;
  * <p>结果类型是 TaCZ 的 {@code EntityKineticBullet$EntityResult}，用反射构造，
  * 避免在没有 TaCZ 的环境里加载到它的类型。
  */
+
 @Pseudo
 @Mixin(targets = "com.tacz.guns.util.EntityUtil")
 public class TaczEntityUtilMixin {
@@ -41,7 +42,7 @@ public class TaczEntityUtilMixin {
     @Inject(method = "getHitResult(Lnet/minecraft/world/entity/projectile/Projectile;"
             + "Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;"
             + "Lnet/minecraft/world/phys/Vec3;)Lcom/tacz/guns/entity/EntityKineticBullet$EntityResult;",
-            at = @At("HEAD"), cancellable = true, require = 0)
+            at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private static void kinetic$shapeNarrowPhase(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
                                                  Vec3 start, Vec3 end,
                                                  CallbackInfoReturnable<Object> cir) {

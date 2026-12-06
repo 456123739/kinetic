@@ -33,6 +33,12 @@ import java.lang.reflect.Constructor;
 @Mixin(targets = "com.tacz.guns.util.EntityUtil")
 public class TaczEntityUtilMixin {
 
+    static {
+        // 判定用：类被加载 = mixin 至少被 Mixin 框架处理过。
+        org.apache.logging.log4j.LogManager.getLogger("kinetic")
+                .error("TACZ-MIXIN-CLASS-LOADED");
+    }
+
     /** {@code EntityResult(Entity, Vec3, boolean)} —— 只在首次命中时解析一次。 */
     private static Constructor<?> kinetic$resultCtor;
     private static boolean kinetic$resultCtorFailed;
@@ -42,7 +48,7 @@ public class TaczEntityUtilMixin {
     @Inject(method = "getHitResult(Lnet/minecraft/world/entity/projectile/Projectile;"
             + "Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;"
             + "Lnet/minecraft/world/phys/Vec3;)Lcom/tacz/guns/entity/EntityKineticBullet$EntityResult;",
-            at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+            at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private static void kinetic$shapeNarrowPhase(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
                                                  Vec3 start, Vec3 end,
                                                  CallbackInfoReturnable<Object> cir) {

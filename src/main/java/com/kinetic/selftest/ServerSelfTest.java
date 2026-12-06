@@ -518,6 +518,8 @@ public final class ServerSelfTest {
             Object topHit = find.invoke(null, shooter, topFrom, topTo);
             log("TaCZ 头顶诊断：注入调用次数=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
                     + " 异常=" + com.kinetic.hitbox.HitShapeProbe.lastError);
+            log("TaCZ 类加载器诊断：util=" + util.getClassLoader()
+                    + " mixin=" + Class.forName("com.kinetic.mixin.TaczEntityUtilMixin").getClassLoader());
             log("TaCZ 头顶上沿：原版AABB命中=" + topVanilla + " TaCZ调用=" + (topHit != null));
             failed += check("TaCZ 头顶上沿：原版 AABB 确实打不到（对照有效）", !topVanilla);
             failed += check("TaCZ 头顶上沿：形状必须命中（AABB 漏的要补回来）", topHit != null);

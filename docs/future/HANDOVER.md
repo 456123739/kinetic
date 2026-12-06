@@ -426,9 +426,36 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 子弹被方块裁剪时两者不同。夹具里弹体不 tick，`getDeltaMovement()` 是 0，
 必须显式 `setDeltaMovement(0,0,5)`，否则候选盒只有 0.5 格——这是"卧姿腿扫不到"的真正原因之一。
 
-### 17.7 基线
+### 17.7 LR（LesRaisins Tactical 0.4.4）本轮首次真跑
 
-- TaCZ 自检：**66 PASS / 0 FAIL**（`KINETIC_SELFTEST=1 ... -PkineticTacz`）。
+以前 LR 断言一直是"未安装，跳过"。本轮把 `~/111/servermods/[TaCZ：绿葡萄战术装备] lrtactical-forge-1.20.1-0.4.4.jar`
+装进临时 maven 仓库后跑通：
+
+```bash
+mkdir -p /tmp/lrmaven/test/local/lrtactical/0.4.4
+cp "[TaCZ：绿葡萄战术装备] lrtactical-forge-1.20.1-0.4.4.jar" \
+   /tmp/lrmaven/test/local/lrtactical/0.4.4/lrtactical-0.4.4.jar
+# 同目录写一个最小 pom（groupId=test.local, artifactId=lrtactical, version=0.4.4）
+KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
+  -I gradle/dev/local-repo-init.gradle -I gradle/dev/tacz-only.gradle -I gradle/dev/lr-test.gradle
+```
+
+结果（72 PASS / 0 FAIL，含 LR 7 条）：
+
+- `LR 投掷物：形状缝隙命中被否决`（对照：`inflate(0.3)` 的原 AABB 在该缝隙处确实命中）
+- `LR 投掷物：模型中心仍然命中`
+- `LR 卧姿腿：原版 AABB(0.3) 确实打不到` + `形状必须命中且是目标`
+
+**LR 只有卧姿腿能当正向判据**：它的窄相给 AABB 膨胀 0.3，头顶（1.8+0.3=2.1 > 帽子 2.031）和
+手臂（0.8+0.3=1.1 > 袖子 1.016）都被盖住了，做不出"AABB 漏、模型覆盖"的区间。
+
+`JAVA_TOOL_OPTIONS=-Dmixin.debug.verbose=true` 的 applied 列表也确认了：
+`Mixing TaczEntityUtilMixin ... into com.tacz.guns.util.EntityUtil` 与
+`Mixing LrThrowableItemEntityMixin ... into me.xjqsh.lrtactical.entity.ThrowableItemEntity`。
+
+### 17.8 基线
+
+- 自检（TaCZ + LR 0.4.4）：**72 PASS / 0 FAIL**；不带 LR 时 67 PASS / 0 FAIL（LR 7 条跳过）。
 - 性能：原版路径单发 0.30 µs，8 发占 tick 0.0048%（门限 0.2%）；
   TaCZ 未命中路径拆分实测：候选查询 5.6–6.5 µs + 形状射线 0.9–1.1 µs ≈ 6.5 µs/发，
   8 发占 tick 0.10–0.12%（门限 0.2%）。自检里看到的 19.76 µs 含 `Method.invoke` 反射开销，

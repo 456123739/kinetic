@@ -854,6 +854,28 @@ public final class ServerSelfTest {
                     + " 中心命中=" + (centreHit != null));
             failed += check("LR 投掷物：形状缝隙命中被否决", gapHit == null);
             failed += check("LR 投掷物：模型中心仍然命中", centreHit != null);
+
+            // LR 的正向判据：它的窄相给 AABB 膨胀 0.3，所以头顶/手臂那种"贴边"缝都被盖住了，
+            // 唯一能区分的是**卧姿腿**——0.6 高深的 AABB 加 0.3 也够不到 z=1.25。
+            target.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+            target.setSwimming(false);
+            target.refreshDimensions();
+            var legFrom = new net.minecraft.world.phys.Vec3(-1.5, 100.2, 1.25);
+            var legTo = new net.minecraft.world.phys.Vec3(2.5, 100.2, 1.25);
+            boolean legAabb = target.getBoundingBox().inflate(0.3)
+                    .clip(legFrom, legTo).isPresent();
+            Object legHit = find.invoke(null, level, shooter, legFrom, legTo,
+                    new AABB(legFrom, legTo).inflate(1.0), filter);
+            log("LR 卧姿腿：pose=" + target.getPose() + " bb=" + target.getBoundingBox()
+                    + " 原版AABB(0.3)=" + legAabb + " 形状命中=" + (legHit != null)
+                    + " 实体=" + (legHit instanceof net.minecraft.world.phys.EntityHitResult e
+                            ? e.getEntity().getName().getString() : "-"));
+            failed += check("LR 卧姿腿：原版 AABB(0.3) 确实打不到（对照有效）", !legAabb);
+            failed += check("LR 卧姿腿：形状必须命中且是目标",
+                    legHit instanceof net.minecraft.world.phys.EntityHitResult e
+                            && e.getEntity() == target);
+            target.setPose(net.minecraft.world.entity.Pose.STANDING);
+            target.refreshDimensions();
             retire(target);
             retire(shooter);
         } catch (Throwable t) {

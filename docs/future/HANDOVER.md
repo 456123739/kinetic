@@ -501,6 +501,14 @@ KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
 - 服务端自检无回归：**73 PASS / 0 FAIL**（TaCZ + LR）。
 - **未做视觉验收**：本机不能起客户端，"别人看到的是不是终于停了"仍需双端复看。
 
+### 残余（本轮未动）
+
+- **molang 控制器路径**（`CtrlBinding.register("run", ... isSprinting())`）仍读 `isSprinting()`：
+  它的 `Condition` 只拿得到 `LivingEntity`，拿不到 animatable/stateTracker，改造要动签名。
+  走 Java 主判据的模型（含内置 2_steve）已修；走 molang 控制器的模型仍可能在远端出现旧行为。
+- `MovementFacts.isSprinting` 依赖 `PlayerStateTracker.movementAnimationState()` 已被采样；
+  预览实体/未挂 tracker 的情况回落到 `isSprinting()`。
+
 ### 顺带确认的一个事实（未修，记录）
 
 `ServerboundPlayerInputPacket` 只在**骑乘**时发送（`LocalPlayer.tick()` 的 `isPassenger()` 分支），

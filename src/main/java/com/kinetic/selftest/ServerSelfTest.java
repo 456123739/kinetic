@@ -628,9 +628,48 @@ public final class ServerSelfTest {
                 // 缝隙应为 0（否决）、头顶应 ≥1 且含目标（补命中）。
                 failed += check("TaCZ 多目标：缝隙射线被否决（size=0）", gapSize == 0);
                 failed += check("TaCZ 多目标：头顶上沿被补命中且是目标", topHasTarget);
+
+                // 旁观者必须被过滤：canBeHitByProjectile() = isAlive && isPickable，
+                // 并不排除旁观；TaCZ 的 PROJECTILE_TARGETS 才排除。漏了就会吃掉 pierce 配额。
+                var spec = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                        new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TaczSpec"));
+                spec.setPos(0.5, 100.0, 2.0);
+                ((net.minecraft.server.level.ServerPlayer) spec)
+                        .setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
+                level.addFreshEntity(spec);
+                Object manySpec = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
+                int specSize = manySpec instanceof java.util.List<?> l ? l.size() : -1;
+                boolean hasSpec = false;
+                if (manySpec instanceof java.util.List<?> l) {
+                    for (Object r : l) {
+                        if (entityOf(r) == spec) {
+                            hasSpec = true;
+                        }
+                    }
+                }
+                log("TaCZ 多目标：加旁观者后 size=" + specSize + " 含旁观者=" + hasSpec);
+                failed += check("TaCZ 多目标：旁观者不得进入命中表", !hasSpec);
+                retire(spec);
             } catch (Throwable t) {
                 log("TaCZ 多目标检查异常：" + t);
                 failed++;
+            }
+
+            // 多目标路径同样在热路径上（穿透弹每 tick 一次），量一次仅供参考。
+            try {
+                var findManyPerf = util.getMethod("findEntitiesOnPath",
+                        net.minecraft.world.entity.projectile.Projectile.class,
+                        net.minecraft.world.phys.Vec3.class, net.minecraft.world.phys.Vec3.class);
+                long mStart = System.nanoTime();
+                int mRounds = 300;
+                for (int i = 0; i < mRounds; i++) {
+                    findManyPerf.invoke(null, shooter, gapFrom, gapTo);
+                }
+                double multiUs = (System.nanoTime() - mStart) / (double) mRounds / 1000.0;
+                log(String.format("TaCZ 多目标路径（含自检反射）单发=%.2f µs，8 发占 tick %.4f%%",
+                        multiUs, multiUs * 8 / 50_000.0 * 100.0));
+            } catch (Throwable t) {
+                log("TaCZ 多目标计时失败：" + t);
             }
 
             // 未命中路径也是热路径：TaCZ 返回 null 时我们要自己扫一遍候选（getEntities + 逐个射线）。

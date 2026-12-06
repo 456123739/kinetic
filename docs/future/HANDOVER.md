@@ -414,8 +414,13 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 ### 17.6 多目标路径（穿透枪）
 
 `EntityUtil.findEntitiesOnPath`（`pierce > 1 && !explosion` 走它）返回 `ArrayList<EntityResult>`，
-现已同样注入 TAIL：表内玩家按同一规则否决（删项），再从同一候选盒补命中（追加到表尾）。
-自检：缝隙射线 `size=0`（否决）、头顶上沿 `size=1` 且 `getEntity()==目标`（补命中）。
+现已同样注入 TAIL：表内玩家按同一规则否决（删项），再从同一候选盒补命中，合并后按
+`hitVec` 距离排序（TaCZ 的伤害循环本身就是按距离取最近 `pierce` 个），改的是副本再 `setReturnValue`。
+自检：缝隙射线 `size=0`（否决）、头顶上沿 `size=1` 且 `getEntity()==目标`（补命中）、
+旁观者不进表（`canBeHitByProjectile()` 不排除旁观，必须显式判）。
+
+**审查纠正**：先前注释写"追加到表尾 = 最后才打到他"是错的——TaCZ 会对整个数组做部分选择排序，
+近的补命中会**顶掉**一个原有命中（`pierce` 配额竞争）。已改为显式排序并写进文档。
 
 **候选盒必须用 `getDeltaMovement()`**（TaCZ 字节码里就是它），不是 `end - start`：
 子弹被方块裁剪时两者不同。夹具里弹体不 tick，`getDeltaMovement()` 是 0，

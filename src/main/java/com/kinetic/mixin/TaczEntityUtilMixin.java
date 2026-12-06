@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
@@ -172,55 +173,98 @@ public class TaczEntityUtilMixin {
                 return;
             }
             boolean probe = HitShapeProbe.enabled;
-            // 否决
-            for (Iterator<?> it = results.iterator(); it.hasNext(); ) {
-                Entity entity = kinetic$entityOf(it.next());
-                if (!(entity instanceof Player player)
-                        || ProjectilePlayerHitQuery.supportedPose(player)
-                                == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED
-                        || !kinetic$stationary(player)) {
-                    continue;
+            // 复制一份再改：原表可能是不可变列表（TaCZ 的单目标路径就返回 Collections.singletonList），
+            // 原地 remove/add 遇上不可变列表会抛 UOE，而已做的否决会留在调用方的表里（半改状态）。
+            List<Object> work = new ArrayList<>(results.size() + 4);
+            java.util.Set<Entity> present = new java.util.HashSet<>();
+            for (Object result : results) {
+                Entity entity = kinetic$entityOf(result);
+                if (entity != null) {
+                    present.add(entity);
+                    work.add(result);
                 }
-                if (kinetic$shapeHit(player, start, end) == null) {
+            }
+            // 否决：判据与单目标路径一致。
+            int kept = work.size();
+            for (Iterator<Object> it = work.iterator(); it.hasNext(); ) {
+                Entity entity = kinetic$entityOf(it.next());
+                if (entity instanceof Player player
+                        && ProjectilePlayerHitQuery.supportedPose(player)
+                                != ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED
+                        && kinetic$stationary(player)
+                        && kinetic$shapeHit(player, start, end) == null) {
                     it.remove();
+                    kept--;
                 }
             }
             // 补命中
-            java.util.Set<Entity> present = new java.util.HashSet<>();
-            for (Object result : results) {
-                present.add(kinetic$entityOf(result));
+            int added = 0;
+            Constructor<?> ctor = kinetic$constructor();
+            if (ctor != null) {
+                for (Player player : projectile.level().getEntitiesOfClass(Player.class,
+                        kinetic$candidateBox(projectile), e -> kinetic$canHit(projectile, e))) {
+                    if (present.contains(player)
+                            || ProjectilePlayerHitQuery.supportedPose(player)
+                                    == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+                        continue;
+                    }
+                    HitRig rig = kinetic$shapeHit(player, start, end);
+                    if (rig == null) {
+                        continue;
+                    }
+                    try {
+                        work.add(ctor.newInstance(player,
+                                ProjectilePlayerHitQuery.worldHit(start, end, rig.hitFraction()),
+                                rig.hitPart() == HitPart.HEAD));
+                        added++;
+                    } catch (Exception failure) {
+                        kinetic$warnOnce("construct EntityResult", failure);
+                        break;
+                    }
+                }
             }
-            List<Object> additions = new java.util.ArrayList<>();
-            for (Player player : projectile.level().getEntitiesOfClass(Player.class,
-                    kinetic$candidateBox(projectile), e -> kinetic$canHit(projectile, e))) {
-                if (present.contains(player)
-                        || ProjectilePlayerHitQuery.supportedPose(player)
-                                == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
-                    continue;
+            if (added > 0) {
+                // TaCZ 的伤害循环按 hitVec 到起点的距离做部分选择排序，只会取最近的 pierce 个。
+                // 所以这里显式按距离排好：既符合它自己的排序口径，也让"补进来的近目标"能正确进入伤害窗口。
+                // 先算一次距离再排：比较器里反复反射太贵。
+                java.util.Map<Object, Double> dist = new java.util.IdentityHashMap<>();
+                for (Object result : work) {
+                    dist.put(result, start.distanceToSqr(kinetic$hitPos(result)));
                 }
-                HitRig rig = kinetic$shapeHit(player, start, end);
-                if (rig == null) {
-                    continue;
-                }
-                Constructor<?> ctor = kinetic$constructor();
-                if (ctor == null) {
-                    break;
-                }
-                additions.add(ctor.newInstance(player,
-                        ProjectilePlayerHitQuery.worldHit(start, end, rig.hitFraction()),
-                        rig.hitPart() == HitPart.HEAD));
-            }
-            if (!additions.isEmpty()) {
-                @SuppressWarnings("unchecked")
-                List<Object> mutable = (List<Object>) results;
-                mutable.addAll(additions);
+                work.sort((a, b) -> Double.compare(dist.get(a), dist.get(b)));
             }
             if (probe) {
-                HitShapeProbe.lastBranch = "multi/kept=" + results.size()
-                        + "/added=" + additions.size();
+                HitShapeProbe.lastBranch = "multi/kept=" + kept + "/added=" + added
+                        + "/total=" + work.size();
+            }
+            if (added > 0 || work.size() != results.size()) {
+                cir.setReturnValue(work);
             }
         } catch (Exception t) {
+            kinetic$warnOnce("multi-target shape phase", t);
             HitShapeProbe.lastError = t.toString();
+        }
+    }
+
+    /** 结果里的命中点（EntityResult#getHitPos）。 */
+    private static Vec3 kinetic$hitPos(Object result) {
+        try {
+            return (Vec3) result.getClass().getMethod("getHitPos").invoke(result);
+        } catch (Exception t) {
+            return Vec3.ZERO;
+        }
+    }
+
+    private static boolean kinetic$warned;
+
+    /** 只告警一次：失败在 require=0 下是静默的，不告警等于功能悄悄消失。 */
+    private static void kinetic$warnOnce(String what, Exception failure) {
+        HitShapeProbe.lastError = failure.toString();
+        if (!kinetic$warned) {
+            kinetic$warned = true;
+            org.apache.logging.log4j.LogManager.getLogger("kinetic").warn(
+                    "[KINETIC] TaCZ shape phase failed at {} — hit shapes are inactive for TaCZ",
+                    what, failure);
         }
     }
 
@@ -244,11 +288,17 @@ public class TaczEntityUtilMixin {
      * 不碰 TaCZ 内部方法。
      */
     private static boolean kinetic$canHit(Projectile projectile, Entity candidate) {
-        if (!candidate.canBeHitByProjectile()) {
+        // canBeHitByProjectile() 只是 isAlive() && isPickable()，**不排除旁观**——
+        // LivingEntity.isPickable() 仅表示"未移除"。TaCZ 自己的 PROJECTILE_TARGETS 排除旁观，
+        // 不补这一条，旁观者会吃掉穿透弹的 pierce 配额。
+        if (!candidate.canBeHitByProjectile() || candidate.isSpectator()) {
             return false;
         }
         Entity owner = projectile.getOwner();
         if (owner == candidate) {
+            return false;
+        }
+        if (owner != null && candidate.isPassengerOfSameVehicle(owner)) {
             return false;
         }
         return !(owner instanceof Player shooterPlayer)
@@ -270,11 +320,19 @@ public class TaczEntityUtilMixin {
         return player.getDeltaMovement().horizontalDistanceSqr() < 1.0E-4;
     }
 
-    private static Entity kinetic$entityOf(Object result) throws Exception {
-        if (kinetic$getEntity == null) {
-            kinetic$getEntity = result.getClass().getMethod("getEntity");
+    private static Entity kinetic$entityOf(Object result) {
+        if (result == null) {
+            return null;
         }
-        return (Entity) kinetic$getEntity.invoke(result);
+        try {
+            if (kinetic$getEntity == null) {
+                kinetic$getEntity = result.getClass().getMethod("getEntity");
+            }
+            return (Entity) kinetic$getEntity.invoke(result);
+        } catch (Exception t) {
+            kinetic$warnOnce("read EntityResult#getEntity", t);
+            return null;
+        }
     }
 
     private static Constructor<?> kinetic$constructor() {

@@ -51,13 +51,16 @@ public class TaczEntityUtilMixin {
             Object original = cir.getReturnValue();
             AABB box = projectile.getBoundingBox().expandTowards(end.subtract(start)).inflate(1.0);
 
+            HitShapeProbe.lastBranch = original != null ? "orig-hit" : "orig-null";
             if (original != null) {
                 Entity hit = kinetic$entityOf(original);
                 if (hit instanceof Player player
                         && ProjectilePlayerHitQuery.supportedPose(player)
                                 != ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
-                    if (ProjectilePlayerHitQuery.raycastPlayer(player,
-                            ProjectilePlayerHitQuery.supportedPose(player), start, end, 0.0, false) == null) {
+                    HitRig vetoRig = ProjectilePlayerHitQuery.raycastPlayer(player,
+                            ProjectilePlayerHitQuery.supportedPose(player), start, end, 0.0, false);
+                    HitShapeProbe.lastBranch += vetoRig == null ? "/veto" : "/keep";
+                    if (vetoRig == null) {
                         cir.setReturnValue(null);
                     }
                 }
@@ -90,6 +93,7 @@ public class TaczEntityUtilMixin {
                     bestHead = rig.hitPart() == HitPart.HEAD;
                 }
             }
+            HitShapeProbe.lastBranch += best != null ? "/add-hit" : "/add-none";
             if (best != null) {
                 Constructor<?> ctor = kinetic$constructor();
                 if (ctor != null) {

@@ -80,10 +80,16 @@ public class TaczEntityUtilMixin {
             boolean bestHead = false;
             double bestDist = Double.MAX_VALUE;
             HitShapeProbe.lastCandidateCount++;
+            int scanned = 0;
+            StringBuilder names = new StringBuilder();
             for (Entity candidate : projectile.level().getEntities(projectile, box, e -> true)) {
                 if (!(candidate instanceof Player player)) {
                     continue;
                 }
+                scanned++;
+                names.append(player.getName().getString()).append("@")
+                        .append(String.format("%.1f,%.1f,%.1f", player.getX(), player.getY(), player.getZ()))
+                        .append(" | ");
                 var pose = ProjectilePlayerHitQuery.supportedPose(player);
                 if (pose == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
                     continue;
@@ -105,7 +111,8 @@ public class TaczEntityUtilMixin {
                     bestHead = rig.hitPart() == HitPart.HEAD;
                 }
             }
-            HitShapeProbe.lastBranch += best != null ? "/add-hit" : "/add-none";
+            HitShapeProbe.lastBranch += (best != null ? "/add-hit" : "/add-none")
+                    + "/scanned=" + scanned + "/who=" + names;
             if (best != null) {
                 Constructor<?> ctor = kinetic$constructor();
                 if (ctor != null) {

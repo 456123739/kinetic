@@ -34,6 +34,7 @@
     "ServerPlayerMixin",
     "ProjectileUtilMixin",
     "LrThrowableItemEntityMixin",
-    "TaczEntityUtilMixin"
+    "TaczEntityUtilMixin",
+    "MeleeAttackMixin"
   ]
 }

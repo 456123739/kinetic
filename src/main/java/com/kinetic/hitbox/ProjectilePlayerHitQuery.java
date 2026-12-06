@@ -155,6 +155,49 @@ public final class ProjectilePlayerHitQuery {
         return hit ? hitRig : null;
     }
 
+    /**
+     * 近战判定：攻击者视线射线是否覆盖目标的逐骨骼形状。
+     *
+     * <p>原版近战没有射线——客户端用 AABB 选中目标，服务端只校验距离。所以玩家会看到
+     * "对着空气挥也掉血"（AABB 比模型大）。这里在服务端补一道形状校验：视线射线打不到
+     * 目标的模型就不让这次攻击生效。
+     *
+     * <p>保守策略：姿态不支持、形状不可用、任何异常 → 返回 {@code true}（放行，保持原版行为）。
+     * 只有明确测出"没打中模型"时才否决。
+     */
+    public static boolean meleeCovers(Player attacker, Player target) {
+        SupportedPose pose = supportedPose(target);
+        if (pose == SupportedPose.UNSUPPORTED) {
+            return true;
+        }
+        HitRig hitRig = cachedRig();
+        if (hitRig == null || !hitRig.isBuilt()) {
+            return true;
+        }
+        Vec3 eye = attacker.getEyePosition();
+        double reach = 3.0 + target.getBbWidth() * 0.5;
+        Vec3 end = eye.add(attacker.getViewVector(1.0f).scale(reach));
+
+        double[] startLocal = scratchStart();
+        double[] endLocal = scratchEnd();
+        double yaw = Math.toRadians(180.0 - target.yBodyRot);
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+        boolean prone = pose == SupportedPose.PRONE;
+        toLocal(eye.x - target.getX(), eye.y - target.getY(), eye.z - target.getZ(),
+                prone, cos, sin, startLocal);
+        toLocal(end.x - target.getX(), end.y - target.getY(), end.z - target.getZ(),
+                prone, cos, sin, endLocal);
+
+        // 贴脸时眼睛可能已经在形状内部：原版 AABB.clip 对起点在内返回空，
+        // 但近战不该因为"站得太近"判空——先看起点是否在形状内。
+        if (hitRig.contains(startLocal[0], startLocal[1], startLocal[2])) {
+            return true;
+        }
+        return hitRig.raycastSegment(startLocal[0], startLocal[1], startLocal[2],
+                endLocal[0], endLocal[1], endLocal[2], 0.0);
+    }
+
     /** Maps a hit fraction on the original world-space segment to its world hit position. */
     public static Vec3 worldHit(Vec3 start, Vec3 end, double fraction) {
         return new Vec3(

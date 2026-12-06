@@ -65,6 +65,7 @@ public final class ServerSelfTest {
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
                 failed += taczChecks(server);
+                failed += meleeChecks(level);
                 failed += lrThrowableChecks(server);
                 failed += perfChecks();
                 boolean previousProbeState = com.kinetic.hitbox.HitShapeProbe.enabled;
@@ -359,6 +360,59 @@ public final class ServerSelfTest {
         failed += check("卧姿：站立高度射线落空（身体已放平）", proneHigh == null);
 
         player.setPose(net.minecraft.world.entity.Pose.STANDING);
+        return failed;
+    }
+
+    /**
+     * 近战：必须真的打中模型才算命中。
+     *
+     * <p>判据用"同一射手、两种朝向"对照：
+     * 1. 正对目标 → 形状覆盖，放行；
+     * 2. 侧向打厚度缝隙（原版 AABB 能中、模型不能中）→ 必须否决。
+     * 只测第 2 条会与"玩家不在射线上"混淆，所以第 1 条必须同时成立。
+     */
+    private static int meleeChecks(net.minecraft.server.level.ServerLevel level) {
+        int failed = 0;
+        try {
+            var profile = new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "MeleeVictim");
+            net.minecraft.world.entity.player.Player victim =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
+            victim.setPos(0.5, 100.0, 0.5);
+            victim.setPose(net.minecraft.world.entity.Pose.STANDING);
+            level.addFreshEntity(victim);
+
+            var aprofile = new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "MeleeAttacker");
+            net.minecraft.world.entity.player.Player attacker =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level, aprofile);
+            level.addFreshEntity(attacker);
+
+            // 1) 正对：放行
+            attacker.setPos(0.5, 100.0, -1.5);
+            attacker.setYRot(0f);
+            attacker.setXRot(0f);
+            failed += check("近战：正对目标时放行", 
+                    com.kinetic.hitbox.ProjectilePlayerHitQuery.meleeCovers(attacker, victim));
+
+            // 2) 侧向打厚度缝隙：原版 AABB 能中，模型不能中
+            attacker.setPos(-1.5, 100.0, 0.7);
+            attacker.setYRot(-90f);
+            attacker.setXRot(0f);
+            var eye = attacker.getEyePosition();
+            var end = eye.add(attacker.getViewVector(1.0f).scale(3.5));
+            boolean vanillaHits = victim.getBoundingBox().clip(eye, end).isPresent();
+            boolean shapeCovers = com.kinetic.hitbox.ProjectilePlayerHitQuery.meleeCovers(attacker, victim);
+            log("近战缝隙：原版AABB命中=" + vanillaHits + " 形状覆盖=" + shapeCovers);
+            failed += check("近战缝隙：原版 AABB 确实命中（对照有效）", vanillaHits);
+            failed += check("近战缝隙：形状不覆盖时必须否决", !shapeCovers);
+
+            victim.discard();
+            attacker.discard();
+        } catch (Throwable t) {
+            log("近战检查异常：" + t);
+            failed++;
+        }
         return failed;
     }
 

@@ -138,11 +138,6 @@ public final class ProjectilePlayerHitQuery {
         toLocal(end.x - playerX, end.y - playerY, end.z - playerZ,
                 prone, cos, sin, endLocal);
 
-        // 诊断：把变换后的局部射线记下来，便于和离线单测输入直接对比。
-        com.kinetic.hitbox.HitShapeProbe.lastTransform = String.format(
-                "local=(%.3f,%.3f,%.3f)->(%.3f,%.3f,%.3f) yaw=%.1f prone=%s",
-                startLocal[0], startLocal[1], startLocal[2],
-                endLocal[0], endLocal[1], endLocal[2], player.yBodyRot, prone);
         boolean hit = hitRig.raycastSegment(startLocal[0], startLocal[1], startLocal[2],
                 endLocal[0], endLocal[1], endLocal[2], inflate);
         if (recordProbe) {

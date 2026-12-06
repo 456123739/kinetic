@@ -517,6 +517,7 @@ public final class ServerSelfTest {
             com.kinetic.hitbox.HitShapeProbe.lastError = null;
             Object topHit = find.invoke(null, shooter, topFrom, topTo);
             log("TaCZ 缝隙分支=" + com.kinetic.hitbox.HitShapeProbe.lastBranch);
+            log("TaCZ 局部射线=" + com.kinetic.hitbox.HitShapeProbe.lastTransform);
             log("TaCZ 头顶诊断：注入调用次数=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
                     + " 异常=" + com.kinetic.hitbox.HitShapeProbe.lastError);
             log("TaCZ 类加载器诊断：util=" + util.getClassLoader()

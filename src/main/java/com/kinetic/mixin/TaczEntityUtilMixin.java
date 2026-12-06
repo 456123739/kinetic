@@ -49,20 +49,34 @@ public class TaczEntityUtilMixin {
         }
         try {
             Object original = cir.getReturnValue();
-            // 扫描盒必须由**射线**推出来。早先用弹体自身的 AABB + expandTowards：
-            // 弹体只在起点，沿 z 的延迟一膨胀就把终点那一侧漏掉，
-            // 于是"卧姿腿"这类远离弹体的补命中永远扫不到候选（实测 TaCZ调用=false）。
-            AABB box = new AABB(start, end).inflate(1.0);
+            // 候选集合必须与 TaCZ 自己的收集方式**完全一致**：
+            // bullet.getBoundingBox().expandTowards(delta).inflate(1.0)。
+            // 早先为了"卧姿腿扫不到"把这里改成 new AABB(start,end)——那是错的：
+            // 它会把 TaCZ 候选集之外的玩家拉进来，等于在别的模组的候选契约之外新增命中。
+            // 真正的原因是夹具把枪口放在 3 格外、目标整段落在候选盒外，换了夹具就对了。
+            AABB box = projectile.getBoundingBox().expandTowards(end.subtract(start)).inflate(1.0);
 
-            Entity probeEntity = original != null ? kinetic$entityOf(original) : null;
-            if (probeEntity instanceof Player probePlayer) {
+            boolean probe = HitShapeProbe.enabled;
+            Entity probeEntity = null;
+            if (probe) {
+                probeEntity = original != null ? kinetic$entityOf(original) : null;
                 HitShapeProbe.lastBranch = (original != null ? "orig-hit" : "orig-null")
-                        + "/pose=" + ProjectilePlayerHitQuery.supportedPose(probePlayer)
-                        + "/yaw=" + probePlayer.yBodyRot;
-            } else {
-                HitShapeProbe.lastBranch = (original != null ? "orig-hit" : "orig-null");
+                        + (probeEntity instanceof Player probePlayer
+                                ? "/pose=" + ProjectilePlayerHitQuery.supportedPose(probePlayer)
+                                        + "/yaw=" + probePlayer.yBodyRot
+                                : "");
             }
             if (original != null) {
+                // 结果类型的构造器优先从**实际返回值的类**取：TaCZ 若换了类加载器/子类，
+                // 硬编码的 Class.forName 会拿到另一个同名类，构造出的对象会在调用方 ClassCastException。
+                if (kinetic$ctor == null) {
+                    try {
+                        kinetic$ctor = original.getClass()
+                                .getConstructor(Entity.class, Vec3.class, boolean.class);
+                    } catch (Exception ignored) {
+                        kinetic$reflectFailed = true;
+                    }
+                }
                 Entity hit = kinetic$entityOf(original);
                 if (hit instanceof Player player
                         && ProjectilePlayerHitQuery.supportedPose(player)
@@ -70,7 +84,9 @@ public class TaczEntityUtilMixin {
                         && kinetic$stationary(player)) {
                     HitRig vetoRig = ProjectilePlayerHitQuery.raycastPlayer(player,
                             ProjectilePlayerHitQuery.supportedPose(player), start, end, 0.0, false);
-                    HitShapeProbe.lastBranch += vetoRig == null ? "/veto" : "/keep";
+                    if (probe) {
+                        HitShapeProbe.lastBranch += vetoRig == null ? "/veto" : "/keep";
+                    }
                     if (vetoRig == null) {
                         cir.setReturnValue(null);
                     }
@@ -78,22 +94,19 @@ public class TaczEntityUtilMixin {
                 return;
             }
 
-            // 原结果为 null：形状可能覆盖 AABB 打不到的部位
+            // 原结果为 null：形状可能覆盖 AABB 打不到的部位（头顶上沿、外手臂、趴下腿）。
             Entity best = null;
             Vec3 bestPoint = null;
             boolean bestHead = false;
             double bestDist = Double.MAX_VALUE;
-            HitShapeProbe.lastCandidateCount++;
-            int scanned = 0;
-            StringBuilder names = new StringBuilder();
-            for (Entity candidate : projectile.level().getEntities(projectile, box, e -> true)) {
+            if (probe) {
+                HitShapeProbe.lastCandidateCount++;
+            }
+            for (Entity candidate : projectile.level().getEntities(projectile, box,
+                    e -> kinetic$canHit(projectile, e))) {
                 if (!(candidate instanceof Player player)) {
                     continue;
                 }
-                scanned++;
-                names.append(player.getName().getString()).append("@")
-                        .append(String.format("%.1f,%.1f,%.1f", player.getX(), player.getY(), player.getZ()))
-                        .append(" | ");
                 var pose = ProjectilePlayerHitQuery.supportedPose(player);
                 if (pose == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
                     continue;
@@ -102,11 +115,12 @@ public class TaczEntityUtilMixin {
                 if (rig == null) {
                     continue;
                 }
-                // 诊断：在循环内记录候选的姿态/朝向/命中参数（外面拿不到 player）。
-                HitShapeProbe.lastBranch = "cand/pose=" + pose + "/yaw=" + player.yBodyRot
-                        + "/t=" + String.format("%.3f", rig.hitT())
-                        + "/part=" + rig.hitPart()
-                        + "/pos=" + player.getX() + "," + player.getY() + "," + player.getZ();
+                if (probe) {
+                    HitShapeProbe.lastBranch = "cand/pose=" + pose + "/yaw=" + player.yBodyRot
+                            + "/t=" + String.format("%.3f", rig.hitT())
+                            + "/part=" + rig.hitPart()
+                            + "/pos=" + player.getX() + "," + player.getY() + "," + player.getZ();
+                }
                 double d = rig.hitT();
                 if (d < bestDist) {
                     bestDist = d;
@@ -115,17 +129,40 @@ public class TaczEntityUtilMixin {
                     bestHead = rig.hitPart() == HitPart.HEAD;
                 }
             }
-            HitShapeProbe.lastBranch += (best != null ? "/add-hit" : "/add-none")
-                    + "/scanned=" + scanned + "/who=" + names;
+            if (probe) {
+                HitShapeProbe.lastBranch += (best != null ? "/add-hit" : "/add-none");
+            }
             if (best != null) {
                 Constructor<?> ctor = kinetic$constructor();
                 if (ctor != null) {
                     cir.setReturnValue(ctor.newInstance(best, bestPoint, bestHead));
                 }
             }
-        } catch (Throwable t) {
+        } catch (Exception t) {
+            // 只吞异常，不吞 Error：CancellationException 这类编程错误以前被 catch(Throwable)
+            // 藏了起来（表现为"什么都没发生"）。Error 必须抛出去。
             HitShapeProbe.lastError = t.toString();
         }
+    }
+
+    /**
+     * 补命中必须遵守原版/TaCZ 的目标过滤，否则会打队友、打旁观、打尸体、打自己。
+     *
+     * <p>TaCZ 的候选收集用 {@code PROJECTILE_TARGETS}（存活、非旁观、可拾取），
+     * 窄相里再叠一层队伍友伤与忽略名单。这里用原版公开谓词 + {@code canHarmPlayer} 复刻，
+     * 不碰 TaCZ 内部方法。
+     */
+    private static boolean kinetic$canHit(Projectile projectile, Entity candidate) {
+        if (!candidate.canBeHitByProjectile()) {
+            return false;
+        }
+        Entity owner = projectile.getOwner();
+        if (owner == candidate) {
+            return false;
+        }
+        return !(owner instanceof Player shooterPlayer)
+                || !(candidate instanceof Player target)
+                || shooterPlayer.canHarmPlayer(target);
     }
 
     /**

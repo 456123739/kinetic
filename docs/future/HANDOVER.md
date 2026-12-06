@@ -399,7 +399,7 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 | 近战缝隙（胸腹） | 命中 | 否决 | `近战缝隙：形状不覆盖时必须否决` |
 
 **变异验证**：把 `ProjectilePlayerHitQuery.raycastPlayer` 改成恒 `null`（形状永不命中），
-自检从 **62 PASS / 0 FAIL** 变成 **16 项失败**，上表每条正向断言都在其中，
+自检从 **64 PASS / 0 FAIL** 变成 **16 项失败**，上表每条正向断言都在其中，
 而"AABB 打不到"的对照仍绿 → 断言确实由形状层驱动。
 （变异已还原，见提交历史。）
 
@@ -413,7 +413,8 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 
 ### 17.6 基线
 
-- TaCZ 自检：**62 PASS / 0 FAIL**（`KINETIC_SELFTEST=1 ... -PkineticTacz`）。
-- 性能：单发 0.36 µs，8 发 2.90 µs，占 tick 0.0058%（断言门限 0.2%）。
+- TaCZ 自检：**64 PASS / 0 FAIL**（`KINETIC_SELFTEST=1 ... -PkineticTacz`）。
+- 性能：原版路径单发 0.30 µs，8 发占 tick 0.0048%（门限 0.2%）；
+  TaCZ 未命中路径单发 17–24 µs，8 发占 tick 0.28–0.38%（门限 0.5%，该路径自己做候选扫描）。
 - `-PkineticSmoke` + `runServer` 在本机起不来（`kinetic.mixins.json` 读不到），
   干净环境冒烟仍需另找办法；原版路径的断言已全部包含在 TaCZ 那次运行里（不依赖 TaCZ）。

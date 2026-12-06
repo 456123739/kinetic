@@ -20,9 +20,34 @@
 
 ## KINETIC 接入与当前限制
 
-`kinetic.mixins.json` 注册了带 `@Pseudo` 的 `TaczEntityUtilMixin`。当 TaCZ 存在且目标方法匹配时，它在 `EntityUtil.getHitResult` 入口检查玩家目标；仅在玩家高度约 `1.8`、站姿且速度平方不超过 `1.0E-4` 时，用内置 `2_steve` 静态形状检查当前射线。形状未命中时取消这次 TaCZ 窄相结果；形状命中时让 TaCZ 继续运行其 AABB 窄相。非玩家、移动玩家、姿态不符、形状不可用或执行异常均交还 TaCZ 原路径。带 TaCZ 的服务器日志确认该 Mixin 已应用。直接调用 `EntityUtil.getHitResult` 的中心/缝隙/移动自检通过；FakePlayer 未能进入 `findEntityOnPath` 的候选结果，因此候选收集与真实伤害链仍未覆盖。
+`kinetic.mixins.json` 注册带 `@Pseudo` 的 `TaczEntityUtilMixin`，注入点是**公开**的
+`EntityUtil.findEntityOnPath(Projectile, Vec3, Vec3)`（`@At("TAIL")`、`cancellable = true`、`remap = false`）。
+同类的 `getHitResult`（protected static）虽然签名逐字匹配却不被应用（注入计数恒 0），**不要再去试**。
 
-该逻辑不重建 TaCZ 的历史 AABB、位移补偿或动画骨骼，也不能为模型 AABB 外的命中新增 TaCZ 候选。在线开枪、历史样本和伤害分区仍需带对应 TaCZ 依赖的服务器/双客户端验证；窄相自检和 Mixin apply 只证明相应局部链路。客户端渲染矩阵不能作为服务端 hitbox 输入。
+接管语义（仅玩家目标，且姿态可映射到内置形状）：
+
+- **否决**：TaCZ 已返回玩家、且该玩家水平速度 < `1.0E-4` 时，用当前姿态的形状重算这条射线；
+  形状落空则把结果置空。静止守卫的理由是 TaCZ 窄相用的是 `HitboxHelper` 的历史 AABB，
+  玩家移动时历史盒与当前姿态形状必然错位，此时否决等于删掉合法命中。
+- **补命中**：TaCZ 返回 `null` 时，在**与 TaCZ 相同的候选集合**
+  （`bullet.getBoundingBox().expandTowards(delta).inflate(1.0)`）里逐个玩家试形状，
+  取最近者构造 `EntityHitResult`。候选集合刻意与 TaCZ 一致——本层只在 TaCZ 已收集到的候选里
+  重新做窄相，不新增候选，符合 `BC.tacz-player-bullet-model-hitbox`。
+- 补命中遵守原版目标过滤：`canBeHitByProjectile()`、排除射手本人、`canHarmPlayer` 队伍友伤。
+- 诊断字符串全部由 `HitShapeProbe.enabled` 门控，生产路径不分配。
+
+已知限制（未处理，勿当成已修）：
+
+- **多目标路径 `findEntitiesOnPath` 未接管**（`pierce > 1 && !explosion` 的穿透枪仍走纯 AABB）。
+- **否决返回 `null` 而不是"下一个候选"**：若被否决的玩家身后还有别的目标，那一发不会转打后面。
+- **历史姿态不参与**：形状只用当前 `yBodyRot`/姿态，不重建 TaCZ 的历史骨骼；
+  所以静止守卫之外的情况仍可能错位。
+- 形状层只覆盖内置 `2_steve` 形状可映射的站姿/卧姿。
+
+自检判据（`KINETIC_SELFTEST=1`，带 TaCZ）：枪口放在目标 1 格内，保证目标真的进了 TaCZ 候选集；
+断言成对——先证明"未接管窄相打不到"，再证明"接管后命中"；否决分支另有
+`orig-hit/.../veto` 分支断言。`EntityUtil.getHitResult` 被直接调用时永远走 AABB，
+它的结果只能当"未接管"的对照，不能当接管后的判据。
 
 ## 版本与验证边界
 

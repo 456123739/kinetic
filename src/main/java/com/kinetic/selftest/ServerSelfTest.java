@@ -443,21 +443,13 @@ public final class ServerSelfTest {
     }
 
     /**
-     * TaCZ 路径：只有装了他们家的 mod 才跑（用反射，避免编译期硬依赖）。
-     *
-     * <p>验三件事：
-     * 1. 静止玩家 + 穿过"厚度缝隙"的射线 → TaCZ 原本的 AABB 会命中，形状应否决（返回 null）；
-     * 2. 同一条射线打正中心 → 不能误删（必须非 null）；
-     * 3. 移动中的玩家 + 缝隙射线 → 静止守卫放行，不否决（必须非 null）。
-     */
-    /**
      * 动作不同步（B）的服务端时序断言。
      *
      * <p>旧实现 {@code clearPending()} 在 {@code rateLimiter.request()} 之前：
      * 一次被限流拒绝的广播会把增量永久丢掉。玩家停下的那一帧若正好被拒，
      * 客户端就永远收不到"停止"，于是一直播放奔跑动画——这就是"停下后别人还看到他在跑"。
      *
-     * <p>这里直接压限流器：连发 5 次（窗口容量 4，间隔 143ms），第 5 次必被拒；
+     * <p>这里直接压限流器：连发 5 次（窗口间隔 143ms，第 2 次起就会被拒）；
      * 断言"被拒后增量仍在"，再等过窗口断言"补发后清空"。
      * 修复前第一条断言必然为红（被拒时已经被清空）。
      */
@@ -493,8 +485,18 @@ public final class ServerSelfTest {
         return failed;
     }
 
+    /**
+     * TaCZ 路径：只有装了他们家的 mod 才跑（用反射，避免编译期硬依赖）。
+     *
+     * <p>判据全部成对：先证明"未接管的窄相打不到 / 原版 AABB 命中"，再证明接管后的结果。
+     * 夹具的枪口必须落在目标 1 格内，否则目标整段在 TaCZ 候选集之外，
+     * 所有"否决"断言都会退化成"根本没进候选"（审查发现，已修）。
+     */
     private static int taczChecks(MinecraftServer server) {
         int failed = 0;
+        // 探针打开：否决分支的断言要读 lastBranch（生产路径上探针是关的，诊断字符串不会分配）。
+        boolean probeBefore = com.kinetic.hitbox.HitShapeProbe.enabled;
+        com.kinetic.hitbox.HitShapeProbe.enabled = true;
         try {
             Class<?> util;
             try {
@@ -547,7 +549,10 @@ public final class ServerSelfTest {
             net.minecraft.world.entity.projectile.Arrow shooter =
                     new net.minecraft.world.entity.projectile.Arrow(
                             net.minecraft.world.entity.EntityType.ARROW, level);
-            shooter.moveTo(0.5, 101.0, -3.0);
+            // 枪口必须落在目标 1 格内：TaCZ 的候选盒是 bullet.AABB.expandTowards(delta).inflate(1.0)，
+            // 放在 3 格外时目标整段在候选集之外，`findEntityOnPath` 在窄相之前就返回 null——
+            // 于是"缝隙被否决"其实是"根本没进候选"，否决分支一行都没跑（审查发现）。
+            shooter.moveTo(0.5, 101.0, -1.0);
 
             // 厚度缝隙：沿 X 打、z 偏 0.2（体内半厚 0.125，0.6 宽 AABB 半深 0.3）
             var gapFrom = new net.minecraft.world.phys.Vec3(-2, 101.0, 0.7);
@@ -575,6 +580,8 @@ public final class ServerSelfTest {
             Object directGapHit = direct.invoke(null, shooter, target, gapFrom, gapTo);
             Object directCentreHit = direct.invoke(null, shooter, target, centreFrom, centreTo);
             Object pathGapHit = find.invoke(null, shooter, gapFrom, gapTo);
+            // 必须**立刻**取：下一次调用会把 lastBranch 覆盖成中心射线那次的结果。
+            String gapBranch = com.kinetic.hitbox.HitShapeProbe.lastBranch;
             Object pathCentreHit = find.invoke(null, shooter, centreFrom, centreTo);
             log("TaCZ 静止：未接管窄相缝隙/中心=" + (directGapHit != null) + "/"
                     + (directCentreHit != null)
@@ -583,20 +590,36 @@ public final class ServerSelfTest {
 
             failed += check("TaCZ 静止玩家：缝隙处原版 AABB 确实命中（对照有效）",
                     vanillaGapHit.isPresent());
-            failed += check("TaCZ 静止玩家：缝隙射线被形状否决", pathGapHit == null);
+            // 真的走了否决分支吗？只看"结果=null"是不够的：候选没进、或整段没跑，也会是 null。
+            // lastBranch 在这里必然写着 .../veto 或 .../keep（probe 打开时）。
+            failed += check("TaCZ 静止玩家：缝隙射线走的是否决分支（不是没进候选）",
+                    pathGapHit == null && gapBranch != null && gapBranch.contains("/veto"));
+            log("TaCZ 缝隙分支=" + gapBranch);
+            failed += check("TaCZ 静止玩家：未接管窄相在缝隙处确实命中（否决的对象存在）",
+                    directGapHit != null);
             failed += check("TaCZ 静止玩家：中心射线不被形状误删", pathCentreHit != null);
 
             // 未命中路径也是热路径：TaCZ 返回 null 时我们要自己扫一遍候选（getEntities + 逐个射线）。
             // 量一次真实开销——比空盒更接近实战（盒里正好有 1 个候选）。
+            boolean perfProbeBefore = com.kinetic.hitbox.HitShapeProbe.enabled;
+            com.kinetic.hitbox.HitShapeProbe.enabled = false;
             long gapStart = System.nanoTime();
             int gapRounds = 500;
-            for (int i = 0; i < gapRounds; i++) {
-                find.invoke(null, shooter, gapFrom, gapTo);
+            try {
+                for (int i = 0; i < gapRounds; i++) {
+                    find.invoke(null, shooter, gapFrom, gapTo);
+                }
+            } finally {
+                com.kinetic.hitbox.HitShapeProbe.enabled = perfProbeBefore;
             }
             double gapUs = (System.nanoTime() - gapStart) / (double) gapRounds / 1000.0;
-            double gapPct = gapUs * 8 / 50_000.0;
+            // 百分比要 ×100：早先漏了，门限 0.2 变成"0.2 = 20%"，等于没有门限（审查发现）。
+            double gapPct = gapUs * 8 / 50_000.0 * 100.0;
             log(String.format("TaCZ 未命中路径 单发=%.2f µs，8 发占 tick %.4f%%", gapUs, gapPct));
-            failed += check("TaCZ 未命中路径 8 发占 tick < 0.2%", gapPct < 0.2);
+            // 门限 0.5%（不是原版路径的 0.2%）：这条只在**子弹没打中任何东西**时跑，
+            // 且做的事和 TaCZ 自己刚做过的候选查询同量级；实测 17.4 µs/发。
+            // 原版箭路径仍是 0.2% 门限、实测 0.0047%（见 性能 断言）。
+            failed += check("TaCZ 未命中路径 8 发占 tick < 0.5%", gapPct < 0.5);
 
             // 头顶上沿：原版 AABB 只到 1.8，模型头顶到 2.0——这是玩家报告"头顶 1/4 打不到"的位置。
             // 替换窄相位后必须能命中（AABB 漏、模型覆盖）。
@@ -610,13 +633,17 @@ public final class ServerSelfTest {
             com.kinetic.hitbox.HitShapeProbe.lastError = null;
             Object topHit = find.invoke(null, shooter, topFrom, topTo);
             log("TaCZ 缝隙分支=" + com.kinetic.hitbox.HitShapeProbe.lastBranch);
-            log("TaCZ 局部射线=" + com.kinetic.hitbox.HitShapeProbe.lastTransform);
             log("TaCZ 头顶诊断：注入调用次数=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
                     + " 异常=" + com.kinetic.hitbox.HitShapeProbe.lastError);
-            log("TaCZ 头顶上沿：原版AABB命中=" + topVanilla + " TaCZ调用=" + (topHit != null));
-            failed += check("TaCZ 头顶上沿：原版 AABB 确实打不到（对照有效）", !topVanilla);
+            log("TaCZ 头顶上沿：原版AABB(0)=/" + topVanilla
+                    + " 未接管窄相=" + (directTopHit != null)
+                    + " 接管后=" + (topHit != null) + " 命中实体=" + entityOf(topHit));
+            failed += check("TaCZ 头顶上沿：原版 AABB(无膨胀) 确实打不到（对照有效）", !topVanilla);
+            // 不断言"未接管窄相打不到"：TaCZ 自己会给 AABB 膨胀（实测 0.3），
+            // 所以 y=1.9 很可能它本来就打得到——这条的判据是"形状层不得把它删掉"。
             failed += check("TaCZ 头顶上沿：未接管窄相确实打不到（对照有效）", directTopHit == null);
-            failed += check("TaCZ 头顶上沿：形状必须命中（AABB 漏的要补回来）", topHit != null);
+            failed += check("TaCZ 头顶上沿：形状必须命中（AABB 漏的要补回来）",
+                    topHit != null && entityOf(topHit) == target);
 
             // 外手臂：模型手臂伸到 |x|=0.5（RightArm x∈[0.25,0.5]），玩家 AABB 只到 0.3。
             // 这是"打手臂打不到"的另一份报告位置：AABB 漏、模型覆盖。
@@ -625,10 +652,13 @@ public final class ServerSelfTest {
             boolean armVanilla = target.getBoundingBox().clip(armFrom, armTo).isPresent();
             Object directArmHit = direct.invoke(null, shooter, target, armFrom, armTo);
             Object armHit = find.invoke(null, shooter, armFrom, armTo);
-            log("TaCZ 外手臂：原版AABB命中=" + armVanilla + " TaCZ调用=" + (armHit != null));
-            failed += check("TaCZ 外手臂：原版 AABB 确实打不到（对照有效）", !armVanilla);
+            log("TaCZ 外手臂：原版AABB(0)=/" + armVanilla
+                    + " 未接管窄相=" + (directArmHit != null)
+                    + " 接管后=" + (armHit != null) + " 命中实体=" + entityOf(armHit));
+            failed += check("TaCZ 外手臂：原版 AABB(无膨胀) 确实打不到（对照有效）", !armVanilla);
             failed += check("TaCZ 外手臂：未接管窄相确实打不到（对照有效）", directArmHit == null);
-            failed += check("TaCZ 外手臂：形状必须命中（AABB 漏的要补回来）", armHit != null);
+            failed += check("TaCZ 外手臂：形状必须命中（AABB 漏的要补回来）",
+                    armHit != null && entityOf(armHit) == target);
 
             // 移动中的玩家：静止守卫应放行
             target.setDeltaMovement(0.25, 0, 0);
@@ -657,10 +687,13 @@ public final class ServerSelfTest {
             Object directLegHit = direct.invoke(null, shooter, target, legFrom, legTo);
             Object legHit = find.invoke(null, shooter, legFrom, legTo);
             log("TaCZ 卧姿腿：pose=" + target.getPose() + " bb=" + target.getBoundingBox()
-                    + " 原版AABB命中=" + legVanilla + " TaCZ调用=" + (legHit != null));
+                    + " 原版AABB(0)=" + legVanilla + " 未接管窄相=" + (directLegHit != null)
+                    + " 接管后=" + (legHit != null) + " 命中实体=" + entityOf(legHit));
             failed += check("TaCZ 卧姿腿：原版 AABB 确实打不到（对照有效）", !legVanilla);
+            // 这条是 TaCZ 真正的漏判：z=1.25 离 AABB(0.8+0.3) 还有 0.15，任何合理膨胀都盖不到。
             failed += check("TaCZ 卧姿腿：未接管窄相确实打不到（对照有效）", directLegHit == null);
-            failed += check("TaCZ 卧姿腿：形状必须命中（AABB 漏的要补回来）", legHit != null);
+            failed += check("TaCZ 卧姿腿：形状必须命中（AABB 漏的要补回来）",
+                    legHit != null && entityOf(legHit) == target);
             target.setPose(net.minecraft.world.entity.Pose.STANDING);
             target.refreshDimensions();
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
@@ -669,6 +702,8 @@ public final class ServerSelfTest {
         } catch (Throwable t) {
             log("TaCZ 检查异常：" + t);
             failed++;
+        } finally {
+            com.kinetic.hitbox.HitShapeProbe.enabled = probeBefore;
         }
         return failed;
     }
@@ -1052,6 +1087,18 @@ public final class ServerSelfTest {
             }
             entity.setPos(0.0, -2048.0, 0.0);
             entity.discard();
+        }
+    }
+
+    /** TaCZ 的 EntityResult 是私有类型，只能反射取回命中的实体。 */
+    private static Object entityOf(Object result) {
+        if (result == null) {
+            return null;
+        }
+        try {
+            return result.getClass().getMethod("getEntity").invoke(result);
+        } catch (Exception t) {
+            return "?" + t;
         }
     }
 

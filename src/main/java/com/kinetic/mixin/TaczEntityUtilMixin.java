@@ -49,7 +49,10 @@ public class TaczEntityUtilMixin {
         }
         try {
             Object original = cir.getReturnValue();
-            AABB box = projectile.getBoundingBox().expandTowards(end.subtract(start)).inflate(1.0);
+            // 扫描盒必须由**射线**推出来。早先用弹体自身的 AABB + expandTowards：
+            // 弹体只在起点，沿 z 的延迟一膨胀就把终点那一侧漏掉，
+            // 于是"卧姿腿"这类远离弹体的补命中永远扫不到候选（实测 TaCZ调用=false）。
+            AABB box = new AABB(start, end).inflate(1.0);
 
             Entity probeEntity = original != null ? kinetic$entityOf(original) : null;
             if (probeEntity instanceof Player probePlayer) {
@@ -63,7 +66,8 @@ public class TaczEntityUtilMixin {
                 Entity hit = kinetic$entityOf(original);
                 if (hit instanceof Player player
                         && ProjectilePlayerHitQuery.supportedPose(player)
-                                != ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+                                != ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED
+                        && kinetic$stationary(player)) {
                     HitRig vetoRig = ProjectilePlayerHitQuery.raycastPlayer(player,
                             ProjectilePlayerHitQuery.supportedPose(player), start, end, 0.0, false);
                     HitShapeProbe.lastBranch += vetoRig == null ? "/veto" : "/keep";
@@ -122,6 +126,20 @@ public class TaczEntityUtilMixin {
         } catch (Throwable t) {
             HitShapeProbe.lastError = t.toString();
         }
+    }
+
+    /**
+     * 否决权的"静止守卫"。
+     *
+     * <p>TaCZ 的窄相用 {@code HitboxHelper} 的历史 AABB 队列做延迟补偿；玩家在移动时，
+     * 历史盒与"当前姿态的形状"必然错位。此时用当前形状去否决，会把合法命中删掉，
+     * 玩家看到的是"明明打中了却不掉血"——比原来的假命中更糟。
+     *
+     * <p>所以只在目标基本静止（水平速度 &lt; 0.01 格/tick）时行使否决权。
+     * 补命中（AABB 漏、模型覆盖）不受此限：那条路径不会删掉任何已有的命中。
+     */
+    private static boolean kinetic$stationary(Player player) {
+        return player.getDeltaMovement().horizontalDistanceSqr() < 1.0E-4;
     }
 
     private static Entity kinetic$entityOf(Object result) throws Exception {

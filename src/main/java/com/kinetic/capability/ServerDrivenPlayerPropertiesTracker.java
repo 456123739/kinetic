@@ -225,6 +225,17 @@ public final class ServerDrivenPlayerPropertiesTracker {
         PlayerStateHandler.broadcast(player, message);
     }
 
+    /**
+     * 只读探针：当前是否有尚未发出的增量。
+     *
+     * <p>存在的理由是一个真实的数据丢失 bug——旧实现先 {@code clearPending()} 再申请令牌，
+     * 被限流拒绝时这条增量永久丢失（"停下后别人还看到在跑"）。没有这个探针就无法在
+     * 服务端断言"被拒时增量还在"，只能靠客户端肉眼看动画。
+     */
+    public boolean hasPendingUpdate() {
+        return hasPending();
+    }
+
     private boolean hasPending() {
         return pendingGameplay.getSerializedSize() != 0 || !pendingEffects.isEmpty()
                 || pendingAnimation != null || !pendingRoaming.isEmpty();

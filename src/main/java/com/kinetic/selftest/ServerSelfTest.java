@@ -64,6 +64,7 @@ public final class ServerSelfTest {
                 failed += arrowEndToEndChecks(server);
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
+                failed += syncChecks(server);
                 failed += taczChecks(server);
                 failed += meleeChecks(level);
                 failed += lrThrowableChecks(server);
@@ -124,6 +125,14 @@ public final class ServerSelfTest {
             // 必须真的进 level：Level#getEntities 只遍历世界里的实体，
             // 没 add 的 FakePlayer 永远不在候选集里，mixin 会一路返回 null。
             level.addFreshEntity(player);
+
+            // 夹具隔离：前面每个用例都在同一个坐标放过玩家，而 discard() 在同一个 tick 内
+            // 不会把实体移出 getEntities——不清理就会命中"幽灵"，断言会指向别的实体。
+            int neighbours = level.getEntitiesOfClass(
+                    net.minecraft.world.entity.player.Player.class,
+                    new AABB(-8.0, 96.0, -8.0, 8.0, 110.0, 8.0)).size();
+            failed += check("夹具隔离：本用例附近只有 1 个玩家（实际 " + neighbours + "）",
+                    neighbours == 1);
 
             AABB aabb = player.getBoundingBox();
             failed += check("玩家 AABB 宽约 0.6（实际 "
@@ -396,19 +405,36 @@ public final class ServerSelfTest {
                     com.kinetic.hitbox.ProjectilePlayerHitQuery.meleeCovers(attacker, victim));
 
             // 2) 侧向打厚度缝隙：原版 AABB 能中，模型不能中
+            // 缝隙必须在**胸腹高度**取：头部连帽子有 ±0.281 宽，而 AABB 半宽 0.3，
+            // 眼睛高度（1.62）的缝只有 0.019 宽，站姿近乎没有缝（实测形状照样覆盖）。
+            // 躯干只有 ±0.141 厚，侧向 0.2 的偏移就是一条 0.16 宽的真空隙。
+            // 所以视线略向下压到 y≈1.35 处横穿：
             attacker.setPos(-1.5, 100.0, 0.7);
+            // 朝向必须同时写 yRotO/xRotO：视角向量按上一 tick 与当前值插值。
+            // 且 LivingEntity#getViewYRot 读的是 yHeadRot，不是 yRot——
+            // 只写 yRot 时实测视角仍是 0°（得到 (-0.064,0,0.998) 而不是 (1,0,0)）。
             attacker.setYRot(-90f);
-            attacker.setXRot(0f);
+            attacker.yRotO = -90f;
+            attacker.setYHeadRot(-90f);
+            attacker.yHeadRotO = -90f;
+            attacker.setXRot(7.7f);
+            attacker.xRotO = 7.7f;
             var eye = attacker.getEyePosition();
             var end = eye.add(attacker.getViewVector(1.0f).scale(3.5));
+            log("近战缝隙诊断 eye=" + eye + " end=" + end
+                    + " view=" + attacker.getViewVector(1.0f)
+                    + " attackerBB=" + attacker.getBoundingBox()
+                    + " yRot=" + attacker.getYRot() + "/" + attacker.yRotO
+                    + " pose=" + attacker.getPose() + "/" + victim.getPose()
+                    + " victimBB=" + victim.getBoundingBox());
             boolean vanillaHits = victim.getBoundingBox().clip(eye, end).isPresent();
             boolean shapeCovers = com.kinetic.hitbox.ProjectilePlayerHitQuery.meleeCovers(attacker, victim);
             log("近战缝隙：原版AABB命中=" + vanillaHits + " 形状覆盖=" + shapeCovers);
             failed += check("近战缝隙：原版 AABB 确实命中（对照有效）", vanillaHits);
             failed += check("近战缝隙：形状不覆盖时必须否决", !shapeCovers);
 
-            victim.discard();
-            attacker.discard();
+            retire(victim);
+            retire(attacker);
         } catch (Throwable t) {
             log("近战检查异常：" + t);
             failed++;
@@ -424,6 +450,49 @@ public final class ServerSelfTest {
      * 2. 同一条射线打正中心 → 不能误删（必须非 null）；
      * 3. 移动中的玩家 + 缝隙射线 → 静止守卫放行，不否决（必须非 null）。
      */
+    /**
+     * 动作不同步（B）的服务端时序断言。
+     *
+     * <p>旧实现 {@code clearPending()} 在 {@code rateLimiter.request()} 之前：
+     * 一次被限流拒绝的广播会把增量永久丢掉。玩家停下的那一帧若正好被拒，
+     * 客户端就永远收不到"停止"，于是一直播放奔跑动画——这就是"停下后别人还看到他在跑"。
+     *
+     * <p>这里直接压限流器：连发 5 次（窗口容量 4，间隔 143ms），第 5 次必被拒；
+     * 断言"被拒后增量仍在"，再等过窗口断言"补发后清空"。
+     * 修复前第一条断言必然为红（被拒时已经被清空）。
+     */
+    private static int syncChecks(MinecraftServer server) {
+        int failed = 0;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            var profile = new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "SyncTarget");
+            net.minecraft.world.entity.player.Player target =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
+            target.setPos(0.5, 100.0, 0.5);
+            level.addFreshEntity(target);
+
+            var tracker = new com.kinetic.capability.ServerDrivenPlayerPropertiesTracker();
+            tracker.setLowBandwidth(false);
+            for (int i = 0; i < 5; i++) {
+                tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target,
+                        true, "anim" + i);
+            }
+            failed += check("同步：限流拒绝时增量必须保留（丢了就是「停下后别人还看到在跑」）",
+                    tracker.hasPendingUpdate());
+
+            Thread.sleep(220L);
+            tracker.tick((net.minecraft.server.level.ServerPlayer) target, true, false);
+            failed += check("同步：过了限流窗口后增量被发出并清空",
+                    !tracker.hasPendingUpdate());
+            retire(target);
+        } catch (Throwable t) {
+            log("同步检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
     private static int taczChecks(MinecraftServer server) {
         int failed = 0;
         try {
@@ -496,23 +565,35 @@ public final class ServerSelfTest {
                 log("TaCZ 诊断失败：" + t);
             }
             var vanillaCentreHit = target.getBoundingBox().inflate(0.3).clip(centreFrom, centreTo);
+            var vanillaGapHit = target.getBoundingBox().inflate(0.3).clip(gapFrom, gapTo);
             failed += check("TaCZ 测试夹具：中心射线穿过原 AABB",
                     vanillaCentreHit.isPresent());
+
+            // getHitResult 是 TaCZ 的 protected 静态窄相，实测注入不生效（计数 0），
+            // 所以它永远走原版 AABB。断言只能压在我们真正接管的那一层——
+            // 公开的 findEntityOnPath（枪弹实际调用链的入口）。
             Object directGapHit = direct.invoke(null, shooter, target, gapFrom, gapTo);
             Object directCentreHit = direct.invoke(null, shooter, target, centreFrom, centreTo);
             Object pathGapHit = find.invoke(null, shooter, gapFrom, gapTo);
             Object pathCentreHit = find.invoke(null, shooter, centreFrom, centreTo);
-            log("TaCZ 静止：窄相缝隙命中=" + (directGapHit != null)
-                    + " 窄相中心命中=" + (directCentreHit != null)
-                    + " 候选路径缝隙/中心=" + (pathGapHit != null) + "/" + (pathCentreHit != null));
-            failed += check("TaCZ 静止玩家：中心射线不被形状误删", directCentreHit != null);
-            failed += check("TaCZ 静止玩家：缝隙射线被形状否决", directGapHit == null);
+            log("TaCZ 静止：未接管窄相缝隙/中心=" + (directGapHit != null) + "/"
+                    + (directCentreHit != null)
+                    + "（仅供参考，AABB 语义）候选路径缝隙/中心="
+                    + (pathGapHit != null) + "/" + (pathCentreHit != null));
+
+            failed += check("TaCZ 静止玩家：缝隙处原版 AABB 确实命中（对照有效）",
+                    vanillaGapHit.isPresent());
+            failed += check("TaCZ 静止玩家：缝隙射线被形状否决", pathGapHit == null);
+            failed += check("TaCZ 静止玩家：中心射线不被形状误删", pathCentreHit != null);
 
             // 头顶上沿：原版 AABB 只到 1.8，模型头顶到 2.0——这是玩家报告"头顶 1/4 打不到"的位置。
             // 替换窄相位后必须能命中（AABB 漏、模型覆盖）。
             var topFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2.0);
             var topTo = new net.minecraft.world.phys.Vec3(0.5, 101.9, 3.0);
             boolean topVanilla = target.getBoundingBox().clip(topFrom, topTo).isPresent();
+            // 真正的对照：**未接管**的窄相。只有它也打不到，才能说明是我们的形状层补回来的；
+            // 否则（TaCZ 自己已经会膨胀 AABB）这条断言证明不了任何事。
+            Object directTopHit = direct.invoke(null, shooter, target, topFrom, topTo);
             com.kinetic.hitbox.HitShapeProbe.lastCandidateCount = 0;
             com.kinetic.hitbox.HitShapeProbe.lastError = null;
             Object topHit = find.invoke(null, shooter, topFrom, topTo);
@@ -520,23 +601,59 @@ public final class ServerSelfTest {
             log("TaCZ 局部射线=" + com.kinetic.hitbox.HitShapeProbe.lastTransform);
             log("TaCZ 头顶诊断：注入调用次数=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
                     + " 异常=" + com.kinetic.hitbox.HitShapeProbe.lastError);
-            log("TaCZ 类加载器诊断：util=" + util.getClassLoader()
-                    + " mixin=" + Class.forName("com.kinetic.mixin.TaczEntityUtilMixin").getClassLoader());
             log("TaCZ 头顶上沿：原版AABB命中=" + topVanilla + " TaCZ调用=" + (topHit != null));
             failed += check("TaCZ 头顶上沿：原版 AABB 确实打不到（对照有效）", !topVanilla);
+            failed += check("TaCZ 头顶上沿：未接管窄相确实打不到（对照有效）", directTopHit == null);
             failed += check("TaCZ 头顶上沿：形状必须命中（AABB 漏的要补回来）", topHit != null);
+
+            // 外手臂：模型手臂伸到 |x|=0.5（RightArm x∈[0.25,0.5]），玩家 AABB 只到 0.3。
+            // 这是"打手臂打不到"的另一份报告位置：AABB 漏、模型覆盖。
+            var armFrom = new net.minecraft.world.phys.Vec3(0.95, 101.3, -2);
+            var armTo = new net.minecraft.world.phys.Vec3(0.95, 101.3, 3);
+            boolean armVanilla = target.getBoundingBox().clip(armFrom, armTo).isPresent();
+            Object directArmHit = direct.invoke(null, shooter, target, armFrom, armTo);
+            Object armHit = find.invoke(null, shooter, armFrom, armTo);
+            log("TaCZ 外手臂：原版AABB命中=" + armVanilla + " TaCZ调用=" + (armHit != null));
+            failed += check("TaCZ 外手臂：原版 AABB 确实打不到（对照有效）", !armVanilla);
+            failed += check("TaCZ 外手臂：未接管窄相确实打不到（对照有效）", directArmHit == null);
+            failed += check("TaCZ 外手臂：形状必须命中（AABB 漏的要补回来）", armHit != null);
 
             // 移动中的玩家：静止守卫应放行
             target.setDeltaMovement(0.25, 0, 0);
             Object movingDirectHit = direct.invoke(null, shooter, target, gapFrom, gapTo);
             Object movingPathHit = find.invoke(null, shooter, gapFrom, gapTo);
-            log("TaCZ 移动：窄相缝隙命中=" + (movingDirectHit != null)
+            log("TaCZ 移动：未接管窄相缝隙命中=" + (movingDirectHit != null)
                     + " 候选路径命中=" + (movingPathHit != null));
-            failed += check("TaCZ 移动玩家：原 AABB 窄相不被静止守卫误删",
-                    movingDirectHit != null);
+            // 缝隙处原版 AABB 本就打不到（TaCZ 返回 null），没有东西可否决——
+            // 这里要验的是"移动不放宽补命中"：头顶 1.9 仍必须被模型补回来，
+            // 否则等于给移动目标关了受击箱。
+            Object movingTopHit = find.invoke(null, shooter, topFrom, topTo);
+            log("TaCZ 移动：缝隙候选路径=" + (movingPathHit != null)
+                    + " 头顶候选路径=" + (movingTopHit != null));
+            failed += check("TaCZ 移动玩家：补命中不受静止守卫影响（头顶仍补回）",
+                    movingTopHit != null);
+
+            // 卧姿腿：玩家趴下后 AABB 只有 0.6 高 0.6 深，身体沿 z 摊开约 1.8 格，
+            // 腿完全在 AABB 外——"趴下打腿打不到"的报告位置。
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
-            target.discard();
-            shooter.discard();
+            target.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+            target.setSwimming(false);
+            target.refreshDimensions();
+            var legFrom = new net.minecraft.world.phys.Vec3(-1.5, 100.2, 1.25);
+            var legTo = new net.minecraft.world.phys.Vec3(2.5, 100.2, 1.25);
+            boolean legVanilla = target.getBoundingBox().clip(legFrom, legTo).isPresent();
+            Object directLegHit = direct.invoke(null, shooter, target, legFrom, legTo);
+            Object legHit = find.invoke(null, shooter, legFrom, legTo);
+            log("TaCZ 卧姿腿：pose=" + target.getPose() + " bb=" + target.getBoundingBox()
+                    + " 原版AABB命中=" + legVanilla + " TaCZ调用=" + (legHit != null));
+            failed += check("TaCZ 卧姿腿：原版 AABB 确实打不到（对照有效）", !legVanilla);
+            failed += check("TaCZ 卧姿腿：未接管窄相确实打不到（对照有效）", directLegHit == null);
+            failed += check("TaCZ 卧姿腿：形状必须命中（AABB 漏的要补回来）", legHit != null);
+            target.setPose(net.minecraft.world.entity.Pose.STANDING);
+            target.refreshDimensions();
+            target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            retire(target);
+            retire(shooter);
         } catch (Throwable t) {
             log("TaCZ 检查异常：" + t);
             failed++;
@@ -596,8 +713,8 @@ public final class ServerSelfTest {
                     + " 中心命中=" + (centreHit != null));
             failed += check("LR 投掷物：形状缝隙命中被否决", gapHit == null);
             failed += check("LR 投掷物：模型中心仍然命中", centreHit != null);
-            target.discard();
-            shooter.discard();
+            retire(target);
+            retire(shooter);
         } catch (Throwable t) {
             log("LR 投掷物检查异常：" + t);
             failed++;
@@ -687,9 +804,9 @@ public final class ServerSelfTest {
             failed += check("64 人场景下形状每次命中", hits == samples);
             failed += check("本功能净增 p50 8 发占 tick < 0.2%", pctP50 < 0.2);
             for (var p : crowd) {
-                p.discard();
+                retire(p);
             }
-            shooter.discard();
+            retire(shooter);
         } catch (Throwable t) {
             log("64 人场景异常：" + t);
             failed++;
@@ -744,10 +861,10 @@ public final class ServerSelfTest {
                     level, shooter, from, to, new AABB(from, to).inflate(1.0), e -> true, 0.0f);
             failed += check("混排时命中近处的猪（不穿过非玩家打玩家）",
                     hit2 != null && hit2.getEntity() == pig);
-            pig.discard();
-            near.discard();
-            far.discard();
-            shooter.discard();
+            retire(pig);
+            retire(near);
+            retire(far);
+            retire(shooter);
         } catch (Throwable t) {
             log("最近目标检查异常：" + t);
             failed++;
@@ -806,8 +923,8 @@ public final class ServerSelfTest {
             // 即**箭确实接触到了玩家**，只是命中未转化为伤害。
             // 在搞清 canHitEntity / 伤害结算为何被拒之前，不写成断言。
 
-            target.discard();
-            arrow.discard();
+            retire(target);
+            retire(arrow);
         } catch (Throwable t) {
             log("端到端异常：" + t);
             failed++;
@@ -907,6 +1024,24 @@ public final class ServerSelfTest {
     }
 
     private static int TOTAL;
+
+    /**
+     * 夹具清理：{@code discard()} 在同一个 tick 内**不会**把实体移出
+     * {@code Level#getEntities}（服务端实体表在 tick 里才回收），
+     * 而全部自检跑在同一个 tick 里。直接 discard 会让后续用例看到"幽灵玩家"——
+     * 实测卧姿探针的 candidates=3，本来应该只有 1 个。
+     *
+     * <p>所以先挪到世界的垃圾坐标，再删除：位置一变，任何射线包围盒都扫不到它。
+     */
+    private static void retire(net.minecraft.world.entity.Entity... entities) {
+        for (net.minecraft.world.entity.Entity entity : entities) {
+            if (entity == null) {
+                continue;
+            }
+            entity.setPos(0.0, -2048.0, 0.0);
+            entity.discard();
+        }
+    }
 
     private static int check(String what, boolean ok) {
         TOTAL++;

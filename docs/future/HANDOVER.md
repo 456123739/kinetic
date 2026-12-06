@@ -320,8 +320,8 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 
 **已验证可用**：原版投射物（`ProjectileUtilMixin`）与 LR 投掷物（`LrThrowableItemEntityMixin`）的接管均正常。
 
-**自检基线**：48 PASS / 3 FAIL，三条 FAIL 全部指向 TaCZ 窄相位未生效
-（`TaCZ 静止玩家：中心射线不被误删`、`TaCZ 头顶上沿：形状必须命中`、`TaCZ 移动玩家：原 AABB 窄相不被静止守卫误删`）。
+**自检基线（当时）**：48 PASS / 3 FAIL，三条 FAIL 全部指向 TaCZ 窄相位未生效。
+> 已由 §17 解决，现基线 62 PASS / 0 FAIL。
 
 ### 问题 1 · 动作不同步 —— 未开始
 
@@ -356,3 +356,64 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 移动 20 tick 后停止，观察停止后 5 tick 内是否产生"归零"的 delta。
 - 若 `xxa/zza` 恒为 0 而 `getDeltaMovement()` 非 0 → 确认是 (b)，改用速度反推输入轴；
 - 若 `xxa/zza` 正常但停止后无 delta → 确认是 (a)，查 `broadcastPending` 的发送条件。
+
+---
+
+## 17. 受击箱真正生效（收尾）· 2026-12-06
+
+### 17.1 TaCZ 路径：注入点与三个实现缺陷
+
+- **注入点**：`@Pseudo @Mixin(targets="com.tacz.guns.util.EntityUtil")` 注入**公开**的
+  `findEntityOnPath(Projectile,Vec3,Vec3)`（TAIL、`cancellable=true`、`remap=false`）。
+  `getHitResult`（protected static）签名逐字匹配也不被应用（计数恒 0），已放弃——**不要再去试它**。
+- **扫描盒必须由射线推出**。早先写 `projectile.getBoundingBox().expandTowards(end-start).inflate(1.0)`：
+  弹体只在起点，沿 z 的补命中整段落在盒外，卧姿腿实测 `TaCZ调用=false`。
+  改成 `new AABB(start,end).inflate(1.0)` 后三条补命中全绿。
+- **否决权必须有静止守卫**。TaCZ 窄相用 `HitboxHelper` 的历史 AABB 做延迟补偿；玩家移动时
+  历史盒与当前姿态形状必然错位，此时否决等于删掉合法命中（"打中不掉血"比"假命中"更糟）。
+  只在水平速度 < 0.01 格/tick 时否决；**补命中路径不受此限**（它不删任何已有结果）。
+
+### 17.2 自检夹具污染（本轮最大的坑，烧掉 4 轮）
+
+`Entity#discard()` 在**同一个 tick 内不会**把实体移出 `Level#getEntities`（服务端实体表在 tick 里回收），
+而全部自检跑在同一个 tick。于是每个用例都能看到前面用例留在同一坐标的"幽灵玩家"：
+卧姿探针 `candidates=3`（应为 1）、`站姿头顶` 拿到的是别的实体、`近战缝隙` 对照失效。
+修法：`retire(...)` 先 `setPos(0,-2048,0)` 再 `discard()`，并加断言"本用例附近只有 1 个玩家"。
+**新增用例必须用 `retire`，不要直接 `discard`。**
+
+### 17.3 两个几何陷阱（都曾把 bug 当预期）
+
+1. `LivingEntity#getViewYRot()` 读的是 **`yHeadRot`**，不是 `yRot`。只 `setYRot(-90)` 时视角仍是 0°
+   （实测 `view=(-0.064,0,0.998)`），必须 `setYHeadRot` 且同步 `yHeadRotO`。
+2. **眼睛高度没有厚度缝**：头部连帽子 ±0.281，AABB 半深 0.3 → 缝只有 0.019 宽。
+   近战缝隙要取在**胸腹高度**（躯干 ±0.141），视线略下压（`xRot=+7.7`，正数才是低头）横穿。
+
+### 17.4 判据（全部"对照 + 结论"成对，缺一不可）
+
+| 位置 | 对照：原版 AABB / 未接管窄相 | 形状层 | 断言名 |
+|---|---|---|---|
+| TaCZ 头顶上沿 y=1.9 | 打不到 | 命中 HEAD | `TaCZ 头顶上沿：形状必须命中` |
+| TaCZ 外手臂 x=0.95 | 打不到 | 命中 BODY | `TaCZ 外手臂：形状必须命中` |
+| TaCZ 卧姿腿 z=1.25 | 打不到 | 命中 BODY | `TaCZ 卧姿腿：形状必须命中` |
+| TaCZ 缝隙 z=0.7 | 命中 | 否决 | `TaCZ 静止玩家：缝隙射线被形状否决` |
+| 近战缝隙（胸腹） | 命中 | 否决 | `近战缝隙：形状不覆盖时必须否决` |
+
+**变异验证**：把 `ProjectilePlayerHitQuery.raycastPlayer` 改成恒 `null`（形状永不命中），
+自检从 **62 PASS / 0 FAIL** 变成 **16 项失败**，上表每条正向断言都在其中，
+而"AABB 打不到"的对照仍绿 → 断言确实由形状层驱动。
+（变异已还原，见提交历史。）
+
+### 17.5 同步（问题 B）
+
+`ServerDrivenPlayerPropertiesTracker.broadcastPending` 旧顺序是 `clearPending()` → `rateLimiter.request()`，
+被限流拒绝时增量永久丢失（"停下后别人还看到在跑"）。改为**先申请令牌、拿到才清空**。
+新增只读探针 `hasPendingUpdate()` 与时序断言：连发 5 次（窗口 4 条 / 143 ms）后必须仍有 pending；
+等过窗口再 `tick()` 后必须清空。修复前第一条必红。
+**仍未做客户端双端验证**（本机不能起客户端），这一条需要在有客户端的环境复看。
+
+### 17.6 基线
+
+- TaCZ 自检：**62 PASS / 0 FAIL**（`KINETIC_SELFTEST=1 ... -PkineticTacz`）。
+- 性能：单发 0.36 µs，8 发 2.90 µs，占 tick 0.0058%（断言门限 0.2%）。
+- `-PkineticSmoke` + `runServer` 在本机起不来（`kinetic.mixins.json` 读不到），
+  干净环境冒烟仍需另找办法；原版路径的断言已全部包含在 TaCZ 那次运行里（不依赖 TaCZ）。

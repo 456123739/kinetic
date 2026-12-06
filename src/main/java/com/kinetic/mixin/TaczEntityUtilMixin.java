@@ -92,6 +92,11 @@ public class TaczEntityUtilMixin {
                 if (rig == null) {
                     continue;
                 }
+                // 诊断：在循环内记录候选的姿态/朝向/命中参数（外面拿不到 player）。
+                HitShapeProbe.lastBranch = "cand/pose=" + pose + "/yaw=" + player.yBodyRot
+                        + "/t=" + String.format("%.3f", rig.hitT())
+                        + "/part=" + rig.hitPart()
+                        + "/pos=" + player.getX() + "," + player.getY() + "," + player.getZ();
                 double d = rig.hitT();
                 if (d < bestDist) {
                     bestDist = d;

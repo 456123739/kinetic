@@ -36,10 +36,16 @@ public class TaczEntityUtilMixin {
     private static Constructor<?> kinetic$resultCtor;
     private static boolean kinetic$resultCtorFailed;
 
-    @Inject(method = "getHitResult", at = @At("HEAD"), cancellable = true, require = 0)
+    // 必须带完整描述符：TaCZ 里同名方法不止一个，只写方法名会匹配失败，
+    // 而 require = 0 会把失败**静默吞掉**（实测注入调用次数恒为 0）。
+    @Inject(method = "getHitResult(Lnet/minecraft/world/entity/projectile/Projectile;"
+            + "Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;"
+            + "Lnet/minecraft/world/phys/Vec3;)Lcom/tacz/guns/entity/EntityKineticBullet$EntityResult;",
+            at = @At("HEAD"), cancellable = true, require = 0)
     private static void kinetic$shapeNarrowPhase(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
                                                  Vec3 start, Vec3 end,
                                                  CallbackInfoReturnable<Object> cir) {
+        com.kinetic.hitbox.HitShapeProbe.lastCandidateCount++;
         if (HitShapeToggle.disabled) {
             return;
         }
@@ -63,8 +69,9 @@ public class TaczEntityUtilMixin {
             Vec3 world = ProjectilePlayerHitQuery.worldHit(start, end, hit.hitFraction());
             boolean headshot = hit.hitPart() == HitPart.HEAD;
             cir.setReturnValue(ctor.newInstance(player, world, headshot));
-        } catch (Throwable ignored) {
-            // 任何异常都不干预，保持 TaCZ 原行为。
+        } catch (Throwable t) {
+            // 不再静默：记录异常，便于自检区分"注入没跑"与"跑了但抛异常"。
+            com.kinetic.hitbox.HitShapeProbe.lastError = t.toString();
         }
     }
 

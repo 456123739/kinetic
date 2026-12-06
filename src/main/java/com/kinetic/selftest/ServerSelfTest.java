@@ -513,7 +513,11 @@ public final class ServerSelfTest {
             var topFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2.0);
             var topTo = new net.minecraft.world.phys.Vec3(0.5, 101.9, 3.0);
             boolean topVanilla = target.getBoundingBox().clip(topFrom, topTo).isPresent();
+            com.kinetic.hitbox.HitShapeProbe.lastCandidateCount = 0;
+            com.kinetic.hitbox.HitShapeProbe.lastError = null;
             Object topHit = find.invoke(null, shooter, topFrom, topTo);
+            log("TaCZ 头顶诊断：注入调用次数=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
+                    + " 异常=" + com.kinetic.hitbox.HitShapeProbe.lastError);
             log("TaCZ 头顶上沿：原版AABB命中=" + topVanilla + " TaCZ调用=" + (topHit != null));
             failed += check("TaCZ 头顶上沿：原版 AABB 确实打不到（对照有效）", !topVanilla);
             failed += check("TaCZ 头顶上沿：形状必须命中（AABB 漏的要补回来）", topHit != null);

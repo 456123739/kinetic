@@ -457,7 +457,14 @@ public final class ServerSelfTest {
             target.yOld = target.getY();
             target.zOld = target.getZ();
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            // 前置用例可能把姿态留在 SWIMMING 且尺寸未刷新 → supportedPose 返回 UNSUPPORTED
+            // → mixin 放行、原版 AABB 又打不到，看起来像"补回来没生效"。这里强制复位并记录。
+            target.setPose(net.minecraft.world.entity.Pose.STANDING);
+            target.refreshDimensions();
             level.addFreshEntity(target);
+            log("TaCZ 夹具：pose=" + target.getPose() + " bbHeight=" + target.getBbHeight()
+                    + " supported=" + com.kinetic.hitbox.ProjectilePlayerHitQuery
+                            .supportedPose((net.minecraft.world.entity.player.Player) target));
 
             // TaCZ 用 HitboxHelper 的历史 AABB 队列；FakePlayer 从不 tick，队列是空的，
             // getFixedBoundingBox 会退化。手动喂几帧历史。

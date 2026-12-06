@@ -501,6 +501,16 @@ public final class ServerSelfTest {
             failed += check("TaCZ 静止玩家：中心射线不被形状误删", directCentreHit != null);
             failed += check("TaCZ 静止玩家：缝隙射线被形状否决", directGapHit == null);
 
+            // 头顶上沿：原版 AABB 只到 1.8，模型头顶到 2.0——这是玩家报告"头顶 1/4 打不到"的位置。
+            // 替换窄相位后必须能命中（AABB 漏、模型覆盖）。
+            var topFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2.0);
+            var topTo = new net.minecraft.world.phys.Vec3(0.5, 101.9, 3.0);
+            boolean topVanilla = target.getBoundingBox().clip(topFrom, topTo).isPresent();
+            Object topHit = find.invoke(null, shooter, topFrom, topTo);
+            log("TaCZ 头顶上沿：原版AABB命中=" + topVanilla + " TaCZ调用=" + (topHit != null));
+            failed += check("TaCZ 头顶上沿：原版 AABB 确实打不到（对照有效）", !topVanilla);
+            failed += check("TaCZ 头顶上沿：形状必须命中（AABB 漏的要补回来）", topHit != null);
+
             // 移动中的玩家：静止守卫应放行
             target.setDeltaMovement(0.25, 0, 0);
             Object movingDirectHit = direct.invoke(null, shooter, target, gapFrom, gapTo);

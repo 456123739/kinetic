@@ -1,10 +1,10 @@
 package com.kinetic.mixin;
 
+import com.kinetic.hitbox.HitPart;
 import com.kinetic.hitbox.HitRig;
 import com.kinetic.hitbox.HitShapeToggle;
 import com.kinetic.hitbox.ProjectilePlayerHitQuery;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,79 +13,74 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.lang.reflect.Constructor;
+
 /**
- * TaCZ 枪弹的命中校正。
+ * TaCZ 枪弹的窄相位：用逐骨骼形状**替换**原版 AABB 判定。
  *
- * <p>TaCZ 不走原版 {@code ProjectileUtil}（已从字节码实证：它用
- * {@code EntityUtil.findEntityOnPath → getHitResult}），所以 {@link ProjectileUtilMixin}
- * 覆盖不到它，必须单独处理。
+ * <p>为什么必须替换而不是否决：
+ * TaCZ 自己的 {@code getHitResult} 用 {@code HitboxHelper.getFixedBoundingBox}（AABB）。
+ * 如果只在"形状落空"时否决，实际覆盖就是 {@code AABB ∩ 形状 ≈ AABB}——
+ * AABB 漏掉的地方（头顶最上 1/4、手臂外侧、趴下时的腿）永远判不到，
+ * 实测表现就是"还是碰撞箱"。必须两边都接管：形状命中就返回命中（补回 AABB 漏的），
+ * 形状落空就否决（去掉 AABB 多的）。
  *
- * <p><b>策略：只删不减，绝不新增命中。</b>形状判定落空时返回 null（取消这次命中）；
- * 形状判定命中时不干预，让 TaCZ 按自己的 AABB 逻辑继续算。
- * 这样最坏情况是"回到原版行为"，不会出现"形状说中了、TaCZ 却没算"的不一致，
- * 也不会因为形状略小而把本来能打中的子弹判掉——那正是用户要求避免的症状。
- *
- * <p>该可选 Mixin 已注册进 {@code kinetic.mixins.json}，但目前没有 TaCZ 运行时注入与端到端结果的验收记录。
- *
- * <p>P1-1 的处理（已修）：TaCZ 的 {@code getHitResult} 用的是
- * {@code HitboxHelper.getFixedBoundingBox(target, shooter)}——玩家箱按速度回退
- * （{@code move(velocity.scale(-5.0))}），并且维护历史 AABB 队列做延迟补偿。
- * 本 mixin 用当前静止形状去判，对移动中的玩家会在**不同参考系**上比较，从而误删命中。
- *
- * <p>因此加**静止守卫**：只有玩家速度接近 0 时才允许形状否决；移动中的玩家一律交回 TaCZ。
- * 依据是延迟补偿只在移动时才有意义——静止玩家的历史箱等于当前箱，两个参考系重合，
- * 此时形状否决是安全的；一旦移动，参考系分离，任何否决都可能误删。
- *
- * <p>这会让"移动中的空气命中"仍然保留（宁可少管，不可误删），
- * 与"不出现打到模型却没有伤害"的总体要求一致。
+ * <p>结果类型是 TaCZ 的 {@code EntityKineticBullet$EntityResult}，用反射构造，
+ * 避免在没有 TaCZ 的环境里加载到它的类型。
  */
 @Pseudo
 @Mixin(targets = "com.tacz.guns.util.EntityUtil")
-
 public class TaczEntityUtilMixin {
 
-    /**
-     * 只拦"打到空气"的那一种：形状判定不命中就取消。
-     *
-     * <p>目标方法签名（TaCZ 1.2.0）：
-     * {@code protected static EntityResult getHitResult(Projectile, Entity, Vec3, Vec3)}
-     */
+    /** {@code EntityResult(Entity, Vec3, boolean)} —— 只在首次命中时解析一次。 */
+    private static Constructor<?> kinetic$resultCtor;
+    private static boolean kinetic$resultCtorFailed;
+
     @Inject(method = "getHitResult", at = @At("HEAD"), cancellable = true, require = 0)
-    private static void kinetic$rejectAirHits(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
-                                              Vec3 start, Vec3 end,
-                                              CallbackInfoReturnable<Object> cir) {
+    private static void kinetic$shapeNarrowPhase(Entity projectile, Entity target,
+                                                 Vec3 start, Vec3 end,
+                                                 CallbackInfoReturnable<Object> cir) {
         if (HitShapeToggle.disabled) {
             return;
         }
+        if (!(target instanceof Player player)) {
+            return;
+        }
         try {
-            if (!(target instanceof Player player)) {
-                return; // 只对玩家生效
+            ProjectilePlayerHitQuery.SupportedPose pose = ProjectilePlayerHitQuery.supportedPose(player);
+            if (pose == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+                return; // 姿态不支持 → 交回 TaCZ
             }
-            if (Math.abs(player.getBbHeight() - 1.8D) > 0.01D) {
-                return; // 姿态不符，交给 TaCZ 原逻辑
-            }
-            if (player.getPose() != Pose.STANDING || player.isPassenger()
-                    || player.isSwimming() || player.isFallFlying()) {
-                return; // 只允许当前已验证的站姿
-            }
-            ProjectilePlayerHitQuery.SupportedPose pose =
-                    ProjectilePlayerHitQuery.supportedPose(player);
-            if (pose != ProjectilePlayerHitQuery.SupportedPose.STANDING) {
+            HitRig hit = ProjectilePlayerHitQuery.raycastPlayer(player, pose, start, end, 0.0, false);
+            if (hit == null) {
+                cir.setReturnValue(null); // 形状没中 → 否决 AABB 的多余命中
                 return;
             }
-            // 静止守卫：移动中的玩家 TaCZ 用历史 AABB 做延迟补偿，参考系与本形状不同，
-            // 任何否决都可能误删命中，因此只在速度≈0 时接管。
-            if (player.getDeltaMovement().lengthSqr() > 1.0E-4) {
-                return;
+            Constructor<?> ctor = kinetic$resultConstructor();
+            if (ctor == null) {
+                return; // 构造不了结果类型 → 交回 TaCZ（宁可不改，也不崩）
             }
-            HitRig rig = ProjectilePlayerHitQuery.raycastPlayer(
-                    player, pose, start, end, 0.0, false);
-            if (rig == null) {
-                cir.setReturnValue(null); // 形状说没打中 → 取消
-            }
+            Vec3 world = ProjectilePlayerHitQuery.worldHit(start, end, hit.hitFraction());
+            boolean headshot = hit.hitPart() == HitPart.HEAD;
+            cir.setReturnValue(ctor.newInstance(player, world, headshot));
         } catch (Throwable ignored) {
-            // 任何异常都不干预，保持 TaCZ 原行为
+            // 任何异常都不干预，保持 TaCZ 原行为。
         }
     }
 
+    private static Constructor<?> kinetic$resultConstructor() {
+        if (kinetic$resultCtorFailed) {
+            return null;
+        }
+        if (kinetic$resultCtor == null) {
+            try {
+                Class<?> type = Class.forName("com.tacz.guns.entity.EntityKineticBullet$EntityResult");
+                kinetic$resultCtor = type.getConstructor(Entity.class, Vec3.class, boolean.class);
+            } catch (Throwable t) {
+                kinetic$resultCtorFailed = true;
+                return null;
+            }
+        }
+        return kinetic$resultCtor;
+    }
 }

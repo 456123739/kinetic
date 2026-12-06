@@ -586,6 +586,18 @@ public final class ServerSelfTest {
             failed += check("TaCZ 静止玩家：缝隙射线被形状否决", pathGapHit == null);
             failed += check("TaCZ 静止玩家：中心射线不被形状误删", pathCentreHit != null);
 
+            // 未命中路径也是热路径：TaCZ 返回 null 时我们要自己扫一遍候选（getEntities + 逐个射线）。
+            // 量一次真实开销——比空盒更接近实战（盒里正好有 1 个候选）。
+            long gapStart = System.nanoTime();
+            int gapRounds = 500;
+            for (int i = 0; i < gapRounds; i++) {
+                find.invoke(null, shooter, gapFrom, gapTo);
+            }
+            double gapUs = (System.nanoTime() - gapStart) / (double) gapRounds / 1000.0;
+            double gapPct = gapUs * 8 / 50_000.0;
+            log(String.format("TaCZ 未命中路径 单发=%.2f µs，8 发占 tick %.4f%%", gapUs, gapPct));
+            failed += check("TaCZ 未命中路径 8 发占 tick < 0.2%", gapPct < 0.2);
+
             // 头顶上沿：原版 AABB 只到 1.8，模型头顶到 2.0——这是玩家报告"头顶 1/4 打不到"的位置。
             // 替换窄相位后必须能命中（AABB 漏、模型覆盖）。
             var topFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2.0);

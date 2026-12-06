@@ -477,6 +477,20 @@ public final class ServerSelfTest {
             tracker.tick((net.minecraft.server.level.ServerPlayer) target, true, false);
             failed += check("同步：过了限流窗口后增量被发出并清空",
                     !tracker.hasPendingUpdate());
+
+            // 兜底路径：即使某条增量被限流丢掉，**全量包**必须携带当前动作。
+            // populateFull 写的是 extraAnimation（权威值），所以丢增量最多影响一帧，
+            // 不会像修复前那样一直卡在旧动画。这条断言把这个前提钉住。
+            tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target, true, "run");
+            tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target, true, "");
+            var full = com.kinetic.network.forge.PlayerStateHandler
+                    .newFull((net.minecraft.server.level.ServerPlayer) target);
+            tracker.populateFull(full, (net.minecraft.server.level.ServerPlayer) target);
+            failed += check("同步：全量包携带当前动作（停止态）",
+                    full.build().animation()
+                            .map(a -> a.stateCase() == com.kinetic.proto.network.AnimationState.StateCase.STOPPED
+                                    && a.stopped())
+                            .orElse(false));
             retire(target);
         } catch (Throwable t) {
             log("同步检查异常：" + t);

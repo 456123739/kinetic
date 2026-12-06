@@ -51,7 +51,14 @@ public class TaczEntityUtilMixin {
             Object original = cir.getReturnValue();
             AABB box = projectile.getBoundingBox().expandTowards(end.subtract(start)).inflate(1.0);
 
-            HitShapeProbe.lastBranch = original != null ? "orig-hit" : "orig-null";
+            Entity probeEntity = original != null ? kinetic$entityOf(original) : null;
+            if (probeEntity instanceof Player probePlayer) {
+                HitShapeProbe.lastBranch = (original != null ? "orig-hit" : "orig-null")
+                        + "/pose=" + ProjectilePlayerHitQuery.supportedPose(probePlayer)
+                        + "/yaw=" + probePlayer.yBodyRot;
+            } else {
+                HitShapeProbe.lastBranch = (original != null ? "orig-hit" : "orig-null");
+            }
             if (original != null) {
                 Entity hit = kinetic$entityOf(original);
                 if (hit instanceof Player player

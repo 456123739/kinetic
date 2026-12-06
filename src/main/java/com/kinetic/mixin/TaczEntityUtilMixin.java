@@ -37,7 +37,7 @@ public class TaczEntityUtilMixin {
     private static boolean kinetic$resultCtorFailed;
 
     @Inject(method = "getHitResult", at = @At("HEAD"), cancellable = true, require = 0)
-    private static void kinetic$shapeNarrowPhase(Entity projectile, Entity target,
+    private static void kinetic$shapeNarrowPhase(net.minecraft.world.entity.projectile.Projectile projectile, Entity target,
                                                  Vec3 start, Vec3 end,
                                                  CallbackInfoReturnable<Object> cir) {
         if (HitShapeToggle.disabled) {

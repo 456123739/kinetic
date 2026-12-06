@@ -29,6 +29,9 @@ public final class HitShapeProbe {
     /** 最近一次 TaCZ 注入走了哪条分支（诊断用）。 */
     public static volatile String lastBranch;
 
+    /** 最近一次形状查询的局部射线（诊断用）。 */
+    public static volatile String lastTransform;
+
     /** 调试：最近一次玩家候选的局部射线端点（6 个数）与是否命中。 */
     public static final double[] lastLocal = new double[6];
     public static volatile boolean lastHit;

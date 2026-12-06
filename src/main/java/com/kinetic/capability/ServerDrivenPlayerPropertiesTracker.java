@@ -213,11 +213,16 @@ public final class ServerDrivenPlayerPropertiesTracker {
                             .build()));
             update.setRoaming(roaming.build());
         }
+        // 先申请令牌，拿到才清空 pending。
+        // 旧实现是"先 clearPending() 再 request()"，被限流拒绝时这条更新就永久丢失：
+        // 玩家停止移动的那一帧如果正好被限流，客户端永远收不到"停止"，
+        // 于是一直播放奔跑动画——这正是玩家报告的"停下后别人还看到他在跑"。
+        if (!rateLimiter.request()) {
+            return;
+        }
         var message = update.build();
         clearPending();
-        if (rateLimiter.request()) {
-            PlayerStateHandler.broadcast(player, message);
-        }
+        PlayerStateHandler.broadcast(player, message);
     }
 
     private boolean hasPending() {

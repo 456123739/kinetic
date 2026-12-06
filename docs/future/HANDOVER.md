@@ -296,3 +296,35 @@ Remove-Item Env:KINETIC_SELFTEST_EXIT
 依赖缺失时先确认可用仓库目录已配置，再联网补齐 Gradle 缓存。
 
 LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库或生产依赖。启用 LR 自检时，将测试构件放入本地 Maven 仓库并设置 `KINETIC_LR_TEST_MAVEN`，再显式加载 `gradle/dev/lr-test.gradle`；缺少 LR 时 `lrThrowableChecks` 会明确跳过。
+
+---
+
+## 15. 2026-12-06 玩家反馈的两个问题（未完成，交给接手者）
+
+### 问题 2 · 受击箱覆盖 —— 已定位根因，修复未完成
+
+**结论：TaCZ 的窄相位注入从未执行。**
+
+证据链：
+1. `TaCZ 头顶诊断：注入调用次数=0 异常=null`（注入体第一行就自增计数，恒为 0）；
+2. 运行时 TaCZ jar 的方法签名经 javap 核对：`protected static EntityKineticBullet$EntityResult getHitResult(Projectile, Entity, Vec3, Vec3)`，与注入描述符**逐字一致**；
+3. 去掉 `@Pseudo` → 编译失败 `Unable to locate obfuscation mapping for @Inject target getHitResult`（模组方法无 SRG 映射，必须保留 `@Pseudo`）；
+4. 恢复 `@Pseudo` + `@Inject(remap = false)` → 编译通过、TaCZ 正常加载、无任何 mixin 报错，**计数仍为 0**。
+
+即：`@Pseudo` + `modRuntimeOnly` 组合下该 mixin 不被应用，与描述符无关。
+
+**下一步（按顺序）**：
+1. `-Dmixin.debug.verbose=true` 跑一次，确认 `TaczEntityUtilMixin` 是否出现在 applied 列表；
+2. 改用项目已有的 `MixinTweaker` 插件在检测到 TaCZ 时**条件注册**该 mixin（不要依赖 `@Pseudo`）；
+3. 或改用 TaCZ 公开 API/事件，绕开内部方法。
+
+**已验证可用**：原版投射物（`ProjectileUtilMixin`）与 LR 投掷物（`LrThrowableItemEntityMixin`）的接管均正常。
+
+**自检基线**：48 PASS / 3 FAIL，三条 FAIL 全部指向 TaCZ 窄相位未生效
+（`TaCZ 静止玩家：中心射线不被误删`、`TaCZ 头顶上沿：形状必须命中`、`TaCZ 移动玩家：原 AABB 窄相不被静止守卫误删`）。
+
+### 问题 1 · 动作不同步 —— 未开始
+
+现象是"停止后别人反而开始跑"，属于动作状态机与位移状态错位/过期重放。
+入口建议：`ServerDrivenPlayerPropertiesTracker`、roaming 快照、`walkAnimation` 采样时机。
+需要能起客户端的环境做双端观察，本机无法验证。

@@ -18,6 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.Iterator;
+import java.util.List;
 
 /**
  * TaCZ 枪弹的窄相位：用逐骨骼形状**替换** AABB 判定。
@@ -54,7 +56,7 @@ public class TaczEntityUtilMixin {
             // 早先为了"卧姿腿扫不到"把这里改成 new AABB(start,end)——那是错的：
             // 它会把 TaCZ 候选集之外的玩家拉进来，等于在别的模组的候选契约之外新增命中。
             // 真正的原因是夹具把枪口放在 3 格外、目标整段落在候选盒外，换了夹具就对了。
-            AABB box = projectile.getBoundingBox().expandTowards(end.subtract(start)).inflate(1.0);
+            AABB box = kinetic$candidateBox(projectile);
 
             boolean probe = HitShapeProbe.enabled;
             Entity probeEntity = null;
@@ -102,7 +104,8 @@ public class TaczEntityUtilMixin {
             if (probe) {
                 HitShapeProbe.lastCandidateCount++;
             }
-            for (Entity candidate : projectile.level().getEntities(projectile, box,
+            // getEntitiesOfClass(Player)：先按类型剪枝，非玩家不进谓词（比 getEntities+e->true 便宜）。
+            for (Entity candidate : projectile.level().getEntitiesOfClass(Player.class, box,
                     e -> kinetic$canHit(projectile, e))) {
                 if (!(candidate instanceof Player player)) {
                     continue;
@@ -143,6 +146,94 @@ public class TaczEntityUtilMixin {
             // 藏了起来（表现为"什么都没发生"）。Error 必须抛出去。
             HitShapeProbe.lastError = t.toString();
         }
+    }
+
+    /**
+     * 多目标路径（`pierce > 1 && !explosion` 的穿透枪走这条）。
+     *
+     * <p>TaCZ 返回的是 {@code ArrayList<EntityResult>}，语义是"这一发会依次结算这些目标"。
+     * 我们做两件事，与单目标路径同构：
+     * <ul>
+     *   <li>否决：表里已有的玩家、静止、形状打不到 → 从表里删掉；</li>
+     *   <li>补命中：在**同一个候选盒**里找形状能打到、但表里没有的玩家 → 追加。</li>
+     * </ul>
+     * 追加项放在表尾：TaCZ 按表序结算伤害并递减 pierce，放末尾等于"最后才打到他"，
+     * 比乱序插入安全（顺序语义未在 TaCZ 侧文档化，不做重排序）。
+     */
+    @Inject(method = "findEntitiesOnPath", at = @At("TAIL"), cancellable = true, require = 0, remap = false)
+    private static void kinetic$shapePhaseMulti(Projectile projectile, Vec3 start, Vec3 end,
+                                                CallbackInfoReturnable<List<?>> cir) {
+        if (HitShapeToggle.disabled) {
+            return;
+        }
+        try {
+            List<?> results = cir.getReturnValue();
+            if (results == null) {
+                return;
+            }
+            boolean probe = HitShapeProbe.enabled;
+            // 否决
+            for (Iterator<?> it = results.iterator(); it.hasNext(); ) {
+                Entity entity = kinetic$entityOf(it.next());
+                if (!(entity instanceof Player player)
+                        || ProjectilePlayerHitQuery.supportedPose(player)
+                                == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED
+                        || !kinetic$stationary(player)) {
+                    continue;
+                }
+                if (kinetic$shapeHit(player, start, end) == null) {
+                    it.remove();
+                }
+            }
+            // 补命中
+            java.util.Set<Entity> present = new java.util.HashSet<>();
+            for (Object result : results) {
+                present.add(kinetic$entityOf(result));
+            }
+            List<Object> additions = new java.util.ArrayList<>();
+            for (Player player : projectile.level().getEntitiesOfClass(Player.class,
+                    kinetic$candidateBox(projectile), e -> kinetic$canHit(projectile, e))) {
+                if (present.contains(player)
+                        || ProjectilePlayerHitQuery.supportedPose(player)
+                                == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+                    continue;
+                }
+                HitRig rig = kinetic$shapeHit(player, start, end);
+                if (rig == null) {
+                    continue;
+                }
+                Constructor<?> ctor = kinetic$constructor();
+                if (ctor == null) {
+                    break;
+                }
+                additions.add(ctor.newInstance(player,
+                        ProjectilePlayerHitQuery.worldHit(start, end, rig.hitFraction()),
+                        rig.hitPart() == HitPart.HEAD));
+            }
+            if (!additions.isEmpty()) {
+                @SuppressWarnings("unchecked")
+                List<Object> mutable = (List<Object>) results;
+                mutable.addAll(additions);
+            }
+            if (probe) {
+                HitShapeProbe.lastBranch = "multi/kept=" + results.size()
+                        + "/added=" + additions.size();
+            }
+        } catch (Exception t) {
+            HitShapeProbe.lastError = t.toString();
+        }
+    }
+
+    /** TaCZ 的候选盒：`bullet.getBoundingBox().expandTowards(delta).inflate(1.0)`（字节码核对过）。 */
+    private static AABB kinetic$candidateBox(Projectile projectile) {
+        return projectile.getBoundingBox()
+                .expandTowards(projectile.getDeltaMovement()).inflate(1.0);
+    }
+
+    /** 形状窄相；姿态不支持时返回 null（调用方需先判 supportedPose）。 */
+    private static HitRig kinetic$shapeHit(Player player, Vec3 start, Vec3 end) {
+        return ProjectilePlayerHitQuery.raycastPlayer(player,
+                ProjectilePlayerHitQuery.supportedPose(player), start, end, 0.0, false);
     }
 
     /**

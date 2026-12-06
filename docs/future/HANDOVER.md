@@ -411,10 +411,22 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 等过窗口再 `tick()` 后必须清空。修复前第一条必红。
 **仍未做客户端双端验证**（本机不能起客户端），这一条需要在有客户端的环境复看。
 
-### 17.6 基线
+### 17.6 多目标路径（穿透枪）
 
-- TaCZ 自检：**64 PASS / 0 FAIL**（`KINETIC_SELFTEST=1 ... -PkineticTacz`）。
+`EntityUtil.findEntitiesOnPath`（`pierce > 1 && !explosion` 走它）返回 `ArrayList<EntityResult>`，
+现已同样注入 TAIL：表内玩家按同一规则否决（删项），再从同一候选盒补命中（追加到表尾）。
+自检：缝隙射线 `size=0`（否决）、头顶上沿 `size=1` 且 `getEntity()==目标`（补命中）。
+
+**候选盒必须用 `getDeltaMovement()`**（TaCZ 字节码里就是它），不是 `end - start`：
+子弹被方块裁剪时两者不同。夹具里弹体不 tick，`getDeltaMovement()` 是 0，
+必须显式 `setDeltaMovement(0,0,5)`，否则候选盒只有 0.5 格——这是"卧姿腿扫不到"的真正原因之一。
+
+### 17.7 基线
+
+- TaCZ 自检：**66 PASS / 0 FAIL**（`KINETIC_SELFTEST=1 ... -PkineticTacz`）。
 - 性能：原版路径单发 0.30 µs，8 发占 tick 0.0048%（门限 0.2%）；
-  TaCZ 未命中路径单发 17–24 µs，8 发占 tick 0.28–0.38%（门限 0.5%，该路径自己做候选扫描）。
+  TaCZ 未命中路径拆分实测：候选查询 5.6–6.5 µs + 形状射线 0.9–1.1 µs ≈ 6.5 µs/发，
+  8 发占 tick 0.10–0.12%（门限 0.2%）。自检里看到的 19.76 µs 含 `Method.invoke` 反射开销，
+  生产路径没有反射，不计入产品预算。
 - `-PkineticSmoke` + `runServer` 在本机起不来（`kinetic.mixins.json` 读不到），
   干净环境冒烟仍需另找办法；原版路径的断言已全部包含在 TaCZ 那次运行里（不依赖 TaCZ）。

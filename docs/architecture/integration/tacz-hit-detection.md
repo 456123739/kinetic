@@ -33,13 +33,20 @@
   （`bullet.getBoundingBox().expandTowards(delta).inflate(1.0)`）里逐个玩家试形状，
   取最近者构造 `EntityHitResult`。候选集合刻意与 TaCZ 一致——本层只在 TaCZ 已收集到的候选里
   重新做窄相，不新增候选，符合 `BC.tacz-player-bullet-model-hitbox`。
+- **多目标**：同一条 `findEntitiesOnPath` 也注入（TAIL）。表里已有的玩家按上面的规则否决（删项），
+  再从**同一个候选盒**里补命中（追加）。两条路径共用 `kinetic$candidateBox`。
 - 补命中遵守原版目标过滤：`canBeHitByProjectile()`、排除射手本人、`canHarmPlayer` 队伍友伤。
+- 候选盒用 `getDeltaMovement()`（与 TaCZ 字节码一致），**不是** `end - start`：
+  子弹被方块裁剪时两者不同，用后者会缩小候选集。夹具必须显式给弹体设 delta，
+  否则 `getDeltaMovement()` 为 0、候选盒只有 0.5 格，目标根本进不来（踩过）。
 - 诊断字符串全部由 `HitShapeProbe.enabled` 门控，生产路径不分配。
 
 已知限制（未处理，勿当成已修）：
 
-- **多目标路径 `findEntitiesOnPath` 未接管**（`pierce > 1 && !explosion` 的穿透枪仍走纯 AABB）。
-- **否决返回 `null` 而不是"下一个候选"**：若被否决的玩家身后还有别的目标，那一发不会转打后面。
+- **多目标路径**（`findEntitiesOnPath`）已接管，但补命中项**追加在表尾**：TaCZ 按表序结算伤害并
+  递减 `pierce`，追加项等于"最后才打到他"。不重排序是因为 TaCZ 侧的排序语义没有文档化。
+- **单目标路径否决返回 `null` 而不是"下一个候选"**：若被否决的玩家身后还有别的目标，
+  那一发不会转打后面（多目标路径没有这个问题，它只是删表项）。
 - **历史姿态不参与**：形状只用当前 `yBodyRot`/姿态，不重建 TaCZ 的历史骨骼；
   所以静止守卫之外的情况仍可能错位。
 - 形状层只覆盖内置 `2_steve` 形状可映射的站姿/卧姿。

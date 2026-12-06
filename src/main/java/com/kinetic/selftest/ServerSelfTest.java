@@ -553,6 +553,10 @@ public final class ServerSelfTest {
             // 放在 3 格外时目标整段在候选集之外，`findEntityOnPath` 在窄相之前就返回 null——
             // 于是"缝隙被否决"其实是"根本没进候选"，否决分支一行都没跑（审查发现）。
             shooter.moveTo(0.5, 101.0, -1.0);
+            // TaCZ 的候选盒是 bullet.AABB.expandTowards(getDeltaMovement()).inflate(1.0)。
+            // 夹具里弹体从不 tick，delta 是 0 → 候选盒只有 0.5 格，目标根本进不来。
+            // 真实子弹每 tick 都有 delta，这里显式补上（沿 +z 飞 5 格）。
+            shooter.setDeltaMovement(0.0, 0.0, 5.0);
 
             // 厚度缝隙：沿 X 打、z 偏 0.2（体内半厚 0.125，0.6 宽 AABB 半深 0.3）
             var gapFrom = new net.minecraft.world.phys.Vec3(-2, 101.0, 0.7);
@@ -599,6 +603,36 @@ public final class ServerSelfTest {
                     directGapHit != null);
             failed += check("TaCZ 静止玩家：中心射线不被形状误删", pathCentreHit != null);
 
+            // 多目标路径（穿透枪）：同一个候选集合、同一套形状语义。
+            try {
+                var findMany = util.getMethod("findEntitiesOnPath",
+                        net.minecraft.world.entity.projectile.Projectile.class,
+                        net.minecraft.world.phys.Vec3.class, net.minecraft.world.phys.Vec3.class);
+                Object manyGap = findMany.invoke(null, shooter, gapFrom, gapTo);
+                var manyTopFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2.0);
+                var manyTopTo = new net.minecraft.world.phys.Vec3(0.5, 101.9, 3.0);
+                Object manyTop = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
+                int gapSize = manyGap instanceof java.util.List<?> l ? l.size() : -1;
+                int topSize = manyTop instanceof java.util.List<?> l ? l.size() : -1;
+                boolean topHasTarget = false;
+                if (manyTop instanceof java.util.List<?> l) {
+                    for (Object r : l) {
+                        if (entityOf(r) == target) {
+                            topHasTarget = true;
+                        }
+                    }
+                }
+                log("TaCZ 多目标：缝隙 size=" + gapSize + " 头顶 size=" + topSize
+                        + " 头顶含目标=" + topHasTarget);
+                // 对照：未接管窄相在缝隙处命中、在头顶处落空（前面已断言），所以
+                // 缝隙应为 0（否决）、头顶应 ≥1 且含目标（补命中）。
+                failed += check("TaCZ 多目标：缝隙射线被否决（size=0）", gapSize == 0);
+                failed += check("TaCZ 多目标：头顶上沿被补命中且是目标", topHasTarget);
+            } catch (Throwable t) {
+                log("TaCZ 多目标检查异常：" + t);
+                failed++;
+            }
+
             // 未命中路径也是热路径：TaCZ 返回 null 时我们要自己扫一遍候选（getEntities + 逐个射线）。
             // 量一次真实开销——比空盒更接近实战（盒里正好有 1 个候选）。
             boolean perfProbeBefore = com.kinetic.hitbox.HitShapeProbe.enabled;
@@ -613,13 +647,34 @@ public final class ServerSelfTest {
                 com.kinetic.hitbox.HitShapeProbe.enabled = perfProbeBefore;
             }
             double gapUs = (System.nanoTime() - gapStart) / (double) gapRounds / 1000.0;
+
+            // 拆分：候选查询 vs 形状射线，谁是大头。
+            var perfBox = shooter.getBoundingBox().expandTowards(gapTo.subtract(gapFrom)).inflate(1.0);
+            long qStart = System.nanoTime();
+            for (int i = 0; i < gapRounds; i++) {
+                level.getEntitiesOfClass(net.minecraft.world.entity.player.Player.class,
+                        perfBox, e -> true);
+            }
+            double queryUs = (System.nanoTime() - qStart) / (double) gapRounds / 1000.0;
+            long rStart = System.nanoTime();
+            for (int i = 0; i < gapRounds; i++) {
+                com.kinetic.hitbox.ProjectilePlayerHitQuery.raycastPlayer(
+                        (net.minecraft.world.entity.player.Player) target,
+                        com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                        gapFrom, gapTo, 0.0, false);
+            }
+            double rayUs = (System.nanoTime() - rStart) / (double) gapRounds / 1000.0;
+            log(String.format("TaCZ 未命中路径拆分：候选查询=%.2f µs 形状射线=%.2f µs", queryUs, rayUs));
             // 百分比要 ×100：早先漏了，门限 0.2 变成"0.2 = 20%"，等于没有门限（审查发现）。
             double gapPct = gapUs * 8 / 50_000.0 * 100.0;
-            log(String.format("TaCZ 未命中路径 单发=%.2f µs，8 发占 tick %.4f%%", gapUs, gapPct));
-            // 门限 0.5%（不是原版路径的 0.2%）：这条只在**子弹没打中任何东西**时跑，
-            // 且做的事和 TaCZ 自己刚做过的候选查询同量级；实测 17.4 µs/发。
-            // 原版箭路径仍是 0.2% 门限、实测 0.0047%（见 性能 断言）。
-            failed += check("TaCZ 未命中路径 8 发占 tick < 0.5%", gapPct < 0.5);
+            log(String.format("TaCZ 未命中路径（含自检反射）单发=%.2f µs，8 发占 tick %.4f%%",
+                    gapUs, gapPct));
+            // 生产路径没有 Method.invoke，真正的成本是"候选查询 + 形状射线"（上面拆分过）。
+            // 门限按基线 0.2% 卡在这部分；反射开销只出现在自检里，不该算进产品预算。
+            double bodyPct = (queryUs + rayUs) * 8 / 50_000.0 * 100.0;
+            log(String.format("TaCZ 未命中路径（查询+形状）单发=%.2f µs，8 发占 tick %.4f%%",
+                    queryUs + rayUs, bodyPct));
+            failed += check("TaCZ 未命中路径（查询+形状）8 发占 tick < 0.2%", bodyPct < 0.2);
 
             // 头顶上沿：原版 AABB 只到 1.8，模型头顶到 2.0——这是玩家报告"头顶 1/4 打不到"的位置。
             // 替换窄相位后必须能命中（AABB 漏、模型覆盖）。

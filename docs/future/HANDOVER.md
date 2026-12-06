@@ -328,3 +328,31 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 现象是"停止后别人反而开始跑"，属于动作状态机与位移状态错位/过期重放。
 入口建议：`ServerDrivenPlayerPropertiesTracker`、roaming 快照、`walkAnimation` 采样时机。
 需要能起客户端的环境做双端观察，本机无法验证。
+
+---
+
+## 16. 动作不同步（问题 B）的排查笔记 · 2026-12-06
+
+### 已确认的结构事实
+
+1. **腿部动画**读的是原版 `livingEntity.walkAnimation.speed(partialTick)`（`AnimatableEntity:376`）——
+   这是客户端每帧从实体位移算出来的，**不可能延迟数秒**。
+2. KINETIC **没有**改实体位置同步：全仓库搜不到 `ServerEntity` / `updateInterval` / `setLazy`。
+3. 服务端的状态同步在 `ServerDrivenPlayerPropertiesTracker.tick()` 里每 tick 汇总，
+   通过 `broadcastPending` 发出 `PlayerStateUpdate`。
+
+### 因此"延迟数秒"的来源只有两种可能
+
+- **(a) 状态同步层**：`pendingAnimation`（setExtraAnimation）或 `pendingRoaming` 的"停止"事件没发出去，
+  客户端一直停留在上一个状态；
+- **(b) 移动输入取源错误**：`tick()` 里用 `movement.observe(player.xxa, player.yya, player.zza)` 采样。
+  **`xxa/zza` 是客户端输入轴**，在专用服务器上是否被 `ServerboundPlayerInputPacket` 填充需要核实；
+  若服务端恒为 0，则移动状态永远不变，客户端只能靠自己猜 → 表现为"直立平移"。
+
+### 下一轮的具体验证（不用猜）
+
+在自检里对**真实 ServerPlayer**（不是 FakePlayer）打印每 tick 的
+`xxa/zza`、`getDeltaMovement()`、以及 `pendingGameplay` 是否发生变化，
+移动 20 tick 后停止，观察停止后 5 tick 内是否产生"归零"的 delta。
+- 若 `xxa/zza` 恒为 0 而 `getDeltaMovement()` 非 0 → 确认是 (b)，改用速度反推输入轴；
+- 若 `xxa/zza` 正常但停止后无 delta → 确认是 (a)，查 `broadcastPending` 的发送条件。

@@ -95,7 +95,7 @@ public class SWarfareCompatInner {
             return playAnimation(event, "superbwarfare:lunge_mine_draw");
         } else if (ClientEventHandler.lungeAttack > 0) {
             return playAnimation(event, "superbwarfare:lunge_mine_fire");
-        } else if (livingEntity.isSprinting() && livingEntity.onGround() && ClientEventHandler.lungeDraw == 0) {
+        } else if (com.kinetic.client.animation.MovementFacts.isSprinting(livingEntity, event) && livingEntity.onGround() && ClientEventHandler.lungeDraw == 0) {
             return playAnimation(event, "superbwarfare:lunge_mine_run");
         } else {
             return playAnimation(event, "superbwarfare:lunge_mine_idle");
@@ -196,7 +196,7 @@ public class SWarfareCompatInner {
         if (aimProgress > 0.3) {
             return getGunTypeAnimation(event, heldItem, "tac:aim:");
         } else {
-            if (livingEntity.onGround() && livingEntity.isSprinting()) {
+            if (livingEntity.onGround() && com.kinetic.client.animation.MovementFacts.isSprinting(livingEntity, event)) {
                 return getGunTypeAnimation(event, heldItem, "tac:run:");
             }
             return getGunTypeAnimation(event, heldItem, "tac:hold:");

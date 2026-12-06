@@ -229,7 +229,8 @@ class TacCompatInner {
         if (aimProgress > 0) {
             return getGunTypeAnimation(event, weaponType, "tac:aim:");
         } else {
-            if (livingEntity.onGround() && livingEntity.isSprinting()) {
+            if (livingEntity.onGround() && com.kinetic.client.animation.MovementFacts
+                    .isSprinting(livingEntity, event)) {
                 return getGunTypeAnimation(event, weaponType, "tac:run:");
             }
             return getGunTypeAnimation(event, weaponType, "tac:hold:");

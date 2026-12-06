@@ -464,3 +464,46 @@ KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
   生产路径没有反射，不计入产品预算。
 - `-PkineticSmoke` + `runServer` 在本机起不来（`kinetic.mixins.json` 读不到），
   干净环境冒烟仍需另找办法；原版路径的断言已全部包含在 TaCZ 那次运行里（不依赖 TaCZ）。
+
+---
+
+## 18. 远端"原地跑步"（疾跑后松开前进键）· 2026-12-06
+
+现象：A 疾跑时松开 W，A 自己看到静止，别人看到原地跑步动画。
+
+### 根因
+
+远端玩家的"在跑"判据取错了来源：
+
+1. `MovementAnimationState.update()` 用 `player.getDeltaMovement().horizontalDistanceSqr()`。
+   **远端实体的 `getDeltaMovement()` 不是位移**：客户端只在收到运动包时改它，玩家停下后不再发包，
+   它要么恒为 0、要么停在旧值上按 `LivingEntity.tick()` 的 `scale(0.98)` 缓慢衰减。
+   于是"已经站住"这件事传不到动画状态机，疾跑闸门（进入 0.0144 / 退出 0.01）一直不释放。
+2. 持枪（TaCZ/SWarfare）分支直接读 `livingEntity.isSprinting()`——同样依赖同步来的状态，
+   和位移不同步时就会出现"腿在跑、人不动"。
+
+本地玩家两条都正常（自己的 delta 与输入都是权威值），所以只有别人看到错。
+
+### 修法
+
+- `MovementAnimationState.update()` 改为用**逐 tick 真实位移** `(x-x₀, z-z₀)` 计算速度，
+  和 `walkAnimation` 用的是同一个量；停下当 tick 就归零。新增包内接缝
+  `updateFromPosition(onGround, inWater, x, z, tick)`，单测只喂数字。
+- 新增 `MovementFacts.isSprinting(entity, event)`：**远端玩家**改读测量值，本地玩家仍读
+  `isSprinting()`（与 `AnimationRegister` 里 `fly` 规则的本地/远端分流一致）。
+  TaCZ 与 SWarfare 两条持枪动画分支都改用它。
+
+### 证据
+
+- 单测 `MovementAnimationStateSprintTest`（5 条）：
+  停止位置当 tick 清除疾跑 / 0.1 格每 tick 不算疾跑 / 同一 tick 重复采样不重复计位移 /
+  离地即退出 / `reset()` 清历史不留假疾跑。全量单测 **1013 通过 / 12 跳过 / 0 失败**。
+- 服务端自检无回归：**73 PASS / 0 FAIL**（TaCZ + LR）。
+- **未做视觉验收**：本机不能起客户端，"别人看到的是不是终于停了"仍需双端复看。
+
+### 顺带确认的一个事实（未修，记录）
+
+`ServerboundPlayerInputPacket` 只在**骑乘**时发送（`LocalPlayer.tick()` 的 `isPassenger()` 分支），
+徒步玩家的 `ServerPlayer.xxa/zza` 恒为 0。所以协议里的 `moveX/Y/Z`（Q7）对徒步玩家永远是 0，
+任何依赖 `kinetic.zza` 之类 molang 变量的模型都拿不到输入轴。要修得改成从速度反推，
+本轮未动，避免扩大改动面。

@@ -26,13 +26,42 @@ public final class MovementAnimationState {
 
     private final JumpLatch jumpLatch = new JumpLatch();
     private int lastSampleTick = Integer.MIN_VALUE;
+    private double lastX;
+    private double lastZ;
+    private boolean hasLastPosition;
     private int airTicks;
     private boolean sprinting;
     private JumpStyle jumpStyle = JumpStyle.GENERIC;
 
+    /**
+     * 用**实际位移**而不是 {@code getDeltaMovement()} 判定"在跑"。
+     *
+     * <p>远端玩家（别人看到的你）的 {@code getDeltaMovement()} 不是位移：客户端只在收到
+     * 位移动画包时才会改它，玩家停下后不再发包，它要么是 0、要么停在旧值上按 0.98 慢慢衰减。
+     * 实测后果就是"人已经站住了，别人还看到在原地跑"。而 x/z 的逐 tick 差量对本地和远端
+     * 都是同一份真实位移，和 {@code walkAnimation} 用的是同一个量。
+     */
     public synchronized void update(Player player) {
-        updateSample(player.onGround(), player.isInWater(),
-                player.getDeltaMovement().horizontalDistanceSqr(), player.tickCount);
+        updateFromPosition(player.onGround(), player.isInWater(),
+                player.getX(), player.getZ(), player.tickCount);
+    }
+
+    /** 包内可见的确定性接缝：只吃数字，便于单测。 */
+    synchronized void updateFromPosition(boolean onGround, boolean inWater,
+                                         double x, double z, int tick) {
+        if (lastSampleTick == tick) {
+            return;
+        }
+        double speedSqr = 0.0;
+        if (hasLastPosition) {
+            double dx = x - lastX;
+            double dz = z - lastZ;
+            speedSqr = dx * dx + dz * dz;
+        }
+        lastX = x;
+        lastZ = z;
+        hasLastPosition = true;
+        updateSample(onGround, inWater, speedSqr, tick);
     }
 
     /** Package-private seam for deterministic lifecycle tests and non-Minecraft sampling hosts. */
@@ -68,6 +97,9 @@ public final class MovementAnimationState {
     public synchronized void reset() {
         jumpLatch.reset();
         lastSampleTick = Integer.MIN_VALUE;
+        lastX = 0.0;
+        lastZ = 0.0;
+        hasLastPosition = false;
         airTicks = 0;
         sprinting = false;
         jumpStyle = JumpStyle.GENERIC;

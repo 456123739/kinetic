@@ -71,9 +71,11 @@ public class CustomPlayerCapeLayer extends GeoLayerRenderer<CustomPlayerEntity> 
         }
         ResourceLocation animated = QuickSkinCompat.capeFrame(clientPlayer);
         ResourceLocation texture = animated != null ? animated : clientPlayer.getCloakTextureLocation();
+        // Quick Skin 的披风可能是半透明的，用它的渲染类型；否则用**不剔除背面**的裁切类型：
+        // 上面那次 y 镜像会反转面朝向，entitySolid 会把外表面剔掉、只剩下内表面。
         RenderType renderType = QuickSkinCompat.capeRenderType(texture);
         VertexConsumer vertexConsumer = buffer.getBuffer(
-                renderType != null ? renderType : RenderType.entitySolid(texture));
+                renderType != null ? renderType : RenderType.entityCutoutNoCull(texture));
         CapeSwing.Angles angles = CapeSwing.compute(
                 renderData.partialTicks,
                 clientPlayer.xCloakO, clientPlayer.xCloak, clientPlayer.xo, clientPlayer.getX(),
@@ -84,6 +86,12 @@ public class CustomPlayerCapeLayer extends GeoLayerRenderer<CustomPlayerEntity> 
                 clientPlayer.walkDistO, clientPlayer.walkDist,
                 clientPlayer.isCrouching());
         renderData.modelState.visitLocatorGroup(PlayerLocator.get().cape, poseStack, pose -> {
+            // 空间换算：原版玩家模型的 y 向下（渲染时整体 scale(-1,-1,1)），自定义模型的 y 向上，
+            // 只有 y 需要翻一次；x/z 与模型同号（判据：两个模型的 RightLeg 都在模型 x=+1.9，
+            // 落到世界都是 -1.9）。少了这一步，披风整块底朝上、摆动方向也反。
+            // 翻 y 是镜像、会反转三角面朝向，所以下面用不剔除背面的渲染类型。
+            pose.translate(0.0F, 0.0F, 0.125F);
+            pose.scale(1.0F, -1.0F, 1.0F);
             pose.mulPose(Axis.XP.rotationDegrees(angles.xRot()));
             pose.mulPose(Axis.ZP.rotationDegrees(angles.zRot()));
             pose.mulPose(Axis.YP.rotationDegrees(angles.yRot()));

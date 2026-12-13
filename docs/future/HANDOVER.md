@@ -554,11 +554,23 @@ KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
   另外尊重 Quick Skin 的饰品可见性规则（`AccessoryCapeVisibility.rule().allows`）。
 - **摆动**：`CapeSwing`，逐项照抄原版公式（竖直 `clamp(dy*10, -6, 32)`、前向 `clamp(...,0,150)`、
   侧向 `clamp(...,-20,20)`、步行正弦、蹲伏 +25、基础 6°、yaw `180 - f3/2`）。
-- **位置**：模型 `cape` 骨骼 pivot `[0, 24, 2]`（两肩之间、身后 0.125 格），加原版 `cloak` 部件自带的
-  `(0,0,2)` 偏移，合计与原版一致的身后 0.25 格；尺寸用原版 `PlayerModel.renderCloak`（不缩放）。
+- **位置与朝向**：模型 `cape` 骨骼 pivot `[0, 24, 2]`（两肩之间、身后 0.125 格），加原版 `cloak` 部件
+  自带的 `(0,0,2)` 偏移，合计与原版一致的身后 0.25 格；尺寸用原版 `PlayerModel.renderCloak`（不缩放）。
+- **空间换算（第一版漏了，实机报"底朝上 + 摆动反向"）**：原版玩家模型 y 向下、渲染时整体
+  `scale(-1,-1,1)`；自定义模型 y 向上，**x/z 与模型同号**（判据：两个模型的 RightLeg 都在模型
+  `x=+1.9`，落到世界都是 `-1.9`）。所以只需要 `pose.scale(1,-1,1)` 再套原版三个旋转，
+  x 不能再翻——一开始按 `RotZ(180)`（x、y 同时翻）推过，是错的。
+  镜像会反转三角面朝向，因此渲染类型从不裁剪的 `entityCutoutNoCull` 走
+  （`entitySolid` 会把外表面剔掉、只剩内表面）。
 
 证据：`CapeSwingTest`（8 条，期望值是按原版公式手算的常数）、`CapeBonePositionTest`（2 条，锁
 `cape` 骨骼的数字）、`QuickSkinCompatIsolationTest` 仍绿（门面里不出现 `com.quickskin`）。
+
+**几何复核（本轮新增，无需客户端）**：`analysis/cape_geometry_check.py` 把原版 cloak 盒的八个角按
+"原版参考 / 当前实现 / 修复后"三种映射同时算一遍并渲染成对照图。修复前下边缘 y=**+16**（在两肩之上，
+即底朝上）、z 只有 1..2 单位（陷在身体里）；修复后下边缘 y=**-16**、z=3..4 单位，四角标记与
+"原版参考"面板逐点一致。同目录的 `analysis/cape_test_texture.png` 是四象限异色的不对称披风，
+用于进游戏肉眼确认（蓝=外面，红=贴身面，左上白点用来判上下）。
 
 **未验收**：本机不能起客户端，披风的最终像素位置（尤其与躯干俯仰的相对关系）没有实机看过；
 Quick Skin 的**动画**披风只做了反射接线，没有验证帧序列。原版披风不随躯干俯仰，这里的披风挂在

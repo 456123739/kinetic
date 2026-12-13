@@ -16,8 +16,13 @@
   `MovementRidingTest` 与三条服务端断言锁住这条时序。**双端观感仍未实机确认。**
 - 披风已由 `CustomPlayerCapeLayer` 覆盖：贴图走 `AbstractClientPlayer#getCloakTextureLocation()`（原版与
   Quick Skin 共用这条方法），摆动按原版 `CapeLayer` 公式（`CapeSwing`），位置在模型 `cape` 骨骼
-  `[0,24,2]` + 原版 `cloak` 部件偏移。**未实机看过的部分**：最终像素位置、与躯干俯仰的关系
-  （这里随 `UpperBody`，原版不随）、Quick Skin 动画披风的帧序列。
+  `[0,24,2]` + 原版 `cloak` 部件偏移。
+- 第一版跑漏了**空间换算**：原版模型 y 向下、自定义模型 y 向上，缺 `scale(1,-1,1)` 时披风底朝上、
+  摆动方向也反（实机报障）。x/z 不需要翻（两个模型的 RightLeg 都在模型 `x=+1.9`、都落到世界 `-1.9`）；
+  镜像会反转面朝向，所以渲染类型用不裁剪的 `entityCutoutNoCull`。几何复核见
+  `analysis/cape_geometry_check.py`（三面板对照图）与 `analysis/cape_test_texture.png`（不对称测试披风）。
+  **仍未实机看过的部分**：最终像素位置、与躯干俯仰的关系（这里随 `UpperBody`，原版不随）、
+  Quick Skin 动画披风的帧序列。
 
 ## 求值与语义
 

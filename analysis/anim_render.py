@@ -660,7 +660,7 @@ def union_bounds(bounds_list):
 
 def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=180.0, pitch=14.0,
                 zoom=1.0, bg=(24, 26, 30), show_ground=True, extra_boxes=(), texture=None,
-                bounds=None):
+                bounds=None, extra_textured_quads=()):
     """把模型在给定姿态下渲染成 (w,h,RGB bytes)。extra_boxes: [(matrix, size, color)] 附加盒体。
 
     朝向约定（已由模型数据验证，勿凭直觉）：Head cube 的 north 面 UV 为 (8,8)（皮肤的脸部区域），
@@ -690,8 +690,10 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
                 if texture is not None and uvbase and uvsize:
                     frac = FACE_UV_FRACTIONS[face]
                     uvs = [(uvbase[0] + f[0] * uvsize[0], uvbase[1] + f[1] * uvsize[1]) for f in frac]
-                tris.append((wp[0], wp[1], wp[2], color, normal, (uvs[0], uvs[1], uvs[2]) if uvs else None))
-                tris.append((wp[0], wp[2], wp[3], color, normal, (uvs[0], uvs[2], uvs[3]) if uvs else None))
+                tris.append((wp[0], wp[1], wp[2], color, normal,
+                             (uvs[0], uvs[1], uvs[2]) if uvs else None, None))
+                tris.append((wp[0], wp[2], wp[3], color, normal,
+                             (uvs[0], uvs[2], uvs[3]) if uvs else None, None))
     for matrix, box, color in extra_boxes:
         ox, oy, oz, sx, sy, sz = box
         cube = {"origin": [ox, oy, oz], "size": [sx, sy, sz]}
@@ -701,8 +703,19 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
             normal = mat_apply_dir(matrix, FACE_NORMALS[face])
             ln = math.sqrt(sum(c * c for c in normal)) or 1.0
             normal = tuple(c / ln for c in normal)
-            tris.append((wp[0], wp[1], wp[2], color, normal, None))
-            tris.append((wp[0], wp[2], wp[3], color, normal, None))
+            tris.append((wp[0], wp[1], wp[2], color, normal, None, None))
+            tris.append((wp[0], wp[2], wp[3], color, normal, None, None))
+
+    for pts, uvs, normal, quad_tex in extra_textured_quads:
+        wp = list(pts)
+        all_pts.extend(wp)
+        n = normal
+        ln = math.sqrt(sum(c * c for c in n)) or 1.0
+        n = tuple(c / ln for c in n)
+        tris.append((wp[0], wp[1], wp[2], (255, 255, 255), n,
+                     (uvs[0], uvs[1], uvs[2]), quad_tex))
+        tris.append((wp[0], wp[2], wp[3], (255, 255, 255), n,
+                     (uvs[0], uvs[2], uvs[3]), quad_tex))
 
     if not all_pts:
         return bytes(size * size * 3), size, size
@@ -737,13 +750,16 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         return (W / 2 + cx * focal / cz, H / 2 - cy * focal / cz, cz)
 
     light = normalize((0.45, 0.8, 0.5))
-    for (a, b, c, color, normal, uvs) in tris:
+    for tri in tris:
+        a, b, c, color, normal, uvs = tri[0], tri[1], tri[2], tri[3], tri[4], tri[5]
+        tri_tex = tri[6] if len(tri) > 6 else None
         pa, pb, pc = project(a), project(b), project(c)
         if pa is None or pb is None or pc is None:
             continue
         lam = max(0.0, dot(normal, light)) * 0.65 + 0.42
-        if texture is not None and uvs is not None:
-            fill_triangle_textured(canvas, pa, pb, pc, uvs, texture, lam)
+        active_tex = tri_tex if tri_tex is not None else texture
+        if active_tex is not None and uvs is not None:
+            fill_triangle_textured(canvas, pa, pb, pc, uvs, active_tex, lam)
         else:
             rgb = tuple(min(255, int(ch * lam)) for ch in color)
             fill_triangle(canvas, pa, pb, pc, rgb)

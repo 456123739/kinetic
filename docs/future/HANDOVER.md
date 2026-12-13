@@ -572,6 +572,12 @@ KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
 "原版参考"面板逐点一致。同目录的 `analysis/cape_test_texture.png` 是四象限异色的不对称披风，
 用于进游戏肉眼确认（蓝=外面，红=贴身面，左上白点用来判上下）。
 
+**离线整模预览**：`analysis/cape_preview.py` 把"玩家模型 + 披风"一起渲染出来（复用
+`analysis/anim_render.py` 的软光栅），披风几何/UV 按 `ModelPart.Cube`+`Polygon` 的公式逐面复算，
+变换链与 Java 端逐项一致。产物：`analysis/cape_preview.png`（背面静止 / 背面摆动 55° / 左侧 / 正面）、
+`analysis/cape_preview_back.png`（放大背面：白点在**上**、四象限顺序与贴图一致 = 没上下颠倒、没左右镜像）、
+`analysis/cape_preview_swing.png`（侧视静止 vs 55°：披风朝**身后**抬起 = 摆动方向正确）。
+
 **未验收**：本机不能起客户端，披风的最终像素位置（尤其与躯干俯仰的相对关系）没有实机看过；
 Quick Skin 的**动画**披风只做了反射接线，没有验证帧序列。原版披风不随躯干俯仰，这里的披风挂在
 `UpperBody` 子骨骼上，会随躯干一起低头——这是有意选择（避免披风穿进后背），需要视觉确认。

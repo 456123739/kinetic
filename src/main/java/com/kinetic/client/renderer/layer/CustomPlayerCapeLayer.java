@@ -46,8 +46,8 @@ public class CustomPlayerCapeLayer extends GeoLayerRenderer<CustomPlayerEntity> 
     private static final float CAPE_HALF_WIDTH = 5.0F;
     private static final float CAPE_HEIGHT = 16.0F;
     /** 内/外两张面相对披风骨骼的 z（单位）：内 0.5、外 1.5 → 世界 2.5/16 与 3.5/16。 */
-    private static final float INNER_Z = 4.0F;
-    private static final float OUTER_Z = 5.0F;
+    private static final float INNER_Z = 2.9F;
+    private static final float OUTER_Z = 3.9F;
     /**
      * 贴图区域（64×32 的原版披风图）。**外层用 u 1..11、内层用 u 12..22**：
      * 实机截图反证——按原版 south(12..22) 当外表面时，玩家看到的是纯色面、图案留在了贴身侧；

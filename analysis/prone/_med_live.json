@@ -1,0 +1,30 @@
+{
+ "base": "shared.json",
+ "duration": 1.55,
+ "loop": "LOOP",
+ "bones": {
+  "LeftArm": [
+   110,
+   30,
+   105
+  ],
+  "LeftForeArm": [
+   0,
+   0,
+   -60
+  ],
+  "RightArm": [
+   27,
+   -10,
+   -56
+  ],
+  "RightForeArm": [
+   0,
+   0,
+   -37
+  ]
+ },
+ "live": [
+  "use_mainhand:medical@0.62"
+ ]
+}

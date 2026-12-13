@@ -1,0 +1,27 @@
+{
+ "base": "shared.json",
+ "duration": 1.2,
+ "loop": "HOLD_ON_LAST_FRAME",
+ "bones": {
+  "RightArm": [
+   110,
+   0,
+   -60
+  ],
+  "RightForeArm": [
+   0,
+   0,
+   -120
+  ],
+  "LeftArm": [
+   63,
+   -31,
+   -63
+  ],
+  "LeftForeArm": [
+   0,
+   0,
+   -150
+  ]
+ }
+}

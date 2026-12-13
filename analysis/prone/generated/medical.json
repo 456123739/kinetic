@@ -1,0 +1,1068 @@
+{
+ "prone:action:medical": {
+  "loop": "LOOP",
+  "bones": {
+   "MAllBody": {
+    "rotation": [
+     0.0,
+     "50.0000*kinetic.prone_roll",
+     0.0
+    ],
+    "position": [
+     0.0,
+     0.0,
+     "(0.6666)*math.pow(kinetic.prone_roll,0.2500)"
+    ]
+   },
+   "LeftLeg": {
+    "rotation": [
+     "kinetic.bone_rot('LeftLeg').x*(1-kinetic.prone_roll)+(-6.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftLeg').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftLeg').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "LeftLowerLeg": {
+    "rotation": [
+     "kinetic.bone_rot('LeftLowerLeg').x*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftLowerLeg').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftLowerLeg').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "LeftFoot": {
+    "rotation": [
+     "kinetic.bone_rot('LeftFoot').x*(1-kinetic.prone_roll)+(6.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftFoot').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftFoot').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "RightLeg": {
+    "rotation": [
+     "kinetic.bone_rot('RightLeg').x*(1-kinetic.prone_roll)+(6.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('RightLeg').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('RightLeg').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "RightLowerLeg": {
+    "rotation": [
+     "kinetic.bone_rot('RightLowerLeg').x*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('RightLowerLeg').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('RightLowerLeg').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "RightFoot": {
+    "rotation": [
+     "kinetic.bone_rot('RightFoot').x*(1-kinetic.prone_roll)+(6.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('RightFoot').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('RightFoot').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "UpBody": {
+    "rotation": [
+     "kinetic.bone_rot('UpBody').x*(1-kinetic.prone_roll)+(3.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('UpBody').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('UpBody').z*(1-kinetic.prone_roll)+(-6.0000)*kinetic.prone_roll"
+    ]
+   },
+   "UpperBody": {
+    "rotation": {
+     "0.0000": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.0360": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.2080)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.0720": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.7040)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1080": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(5.2960)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1440": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(5.7920)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1800": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2167": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.0740)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2533": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.2590)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2900": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.5000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.3267": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.7410)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.3633": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.9260)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4000": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4380": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4760": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5140": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5520": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5900": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.6280": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.6660": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7040": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7420": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7800": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(7.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.8200": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.7920)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.8600": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(6.2960)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9000": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(5.7040)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9400": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(5.2080)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9800": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(5.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0167": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.9260)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0533": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.7410)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0900": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.5000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.1267": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.2590)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.1633": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0740)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2000": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2400": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2800": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.3200": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.3600": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.4000": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.4400": {
+      "post": [
+       "kinetic.bone_rot('UpperBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').y*(1-kinetic.prone_roll)+(4.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('UpperBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     }
+    }
+   },
+   "RightArm": {
+    "rotation": {
+     "0.0000": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-29.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-30.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.0360": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-30.9760)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-29.3760)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.0720": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-35.6880)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-27.8880)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1080": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-41.3120)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-26.1120)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1440": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-46.0240)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-24.6240)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1800": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-48.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-24.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2167": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-49.0370)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-23.7040)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2533": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-51.6300)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-22.9630)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2900": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-55.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-22.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.3267": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-58.3700)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0370)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.3633": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.9630)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-20.2960)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4000": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-62.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-20.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4320": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-61.7920)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-20.1040)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4640": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-61.2960)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-20.3520)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4960": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.7040)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-20.6480)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5280": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.2080)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-20.8960)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5600": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5967": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.6333": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.6700": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7067": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7433": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7800": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-60.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.8200": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-58.4400)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-21.3120)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.8600": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-54.7200)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-22.0560)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9000": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-50.2800)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-22.9440)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9400": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-46.5600)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-23.6880)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9800": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-45.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-24.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0167": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-44.0370)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-24.2960)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0533": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-41.6300)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-25.0370)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0900": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-38.5000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-26.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.1267": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-35.3700)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-26.9630)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.1633": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-32.9630)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-27.7040)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2000": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-32.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-28.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2400": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-31.7780)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-28.1480)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2800": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-31.2220)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-28.5190)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.3200": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-30.5000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-29.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.3600": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-29.7780)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-29.4810)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.4000": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-29.2220)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-29.8520)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.4400": {
+      "post": [
+       "kinetic.bone_rot('RightArm').x*(1-kinetic.prone_roll)+(-29.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightArm').z*(1-kinetic.prone_roll)+(-30.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     }
+    }
+   },
+   "RightForeArm": {
+    "rotation": {
+     "0.0000": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-62.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.0360": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-64.0800)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.0720": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-69.0400)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1080": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-74.9600)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1440": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-79.9200)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.1800": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-82.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2167": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-83.0370)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2533": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-85.6300)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.2900": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-89.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.3267": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-92.3700)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.3633": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-94.9630)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4000": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-96.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4320": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-95.4800)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4640": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-94.2400)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.4960": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-92.7600)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5280": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.5200)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5600": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.5967": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.6333": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.6700": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7067": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7433": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.7800": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-91.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.8200": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-89.8560)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.8600": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-87.1280)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9000": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-83.8720)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9400": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-81.1440)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "0.9800": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-80.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0167": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-78.9630)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0533": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-76.3700)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.0900": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-73.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.1267": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-69.6300)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.1633": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-67.0370)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2000": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-66.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2400": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-65.7040)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.2800": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-64.9630)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.3200": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-64.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.3600": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-63.0370)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.4000": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-62.2960)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     },
+     "1.4400": {
+      "post": [
+       "kinetic.bone_rot('RightForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+       "kinetic.bone_rot('RightForeArm').z*(1-kinetic.prone_roll)+(-62.0000)*kinetic.prone_roll"
+      ],
+      "lerp_mode": "catmullrom"
+     }
+    }
+   },
+   "LeftArm": {
+    "rotation": [
+     "kinetic.bone_rot('LeftArm').x*(1-kinetic.prone_roll)+(12.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftArm').y*(1-kinetic.prone_roll)+(-40.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftArm').z*(1-kinetic.prone_roll)+(180.0000)*kinetic.prone_roll"
+    ]
+   },
+   "LeftForeArm": {
+    "rotation": [
+     "kinetic.bone_rot('LeftForeArm').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftForeArm').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('LeftForeArm').z*(1-kinetic.prone_roll)+(-4.0000)*kinetic.prone_roll"
+    ]
+   },
+   "Head": {
+    "rotation": [
+     "kinetic.bone_rot('Head').x*(1-math.min(1,kinetic.prone_roll*1.8))+(-94.00)*math.min(1,kinetic.prone_roll*1.8)",
+     "kinetic.bone_rot('Head').y*(1-math.min(1,kinetic.prone_roll*1.8))+(-10.00+kinetic.head_yaw)*math.min(1,kinetic.prone_roll*1.8)",
+     "kinetic.bone_rot('Head').z*(1-math.min(1,kinetic.prone_roll*1.8))+(4.00)*math.min(1,kinetic.prone_roll*1.8)"
+    ]
+   },
+   "AllHead": {
+    "rotation": [
+     "kinetic.bone_rot('AllHead').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('AllHead').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('AllHead').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   },
+   "AllBody": {
+    "rotation": [
+     "kinetic.bone_rot('AllBody').x*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('AllBody').y*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll",
+     "kinetic.bone_rot('AllBody').z*(1-kinetic.prone_roll)+(0.0000)*kinetic.prone_roll"
+    ]
+   }
+  },
+  "animation_length": 1.44
+ }
+}

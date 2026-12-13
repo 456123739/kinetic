@@ -1,0 +1,61 @@
+{
+  "roll": -70,
+  "comp_shape": "pow:0.25",
+  "bones": {
+    "UpBody": [
+      3,
+      0,
+      -6
+    ],
+    "UpperBody": [
+      0,
+      6,
+      0
+    ],
+    "LeftLeg": [
+      -20,
+      -14,
+      0
+    ],
+    "LeftLowerLeg": [
+      16,
+      0,
+      0
+    ],
+    "LeftFoot": [
+      18,
+      0,
+      0
+    ],
+    "RightLeg": [
+      10,
+      8,
+      0
+    ],
+    "RightLowerLeg": [
+      26,
+      0,
+      0
+    ],
+    "RightFoot": [
+      14,
+      0,
+      0
+    ],
+    "LeftArm": [
+      0,
+      -20,
+      180
+    ],
+    "LeftForeArm": [
+      0,
+      0,
+      8
+    ]
+  },
+  "head": [
+    -94,
+    -30,
+    8
+  ]
+}

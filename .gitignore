@@ -41,4 +41,6 @@ hs_err_pid*
 # 参考用的第三方源码/JAR（仅本地阅读，不参与构建与版本控制）
 ragdollified-ref/
 quickskin-ref/
-analysis/
+# analysis：文档（verification-ledger 等）直接引用这里的脚本，所以脚本必须进仓库；
+# 只忽略解释器缓存与原始渲染产物。
+analysis/__pycache__/

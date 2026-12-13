@@ -1,0 +1,40 @@
+{
+ "base": "shared.json",
+ "duration": 1.75,
+ "loop": "PLAY_ONCE",
+ "bones": {
+  "LeftArm": [
+   -20.0,
+   0.0,
+   60.0
+  ],
+  "LeftForeArm": [
+   0,
+   0,
+   -50
+  ],
+  "RightArm": [
+   -60,
+   25,
+   -30
+  ],
+  "RightForeArm": [
+   0,
+   0,
+   -70
+  ],
+  "RightLeg": [
+   10,
+   8,
+   0
+  ]
+ },
+ "live": [
+  "tac:reload:rifle@0.8"
+ ],
+ "head": [
+  -85,
+  20,
+  20
+ ]
+}

@@ -1,0 +1,61 @@
+{
+ "roll": -55,
+ "head_roll": 0.65,
+ "head_pitch": 6,
+ "comp_shape": "linear",
+ "bones": {
+  "UpBody": [
+   3,
+   0,
+   -6
+  ],
+  "UpperBody": [
+   0,
+   6,
+   0
+  ],
+  "LeftLeg": [
+   -20,
+   -14,
+   0
+  ],
+  "LeftLowerLeg": [
+   16,
+   0,
+   0
+  ],
+  "LeftFoot": [
+   18,
+   0,
+   0
+  ],
+  "RightLeg": [
+   -2,
+   8,
+   0
+  ],
+  "RightLowerLeg": [
+   26,
+   0,
+   0
+  ],
+  "RightFoot": [
+   14,
+   0,
+   0
+  ],
+  "LeftArm": [
+   63,
+   -24,
+   -71
+  ],
+  "LeftForeArm": [
+   0,
+   0,
+   -124
+  ]
+ },
+ "live": [
+  "use_mainhand:medical@0.62"
+ ]
+}

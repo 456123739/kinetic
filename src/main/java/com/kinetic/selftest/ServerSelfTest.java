@@ -526,10 +526,17 @@ public final class ServerSelfTest {
 
             var tracker = new com.kinetic.capability.ServerDrivenPlayerPropertiesTracker();
             tracker.setLowBandwidth(false);
-            for (int i = 0; i < 5; i++) {
+            // 动作状态是"紧急"增量：限流窗口内也必须立刻发出，否则别人看到的动作会晚好几帧。
+            tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target, true, "anim0");
+            for (int i = 1; i < 5; i++) {
                 tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target,
                         true, "anim" + i);
+                failed += check("同步：限流窗口内动作变化仍然立即发出（第 " + i + " 次）",
+                        !tracker.hasPendingUpdate());
             }
+            // 高频增量（经验等级）继续受限流保护：被拒时必须留在 pending 里，不能丢。
+            ((net.minecraft.server.level.ServerPlayer) target).experienceLevel += 7;
+            tracker.tick((net.minecraft.server.level.ServerPlayer) target, true, false);
             failed += check("同步：限流拒绝时增量必须保留（丢了就是「停下后别人还看到在跑」）",
                     tracker.hasPendingUpdate());
 

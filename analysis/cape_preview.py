@@ -112,30 +112,29 @@ def cape_quads_vanilla(x_rot, z_rot, y_rot, texture):
 
 
 def cape_quads(x_rot, z_rot, y_rot, texture):
-    """返回可供 render_pose 使用的带贴图四边形（世界=模型单位）。"""
-    chain = mul(rot("x", x_rot), mul(rot("z", z_rot), rot("y", y_rot)))
-    # 先 S(1,-1,1)，再挂到骨骼上：bone(0,24,2) + layer(0,0,+2) + part(0,0,+2)
-    to_bone = [[1, 0, 0], [0, -1, 0], [0, 0, 1]]
-    m = mul(to_bone, chain)
-    bone = (0.0, 24.0, 2.0)
-    layer_z = -0.5     # 与 Java 端一致：贴背 0.5 单位
-    part_z = 2.0
+    """与 Java 端一致：在骨骼空间里直接写内/外两张面（y 向上，无镜像）。
 
+    外层用原版 south 面贴图区域（u 12..22，u 随 x 减小），内层用 north 面（u 1..11）。
+    摆动角来自原版（y 向下），换算到 y 向上：x/z 取反、y 不变。
+    """
+    m = mul(rot("x", -x_rot), mul(rot("z", -z_rot), rot("y", y_rot)))
+    bone = (0.0, 24.0, 2.0)
+    half_w, height = 5.0, 16.0
     quads = []
-    for name, pts, uvs in cloak_faces():
+    for inner, z_local, (u0, u1) in ((False, 1.5, (12.0, 22.0)), (True, 0.5, (1.0, 11.0))):
+        u_left, u_right = (u0, u1) if inner else (u1, u0)
+        corners = [(-half_w, 0.0), (half_w, 0.0), (half_w, -height), (-half_w, -height)]
+        us = [u_left, u_right, u_right, u_left]
+        vs = [1.0, 1.0, 17.0, 17.0]
         wp = []
-        for p in pts:
-            local = [p[0], p[1], p[2] + part_z]
-            q = apply(m, local)
-            # KINETIC 模型空间的 +x 与几何构建时一样要镜像成世界坐标（GeoBuilder 的 (-x, y, z)），
-            # 而 anim_render 的 extra 四边形吃的是世界坐标，所以这里补上这次镜像。
-            wp.append((-(q[0] + bone[0]), q[1] + bone[1], q[2] + bone[2] + layer_z))
-        # 面法线：用两条边叉乘（winding 已被镜像，取绝对值方向不影响着色观感）
+        for (cx, cy) in corners:
+            q = apply(m, [cx, cy, z_local])
+            wp.append((-(q[0] + bone[0]), q[1] + bone[1], q[2] + bone[2]))
         e1 = [wp[1][i] - wp[0][i] for i in range(3)]
         e2 = [wp[3][i] - wp[0][i] for i in range(3)]
         n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
              e1[0] * e2[1] - e1[1] * e2[0]]
-        quads.append((wp, uvs, n, texture))
+        quads.append((wp, list(zip(us, vs)), n, texture))
     return quads
 
 

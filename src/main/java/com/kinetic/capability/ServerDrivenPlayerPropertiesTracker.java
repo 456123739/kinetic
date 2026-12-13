@@ -217,7 +217,11 @@ public final class ServerDrivenPlayerPropertiesTracker {
         // 旧实现是"先 clearPending() 再 request()"，被限流拒绝时这条更新就永久丢失：
         // 玩家停止移动的那一帧如果正好被限流，客户端永远收不到"停止"，
         // 于是一直播放奔跑动画——这正是玩家报告的"停下后别人还看到他在跑"。
-        if (!rateLimiter.request()) {
+        // 动作状态（roulette / extra animation）不能等令牌：它决定"这个人现在该播什么"，
+        // 晚一两帧就是肉眼可见的动作延迟，而它本身很少变（不是每 tick 的位移增量）。
+        // 位移/生命值等高频增量继续走限流，避免带宽炸掉。
+        boolean urgent = pendingAnimation != null;
+        if (!rateLimiter.request() && !urgent) {
             return;
         }
         var message = update.build();

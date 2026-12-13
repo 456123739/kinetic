@@ -431,7 +431,7 @@
 				{
 					"name": "cape",
 					"parent": "UpperBody",
-					"pivot": [0, 24, -3]
+					"pivot": [0, 24, 2]
 				},
 				{
 					"name": "Arm",

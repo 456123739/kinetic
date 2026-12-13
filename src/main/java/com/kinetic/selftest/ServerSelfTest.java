@@ -64,6 +64,7 @@ public final class ServerSelfTest {
                 failed += arrowEndToEndChecks(server);
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
+                failed += rideChecks(level);
                 failed += syncChecks(server);
                 failed += taczChecks(server);
                 failed += meleeChecks(level);
@@ -437,6 +438,65 @@ public final class ServerSelfTest {
             retire(attacker);
         } catch (Throwable t) {
             log("近战检查异常：" + t);
+            failed++;
+        }
+        return failed;
+    }
+
+    /**
+     * 骑乘时序断言：乘客的 {@code onGround()} 不是权威值，却是跳跃/滞空动画的开关。
+     *
+     * <p>已实测：玩家骑上猪后 {@code onGround=false}，{@code airTicks} 会一直累加，
+     * 于是坐下不动也播跳跃弧线、之后一直播 fall——"在载具里看自己在原地跑跳 / 悬空"。
+     * 修法是把"载具活着"按接地处理。这里直接压住这条时序。
+     */
+    private static int rideChecks(ServerLevel level) {
+        int failed = 0;
+        try {
+            var profile = new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "RideTarget");
+            net.minecraft.world.entity.player.Player rider =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
+            rider.setPos(0.5, 100.0, 0.5);
+            level.addFreshEntity(rider);
+            net.minecraft.world.entity.animal.Pig pig =
+                    net.minecraft.world.entity.EntityType.PIG.create(level);
+            pig.setPos(0.5, 100.0, 0.5);
+            level.addFreshEntity(pig);
+            boolean mounted = rider.startRiding(pig, true);
+            var state = new com.kinetic.client.animation.MovementAnimationState();
+            // 模拟"坐上去之后连续几 tick 完全不动"（载具自己也不动）。
+            for (int i = 0; i < 4; i++) {
+                rider.tickCount++;
+                state.update(rider);
+            }
+            boolean riding = com.kinetic.client.animation.MovementAnimationState.isRiding(rider);
+            log("骑乘诊断 mounted=" + mounted + " riding=" + riding
+                    + " vehicle=" + (rider.getVehicle() == null ? "null" : rider.getVehicle().getType())
+                    + " onGround=" + rider.onGround()
+                    + " airTicks=" + state.airTicks()
+                    + " insideArc=" + state.insideJumpArc()
+                    + " jumpStyle=" + state.jumpStyle()
+                    + " sprint=" + state.isMeasuredSprinting());
+            failed += check("骑乘：夹具确实骑上了载具", mounted && riding);
+            failed += check("骑乘：坐着不动不得累计滞空 tick（否则播跳跃/fall）",
+                    state.airTicks() == 0 && !state.insideJumpArc());
+            failed += check("骑乘：载具在动也不算玩家疾跑", !state.isMeasuredSprinting());
+
+            // 下来之后要继续按真实接地判定，不能因为"骑过"就一直当接地。
+            rider.stopRiding();
+            rider.setPos(0.5, 100.0, 0.5);
+            for (int i = 0; i < 3; i++) {
+                rider.tickCount++;
+                state.update(rider);
+            }
+            log("骑乘诊断 下车后 riding=" + com.kinetic.client.animation.MovementAnimationState
+                    .isRiding(rider) + " airTicks=" + state.airTicks());
+            failed += check("骑乘：下车后不再按接地处理", !com.kinetic.client.animation
+                    .MovementAnimationState.isRiding(rider));
+            retire(rider, pig);
+        } catch (Throwable t) {
+            log("骑乘检查异常：" + t);
             failed++;
         }
         return failed;

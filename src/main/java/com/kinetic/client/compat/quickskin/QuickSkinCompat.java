@@ -54,6 +54,34 @@ public final class QuickSkinCompat {
      * 而那发生在 {@code CLIENT_PLAYER_JOIN}。玩家在标题界面设成细手臂再进世界时，这一条才是
      * 第一帧就能读到的值。
      */
+    /**
+     * 该玩家当前应显示的披风贴图；没装 Quick Skin、或它没有更快的信息时返回 {@code null}。
+     *
+     * <p>返回 {@code null} 时调用方必须回退到原版 {@code AbstractClientPlayer#getCloakTextureLocation()}：
+     * 原版披风与 Quick Skin 的披风都从那条路出来，只有"动画披风当前帧"需要额外问一次。
+     */
+    @Nullable
+    public static net.minecraft.resources.ResourceLocation capeFrame(
+            net.minecraft.client.player.AbstractClientPlayer player) {
+        return installed ? QuickSkinCompatInner.capeFrame(player) : null;
+    }
+
+    /**
+     * Quick Skin 的披风可见性规则（例如穿了饰品披风时隐藏）。
+     *
+     * <p>未安装或规则不可用时返回 {@code true}，让调用方保持原版行为。
+     */
+    public static boolean capeVisible(net.minecraft.client.player.AbstractClientPlayer player) {
+        return !installed || QuickSkinCompatInner.capeVisible(player);
+    }
+
+    /** Quick Skin 对披风要求的渲染类型（半透明披风需要它）；不可用时返回 {@code null}。 */
+    @Nullable
+    public static net.minecraft.client.renderer.RenderType capeRenderType(
+            net.minecraft.resources.ResourceLocation texture) {
+        return installed ? QuickSkinCompatInner.capeRenderType(texture) : null;
+    }
+
     @Nullable
     public static String savedModelName() {
         return installed ? QuickSkinCompatInner.savedModelName() : null;

@@ -7,6 +7,18 @@
 - `TaczEntityUtilMixin` 已注册在 `kinetic.mixins.json`，通过 `@Pseudo` 和 `require=0` 条件接入 TaCZ `EntityUtil.getHitResult`。当前只对高度约 `1.8`、速度平方不超过 `1.0E-4` 的玩家目标使用内置 `2_steve` 当前静态形状；形状未命中时取消该次 TaCZ 命中，移动目标及其他姿态沿用 TaCZ 原逻辑。它不会增加 TaCZ AABB 之外的候选，也不更改爆炸范围伤害。
 - TaCZ `1.2.0-hotfix` 的测试服务器日志已确认 Mixin apply，直接窄相中心、缝隙和移动守卫断言通过。FakePlayer 未能通过 `findEntityOnPath` 候选阶段，因此真实开枪、历史箱/移动补偿和伤害链仍未验收。适配不重建 TaCZ 历史箱或动画骨骼。服务端不求值 KINETIC animation/controller/bones，客户端矩阵或上传 hitbox 不作为权威输入。完整范围与回退见[产品决策](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)，当前调用链见[架构说明](../../architecture/integration/tacz-hit-detection.md)。共享 `ProjectileUtil` 与 LR 投掷物是另两条路径，见[支持状态](../support-and-verification.md)、[ProjectileUtil 架构](../../architecture/integration/projectile-hit-detection.md)及[LR 架构](../../architecture/integration/lr-throwable-hit-detection.md)。
 
+## 载具与披风
+
+- 乘客的 `onGround()` 不是权威值（骑上去时位置被抬高，之后腿部逻辑不再跑），而它直接决定跳跃/滞空动画。
+  服务端自检实测：骑猪后 `onGround=false`、两 tick 后 `airTicks=2`、`insideArc=true`，即"坐着不动也播跳跃弧线、
+  之后一直播 fall"，载具一快还会是 `sprint_jump`。现按"载具活着 = 接地"处理（`MovementAnimationState.isRiding`），
+  并在 `AnimationRegister` 的 `jump` / `sprint_jump` / `walking_jump` / `fall` 上加同样守卫；
+  `MovementRidingTest` 与三条服务端断言锁住这条时序。**双端观感仍未实机确认。**
+- 披风已由 `CustomPlayerCapeLayer` 覆盖：贴图走 `AbstractClientPlayer#getCloakTextureLocation()`（原版与
+  Quick Skin 共用这条方法），摆动按原版 `CapeLayer` 公式（`CapeSwing`），位置在模型 `cape` 骨骼
+  `[0,24,2]` + 原版 `cloak` 部件偏移。**未实机看过的部分**：最终像素位置、与躯干俯仰的关系
+  （这里随 `UpperBody`，原版不随）、Quick Skin 动画披风的帧序列。
+
 ## 求值与语义
 
 - `isMoving` 当前有逻辑错误，会影响依赖该字段的 `CodedAnimationController`。

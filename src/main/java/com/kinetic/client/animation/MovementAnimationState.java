@@ -42,16 +42,36 @@ public final class MovementAnimationState {
      * 都是同一份真实位移，和 {@code walkAnimation} 用的是同一个量。
      */
     public synchronized void update(Player player) {
-        updateFromPosition(player.onGround(), player.isInWater(),
+        updateFromPosition(player.onGround(), player.isInWater(), isRiding(player),
                 player.getX(), player.getZ(), player.tickCount);
+    }
+
+    /**
+     * 是否算"被载具托着"。
+     *
+     * <p>乘客的 {@code onGround()} 不是权威值：骑上载具那一刻位置被抬高，之后腿部逻辑不再跑，
+     * 这个标记就一直停在 {@code false}。于是坐着不动的玩家会被判成"滞空"——第 1~11 tick 播跳跃弧线、
+     * 之后一直播 fall，加速时还是 {@code sprint_jump}，正是"在载具里看自己在原地跑跳 / 悬空"。
+     * 载具活着就说明玩家"踩"在它上面，按接地处理。
+     */
+    public static boolean isRiding(Player player) {
+        var vehicle = player.getVehicle();
+        return vehicle != null && vehicle.isAlive();
     }
 
     /** 包内可见的确定性接缝：只吃数字，便于单测。 */
     synchronized void updateFromPosition(boolean onGround, boolean inWater,
                                          double x, double z, int tick) {
+        updateFromPosition(onGround, inWater, false, x, z, tick);
+    }
+
+    synchronized void updateFromPosition(boolean onGround, boolean inWater, boolean riding,
+                                         double x, double z, int tick) {
         if (lastSampleTick == tick) {
             return;
         }
+        // 被载具托着 = 接地：否则乘客永远清不掉滞空计数（见 isRiding 的说明）。
+        boolean grounded = onGround || riding;
         double speedSqr = 0.0;
         if (hasLastPosition) {
             double dx = x - lastX;
@@ -61,18 +81,25 @@ public final class MovementAnimationState {
         lastX = x;
         lastZ = z;
         hasLastPosition = true;
-        updateSample(onGround, inWater, speedSqr, tick);
+        updateSample(grounded, inWater, speedSqr, tick, riding);
     }
 
     /** Package-private seam for deterministic lifecycle tests and non-Minecraft sampling hosts. */
     synchronized void updateSample(boolean onGround, boolean inWater,
                                    double horizontalSpeedSqr, int tick) {
+        updateSample(onGround, inWater, horizontalSpeedSqr, tick, false);
+    }
+
+    synchronized void updateSample(boolean onGround, boolean inWater,
+                                   double horizontalSpeedSqr, int tick, boolean riding) {
         if (lastSampleTick == tick) {
             return;
         }
         jumpStyle = jumpLatch.observe(onGround, inWater, horizontalSpeedSqr);
-        airTicks = onGround || inWater ? 0 : airTicks + 1;
-        sprinting = onGround && !inWater && advanceSprint(sprinting, horizontalSpeedSqr);
+        airTicks = onGround || inWater || riding ? 0 : airTicks + 1;
+        // 骑乘时玩家的"冲刺"是载具在动，不是他在跑；交给载具动画。
+        sprinting = onGround && !inWater && !riding
+                && advanceSprint(sprinting, horizontalSpeedSqr);
         lastSampleTick = tick;
     }
 

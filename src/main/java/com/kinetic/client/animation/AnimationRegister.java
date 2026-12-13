@@ -72,12 +72,14 @@ public class AnimationRegister {
         register("sprint_jump", LoopType.PLAY_ONCE, Priority.NORMAL, (player, event) -> {
             var state = movementAnimationState(event);
             return !player.onGround() && !player.isInWater()
+                    && !MovementAnimationState.isRiding(player)
                     && state.insideJumpArc()
                     && state.jumpStyle() == MovementAnimationState.JumpStyle.SPRINT;
         });
         register("walking_jump", LoopType.PLAY_ONCE, Priority.NORMAL, (player, event) -> {
             var state = movementAnimationState(event);
             return !player.onGround() && !player.isInWater()
+                    && !MovementAnimationState.isRiding(player)
                     && state.insideJumpArc()
                     && state.jumpStyle() == MovementAnimationState.JumpStyle.WALKING;
         });
@@ -85,14 +87,19 @@ public class AnimationRegister {
         register("jump", Priority.NORMAL, (player, event) -> {
             var state = movementAnimationState(event);
             return !player.onGround() && !player.isInWater()
+                    && !MovementAnimationState.isRiding(player)
                     && state.insideJumpArc()
                     && state.jumpStyle() == MovementAnimationState.JumpStyle.GENERIC;
         });
         // Looping airborne state for long falls. Registered after the jump variants so that a
         // same-priority tie can never let the fall win over an active jump arc.
+        // 乘客的 onGround 恒 false（见 MovementAnimationState#isRiding）：不排除骑乘的话，
+        // 坐着不动的玩家会一直播 fall，加速时还会先播 sprint_jump——"在载具里看自己在原地跑跳"。
         register("fall", Priority.NORMAL, (player, event) -> {
             var state = movementAnimationState(event);
-            return !player.onGround() && !player.isInWater() && !state.insideJumpArc();
+            return !player.onGround() && !player.isInWater()
+                    && !MovementAnimationState.isRiding(player)
+                    && !state.insideJumpArc();
         });
         register("sneak", Priority.NORMAL, (player, event) -> player.onGround() && player.getPose() == Pose.CROUCHING && Math.abs(event.getLimbSwingAmount()) > MIN_SPEED);
         register("sneaking", Priority.NORMAL, (player, event) -> player.onGround() && player.getPose() == Pose.CROUCHING);

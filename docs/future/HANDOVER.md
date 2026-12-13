@@ -515,3 +515,51 @@ KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
 徒步玩家的 `ServerPlayer.xxa/zza` 恒为 0。所以协议里的 `moveX/Y/Z`（Q7）对徒步玩家永远是 0，
 任何依赖 `kinetic.zza` 之类 molang 变量的模型都拿不到输入轴。要修得改成从速度反推，
 本轮未动，避免扩大改动面。
+
+---
+
+## 19. 披风层 + 载具内"原地跑跳" · 2026-12-13
+
+### 19.1 载具内显示跳跃/悬空（服务端可证的根因）
+
+实测（服务端自检 `骑乘诊断`，骑猪）：`mounted=true`、`onGround=false`、两 tick 后 `airTicks=2`、
+`insideArc=true`。原版乘客的 `onGround()` **不是权威值**（骑上去时位置被抬高，之后腿部逻辑不再跑），
+而它是跳跃/滞空动画的开关，于是：
+
+- 第 1~11 tick → `jump` / `sprint_jump`（载具一快，`jumpStyle` 就是 SPRINT）= "跑动时跳跃"；
+- 之后 `insideJumpArc()` 为假 → `fall` = "悬空"。
+
+修法：**载具活着 = 接地**（`MovementAnimationState.isRiding`），并让 `airTicks` 归零、
+`sprinting` 与 `jumpStyle` 一并复位；`AnimationRegister` 的 `jump` / `sprint_jump` / `walking_jump` /
+`fall` 四条再加 `!isRiding` 守卫——只改状态机不够，`fall` 判据里 `!onGround()` 仍会命中乘客。
+
+覆盖本地与远端：`getVehicle()` 两端都同步，所以"自己看"和"别人看"从此走同一条规则。
+
+证据：单测 `MovementRidingTest`（4 条）+ 服务端断言 `骑乘：坐着不动不得累计滞空 tick`、
+`骑乘：载具在动也不算玩家疾跑`、`骑乘：下车后不再按接地处理`。
+
+### 19.2 披风层（Quick Skin 披风）
+
+原版披风由 `PlayerRenderer` 的 `CapeLayer` 绘制，KINETIC 替换整条玩家渲染链后那一层不执行，
+所以装 Quick Skin 的玩家在自定义模型上没有披风（`attachments.md` 的既有 Claim 一直没被覆盖）。
+
+新增 `CustomPlayerCapeLayer`，逐条对齐原版：
+
+- **贴图来源**：`AbstractClientPlayer#getCloakTextureLocation()`。原版披风与 Quick Skin 披风都从这条方法
+  出来（Quick Skin 用 `MixinAbstractClientPlayer` 改写它），因此不需要分辨来源；动画披风的当前帧再问一次
+  `QuickSkinCompat.capeFrame()`（反射 `CapeAnimationHelper.markCapeVisible → beginCapeLookup →
+  resolveCurrentFrameOnce`，与它自己的 `CapeLayerMixin` 同序）。半透明披风走
+  `CapeRenderTypes.translucent`。
+- **开关**：`isCapeLoaded()`、`isModelPartShown(CAPE)`、不可见、胸甲是鞘翅——与原版逐条一致；
+  另外尊重 Quick Skin 的饰品可见性规则（`AccessoryCapeVisibility.rule().allows`）。
+- **摆动**：`CapeSwing`，逐项照抄原版公式（竖直 `clamp(dy*10, -6, 32)`、前向 `clamp(...,0,150)`、
+  侧向 `clamp(...,-20,20)`、步行正弦、蹲伏 +25、基础 6°、yaw `180 - f3/2`）。
+- **位置**：模型 `cape` 骨骼 pivot `[0, 24, 2]`（两肩之间、身后 0.125 格），加原版 `cloak` 部件自带的
+  `(0,0,2)` 偏移，合计与原版一致的身后 0.25 格；尺寸用原版 `PlayerModel.renderCloak`（不缩放）。
+
+证据：`CapeSwingTest`（8 条，期望值是按原版公式手算的常数）、`CapeBonePositionTest`（2 条，锁
+`cape` 骨骼的数字）、`QuickSkinCompatIsolationTest` 仍绿（门面里不出现 `com.quickskin`）。
+
+**未验收**：本机不能起客户端，披风的最终像素位置（尤其与躯干俯仰的相对关系）没有实机看过；
+Quick Skin 的**动画**披风只做了反射接线，没有验证帧序列。原版披风不随躯干俯仰，这里的披风挂在
+`UpperBody` 子骨骼上，会随躯干一起低头——这是有意选择（避免披风穿进后背），需要视觉确认。

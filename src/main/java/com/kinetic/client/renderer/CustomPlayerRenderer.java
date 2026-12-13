@@ -7,6 +7,7 @@ import com.kinetic.client.compat.touhoulittlemaid.client.TlmClientCompat;
 import com.kinetic.client.entity.CustomPlayerEntity;
 import com.kinetic.client.gui.CustomGuiPlayerEntity;
 import com.kinetic.client.renderer.layer.CustomParrotOnShoulderLayer;
+import com.kinetic.client.renderer.layer.CustomPlayerCapeLayer;
 import com.kinetic.client.renderer.layer.CustomPlayerElytraLayer;
 import com.kinetic.client.renderer.layer.CustomPlayerHeadLayer;
 import com.kinetic.client.renderer.layer.CustomPlayerItemInHandLayer;
@@ -39,6 +40,8 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
         // 伤口层必须在最前：它要在身体刚入队时把身体那一批刷出去，才能保证伤口画在身体之上。
         addLayer(new WoundLayer());
         addLayer(new CustomPlayerItemInHandLayer(ctx.getItemInHandRenderer()));
+        // 披风在鞘翅之前：两者互斥（穿鞘翅时披风层自己让位），顺序只影响同类半透明层的先后。
+        addLayer(new CustomPlayerCapeLayer(ctx));
         addLayer(new CustomPlayerElytraLayer(ctx));
         addLayer(new CustomParrotOnShoulderLayer(ctx));
         addLayer(new CustomPlayerHeadLayer(ctx));

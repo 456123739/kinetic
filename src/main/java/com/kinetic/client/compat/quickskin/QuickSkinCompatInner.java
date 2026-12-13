@@ -72,6 +72,129 @@ final class QuickSkinCompatInner {
         bindSavedSkinPreference();
     }
 
+    // ---- 披风 ----
+
+    private static volatile Object animationHelperClass;
+    private static volatile java.lang.reflect.Method markCapeVisible;
+    private static volatile java.lang.reflect.Method beginCapeLookup;
+    private static volatile java.lang.reflect.Method resolveCurrentFrameOnce;
+    private static volatile java.lang.reflect.Method accessoryRule;
+    private static volatile java.lang.reflect.Method ruleAllows;
+    private static volatile java.lang.reflect.Method renderTypeTranslucent;
+    private static volatile java.lang.reflect.Method capeIdOf;
+    private static volatile boolean capeBound;
+
+    /**
+     * 绑定披风相关的三件事：动画帧解析、饰品可见性规则、半透明渲染类型。
+     *
+     * <p>都与"皮肤变体"无关，所以在 {@link #register()} 之外单独绑定：任何一条失败只损失该条能力，
+     * 其余照常工作（最差情况是退回原版静态披风贴图，位置与摆动逻辑不受影响）。
+     */
+    private static void bindCape() {
+        if (capeBound) {
+            return;
+        }
+        capeBound = true;
+        try {
+            Class<?> helper = Class.forName("com.quickskin.mod.client.services.CapeAnimationHelper");
+            animationHelperClass = helper;
+            markCapeVisible = helper.getMethod("markCapeVisible", String.class);
+            beginCapeLookup = helper.getMethod("beginCapeLookup");
+            resolveCurrentFrameOnce = helper.getMethod("resolveCurrentFrameOnce",
+                    net.minecraft.resources.ResourceLocation.class, String.class);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            animationHelperClass = null;
+            Kinetic.LOGGER.warn("Quick Skin compat: animated capes unavailable, "
+                    + "falling back to the static cape texture", failure);
+        }
+        try {
+            Class<?> visibility = Class.forName("com.quickskin.mod.client.compat.AccessoryCapeVisibility");
+            accessoryRule = visibility.getMethod("rule");
+            ruleAllows = Class.forName("com.quickskin.mod.client.compat.AccessoryCapeVisibility$Rule")
+                    .getMethod("allows", net.minecraft.client.player.AbstractClientPlayer.class);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            accessoryRule = null;
+            ruleAllows = null;
+        }
+        try {
+            renderTypeTranslucent = Class.forName("com.quickskin.mod.platform.CapeRenderTypes")
+                    .getMethod("translucent", net.minecraft.resources.ResourceLocation.class);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            renderTypeTranslucent = null;
+        }
+        try {
+            capeIdOf = Class.forName(APPEARANCE_SERVICE_CLASS)
+                    .getMethod("getCapeId", UUID.class);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            capeIdOf = null;
+        }
+    }
+
+    /**
+     * 动画披风的当前帧；不需要动画（或信息不全）时返回 {@code null}。
+     *
+     * <p>顺序与 Quick Skin 自己的 {@code CapeLayerMixin} 一致：先标记"这个披风这帧可见"，
+     * 再开始一次帧查询，最后解析当前帧。少了前两步，动画披风会退回静态帧。
+     */
+    static net.minecraft.resources.ResourceLocation capeFrame(
+            net.minecraft.client.player.AbstractClientPlayer player) {
+        bindCape();
+        if (resolveCurrentFrameOnce == null) {
+            return null;
+        }
+        try {
+            Object service = appearanceService;
+            if (service == null) {
+                service = Class.forName(APPEARANCE_SERVICE_CLASS).getMethod("getInstance").invoke(null);
+            }
+            UUID id = player.getUUID();
+            String capeId = capeIdOf == null ? null : (String) capeIdOf.invoke(service, id);
+            if (capeId == null || capeId.isEmpty()) {
+                return null;
+            }
+            markCapeVisible.invoke(null, capeId);
+            beginCapeLookup.invoke(null);
+            net.minecraft.resources.ResourceLocation base = player.getCloakTextureLocation();
+            if (base == null) {
+                return null;
+            }
+            return (net.minecraft.resources.ResourceLocation)
+                    resolveCurrentFrameOnce.invoke(null, base, capeId);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            return null;
+        }
+    }
+
+    static boolean capeVisible(net.minecraft.client.player.AbstractClientPlayer player) {
+        bindCape();
+        if (accessoryRule == null || ruleAllows == null) {
+            return true;
+        }
+        try {
+            return (Boolean) ruleAllows.invoke(accessoryRule.invoke(null), player);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            accessoryRule = null;
+            ruleAllows = null;
+            return true;
+        }
+    }
+
+    static net.minecraft.client.renderer.RenderType capeRenderType(
+            net.minecraft.resources.ResourceLocation texture) {
+        bindCape();
+        if (renderTypeTranslucent == null || texture == null
+                || !"quickskin".equals(texture.getNamespace())) {
+            return null;
+        }
+        try {
+            return (net.minecraft.client.renderer.RenderType)
+                    renderTypeTranslucent.invoke(null, texture);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            renderTypeTranslucent = null;
+            return null;
+        }
+    }
+
     /**
      * 绑定 Quick Skin 的外观服务，用来在事件之前就读到"该玩家现在用哪个模型"。
      *

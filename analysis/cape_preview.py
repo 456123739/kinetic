@@ -118,7 +118,7 @@ def cape_quads(x_rot, z_rot, y_rot, texture):
     to_bone = [[1, 0, 0], [0, -1, 0], [0, 0, 1]]
     m = mul(to_bone, chain)
     bone = (0.0, 24.0, 2.0)
-    layer_z = 2.0
+    layer_z = -0.5     # 与 Java 端一致：贴背 0.5 单位
     part_z = 2.0
 
     quads = []

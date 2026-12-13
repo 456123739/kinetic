@@ -90,7 +90,10 @@ public class CustomPlayerCapeLayer extends GeoLayerRenderer<CustomPlayerEntity> 
             // 只有 y 需要翻一次；x/z 与模型同号（判据：两个模型的 RightLeg 都在模型 x=+1.9，
             // 落到世界都是 -1.9）。少了这一步，披风整块底朝上、摆动方向也反。
             // 翻 y 是镜像、会反转三角面朝向，所以下面用不剔除背面的渲染类型。
-            pose.translate(0.0F, 0.0F, 0.125F);
+            // 贴背偏移：原版披风内表面正好压在躯干背面（身体半厚 4/16，披风 3/16~4/16）。
+            // 内置模型躯干更薄（背面在 2.25/16），照抄原版常数会留下约 0.1 格的悬空；
+            // 这里让内表面落在骨骼前 0.5/16 处，等于贴着躯干背面再留 1/32 格，避免 Z 冲突与穿模。
+            pose.translate(0.0F, 0.0F, -0.5F / 16.0F);
             pose.scale(1.0F, -1.0F, 1.0F);
             pose.mulPose(Axis.XP.rotationDegrees(angles.xRot()));
             pose.mulPose(Axis.ZP.rotationDegrees(angles.zRot()));

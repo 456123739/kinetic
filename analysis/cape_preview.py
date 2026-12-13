@@ -121,7 +121,7 @@ def cape_quads(x_rot, z_rot, y_rot, texture):
     bone = (0.0, 24.0, 2.0)
     half_w, height = 5.0, 16.0
     quads = []
-    for inner, z_local, (u0, u1) in ((False, 1.5, (12.0, 22.0)), (True, 0.5, (1.0, 11.0))):
+    for inner, z_local, (u0, u1) in ((False, 2.0, (1.0, 11.0)), (True, 1.0, (12.0, 22.0))):
         u_left, u_right = (u0, u1) if inner else (u1, u0)
         corners = [(-half_w, 0.0), (half_w, 0.0), (half_w, -height), (-half_w, -height)]
         us = [u_left, u_right, u_right, u_left]

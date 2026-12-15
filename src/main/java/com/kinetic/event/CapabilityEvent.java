@@ -171,7 +171,7 @@ public final class CapabilityEvent {
                     if (cap.consumeDirty()) {
                         cap.getPropertiesTracker().tick(player, false, lowBandwidthUsage);
                         buildModelInfoPacket(player, cap).ifPresent(packet -> {
-                            PlayerStateHandler.broadcast(player, packet);
+                            PlayerStateHandler.broadcastFull(player, cap, packet);
                             if (player.getVehicle() != null && player.getVehicle().getFirstPassenger() == player) {
                                 CapabilityEvent.onVehicleSetModel(player.getVehicle(), player);
                             }

@@ -47,7 +47,9 @@ stateDiagram-v2
 
 服务端每个玩家的 KINETIC 表现更新仍使用原有 per-player token budget，避免为了压带宽改变动作时序。发送前移动轴按 wire Q7 值比较，源浮点值在同一量化桶内变化不会构造 delta；因此只减少等值 movement delta，不改变动画/效果消息的节奏。
 
-这些去抖只影响 KINETIC 视觉补充包，不改变原版位置包、实体 tracker、动作玩法或协议字段；实时动作仍服从 best-effort 边界，真实 Forge/LAN 包数与时序尚需实机观测。
+Roaming 另按**已成功交给 Forge 分发层的基线**做 F32 逐位去重：完全相同的值不形成 delta，值在限流中从 A→B→A 会取消未发出的 B；广播 FULL 成功后替换该命名空间基线，客户端 DELTA 广播成功后合并。单观察者 FULL、组装 FULL、应用客户端报告都不提前推进基线，本地分发失败也不推进，后续相同值仍可重试。动画 ID 不做同样的去重——同 ID 再播是重新触发，客户端需要 `indicateReload()`。
+
+这些去抖只影响 KINETIC 视觉补充包，不改变原版位置包、实体 tracker、动作玩法或协议字段；实时动作仍服从 best-effort 边界，真实 Forge/LAN 包数与时序尚需实机观测。进程内帧数与编码字节可通过 `/kinetic netstats` 按消息类型读取；该计数不包含 Forge channel、Netty/TCP 头，也不是投递 ACK。
 
 ## 服务端应用与下行投影
 

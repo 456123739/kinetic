@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,739,264 |
-| sha256 | `b9f1375bc9d9233b3ee86be3fa38eedaff5c0020e5c7b42d468531041d02039c` |
-| 测试 | 880 tests / 0 failures / 0 errors / 11 skipped |
+| 字节数 | 17,852,276 |
+| sha256 | `fb168d2270cd1c32730abb1cb9bdf4cbf754a19f0ece3433353771d6b98c7f48` |
+| 测试 | 1027 tests / 0 failures / 0 errors / 12 skipped；TaCZ 服务端自检 96 PASS / 0 FAIL |
 | 构建 | JDK 17：`./gradlew build --offline`（含全量测试）pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
@@ -156,6 +156,16 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 `MolangEvaluationBenchmarkTest` 使用一个动态 `query.life_time` 变量及固定表达式。本机单次测量为 parse `2,322 ns / 1,128 B`、evaluate `23.6 ns / 32 B`；evaluate batch 约 13~36 ns，波动较大。该样本不代表完整 controller、实际模型表达式分布或生产 GC。
 
 这些诊断不含真实模型加载、动画 controller 全链、Java 顶点提交、多实体调度、透明/PBR、多 pass、GPU 同步、MSPT 或 GC 周期；不能替代 Forge/Iris A/B 或目标设备验证。native 源码工程不在当前工作树，以上 native 数据来自预编译 DLL。
+
+### TaCZ 受击路径与 Roaming 同步（2026-12-15）
+
+这轮只削减 KINETIC 附加开销和重复的视觉增量，不改 TaCZ 候选集合、目标过滤、姿态/命中判定、命中点/爆头结果、穿透顺序或协议字段；没有启动客户端。
+
+- **命中路径**：原结果非 `null` 时不再构造候选 AABB、不再解析 `EntityResult` 构造器；只有原结果为 `null` 的补命中分支才建 `getBoundingBox().expandTowards(getDeltaMovement()).inflate(1.0)`。单目标补命中只为最终选中项算一次 `worldHit`；多目标同一次遍历完成 present/副本/否决；`getEntity`/`getHitPos` 的 `Method` 按运行时类型校验后缓存。补命中改变结果且多于一项时，按 `distanceToSqr(getHitPos)` 稳定排序；无补命中保留 TaCZ 原表序。访问器/构造失败放弃整条相位、不提交半改表。
+- **进程内计时**（同机、同一自检夹具、含自检反射，`KINETIC_SELFTEST=1` 带 TaCZ；不代表实机 MSPT/GC）：多目标单发 `47.96 µs → 32.55–43.52 µs`（8 发占 tick `0.7673% → 0.5208–0.6964%`，多次运行随 JIT/主机负载波动）。单目标补命中查询+形状门禁 `3.42–7.87 µs`/发，8 发 `0.0547–0.1259%`；该门禁不含完整生产过滤/结果构造，只作冒烟。此前“未命中路径”夹具实际量到的是 veto 分支，已纠正，不能拿旧数作前后对比。
+- **带宽**（构造重复夹具；`NetworkTrafficStats` 统计交给 Forge 前的帧/字节，不是 Netty 或到达 ACK）：同 ID 动画重触发 20 次仍 `1 → 21 帧` / `15 → 315 B`，故意不去重（客户端要 `indicateReload()` 重新播放）。相同 Roaming 再发 20 次新增 `0 帧 / 0 B`；Roaming 真变化立即发并清 pending；限流中 A→B→A 取消未发出的 B，过窗口 tick 也不补发；`tryBroadcast` 失败不推进基线，恢复后同值仍可重试。FULL 只在交给分发层成功后按**实际发出的 Roaming 段**替换基线（`sendAuthoritativeFull`、客户端报告 FULL、`CapabilityEvent` 脏 FULL 均走 `broadcastFull`），单观察者 FULL 不推进全局基线。
+- **验证**：带 TaCZ 的 `KINETIC_SELFTEST=1` / `KINETIC_SELFTEST_EXIT=1` 为 `TOTAL=96 FAIL=0`；全量单元测试 1027 tests / 0 failures / 0 errors / 12 skipped。独立复审当前 diff 无 blocker/high。一次运行在既有箭 tick 用例处被 watchdog 以 70 秒 tick 终止（尚未进入新增断言），同命令重跑 96/0，记录为未复现的主机停顿异常。
+- **限制**：Roaming 去重只覆盖服务端驱动的 Roaming 增量；不阻止动画重触发，也不改客户端 50ms 报告计划器。补命中过滤沿用 `canBeHitByProjectile` + `canHarmPlayer`，未复刻 TaCZ 的伤害忽略名单/`IGNORE_TEAM_FRIENDLY_FIRE=false` 配置（既有行为）。真实 LAN 带宽、手机/Iris/Forge 实机 MSPT 与 GC 仍未验证。
 
 ## 4. 动画
 

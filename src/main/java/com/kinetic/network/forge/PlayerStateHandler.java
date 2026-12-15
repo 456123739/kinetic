@@ -52,12 +52,35 @@ public final class PlayerStateHandler {
     }
 
     public static void broadcast(ServerPlayer player, PlayerStateUpdate update) {
+        tryBroadcast(player, update);
+    }
+
+    /**
+     * @return 是否已交给 Forge 分发层；false 时调用方不得推进"已发送"去重基线。
+     *
+     * <p>这仍不是可靠投递 ACK，只区分本地构造/分发失败与已提交，不改变协议的 best-effort 语义。
+     */
+    public static boolean tryBroadcast(ServerPlayer player, PlayerStateUpdate update) {
         try {
             NetworkHandler.broadcastToVisiblePlayersAndSelf(update, player);
+            return true;
         } catch (RuntimeException failure) {
             Kinetic.LOGGER.warn(
                     "Failed to broadcast a player-state update for {}",
                     player.getScoreboardName(), failure);
+            return false;
+        }
+    }
+
+    /**
+     * 广播一个已组装好的 FULL；只有成功交给 Forge 分发层后，才按这条包里的 Roaming 段
+     * 替换全局去重基线。单观察者路径不走这里。
+     */
+    public static void broadcastFull(ServerPlayer player,
+                                     ModelInfoCapability capability,
+                                     PlayerStateUpdate update) {
+        if (tryBroadcast(player, update)) {
+            noteFullRoamingDelivered(capability, update);
         }
     }
 
@@ -126,8 +149,9 @@ public final class PlayerStateHandler {
             return false;
         }
         if (broadcast) {
-            broadcast(player, update);
+            broadcastFull(player, capability, update);
         } else {
+            // 单观察者快照不推进全局（广播受众）去重基线。
             sendToObserver(update, player);
         }
         return true;
@@ -224,8 +248,27 @@ public final class PlayerStateHandler {
             owner.commitPlayerStateReport(false);
         }
         if (update != null) {
-            broadcast(sender, update);
+            if (full) {
+                broadcastFull(sender, capability, update);
+            } else if (tryBroadcast(sender, update) && roamingVariables != null) {
+                capability.getPropertiesTracker()
+                        .noteClientRoamingDelivered(roamingKey, roamingVariables);
+            }
         }
+    }
+
+    /** FULL 基线按实际发出的 Roaming 段建立，避免回读能力状态与包内容不一致。 */
+    private static void noteFullRoamingDelivered(ModelInfoCapability capability,
+                                                 PlayerStateUpdate update) {
+        if (!update.hasRoaming()) {
+            return;
+        }
+        var roaming = update.roamingUnsafe();
+        var variables = new Object2FloatOpenHashMap<String>(roaming.variables().size());
+        for (var variable : roaming.variables()) {
+            variables.put(variable.name(), variable.value_());
+        }
+        capability.getPropertiesTracker().noteFullRoaming(roaming.modelKey(), variables);
     }
 
     private static boolean isAnimationAllowed(ModelInfoCapability capability, String animationId) {

@@ -99,7 +99,9 @@ public final class ServerSelfTest {
         // 加了 8 条形状断言之后仍打印 PASS=5，看起来像"只跑了 5 条"。
         log("TOTAL=" + TOTAL + " FAIL=" + failed);
         if (enabled("KINETIC_SELFTEST_EXIT", "kinetic.selftest.exit")) {
-            server.halt(false);
+            // 自检进程必须退出：正常 halt 在等待区块保存时可能挂住，导致 CI 到超时才结束。
+            // 这里只在显式自检退出模式下使用，不影响正常服务器。
+            Runtime.getRuntime().halt(0);
         }
     }
 
@@ -558,6 +560,158 @@ public final class ServerSelfTest {
                             .map(a -> a.stateCase() == com.kinetic.proto.network.AnimationState.StateCase.STOPPED
                                     && a.stopped())
                             .orElse(false));
+
+            // 用真实帧统计验证"去重不丢变化"。计数在交给 Forge 目标前累加，
+            // 因而这里测的是 KINETIC 帧构造/发送尝试，不冒充真实 LAN 到达率。
+            com.kinetic.network.NetworkTrafficStats.reset();
+            tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target, true, "wave");
+            long animationPackets = sentPackets();
+            long animationBytes = sentBytes();
+            for (int i = 0; i < 20; i++) {
+                tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target,
+                        true, "wave");
+            }
+            log(String.format("带宽 相同动作重触发 首次=%d 帧/%d B，再播 20 次后=%d 帧/%d B",
+                    animationPackets, animationBytes, sentPackets(), sentBytes()));
+            failed += check("带宽：测量确实产生了动作帧", animationPackets > 0 && animationBytes > 0);
+            // 同 ID 是重新触发，不是冗余状态：客户端需要 indicateReload() 从头播放。
+            failed += check("同步：同 ID 连播 20 次仍逐次发出（动画重触发不可去重）",
+                    sentPackets() == animationPackets + 20);
+            long beforeJump = sentPackets();
+            tracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target, true, "jump");
+            failed += check("带宽：动作真实变化仍立即发出", sentPackets() > beforeJump);
+
+            var variables = new it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap<String>();
+            for (int i = 0; i < 16; i++) {
+                variables.put("v" + i, (float) i);
+            }
+            // 前面的动作重触发已经消耗限流令牌；等过窗口并断言首条 Roaming 确实发出，
+            // 否则后面的“重复不再发包”可能只是把 pending 留在了队列里，断言会假通过。
+            Thread.sleep(220L);
+            long beforeFirstRoamPackets = sentPackets();
+            long beforeFirstRoamBytes = sentBytes();
+            tracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                    true, 123, variables);
+            long roamingPackets = sentPackets();
+            long roamingBytes = sentBytes();
+            failed += check("带宽：Roaming 首次更新确实发出",
+                    roamingPackets > beforeFirstRoamPackets
+                            && roamingBytes > beforeFirstRoamBytes);
+            for (int i = 0; i < 20; i++) {
+                tracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                        true, 123, variables);
+            }
+            log(String.format("带宽 相同 Roaming 首次累计=%d 帧/%d B，重复 20 次后=%d 帧/%d B",
+                    roamingPackets, roamingBytes, sentPackets(), sentBytes()));
+            failed += check("带宽：相同 Roaming 重复 20 次不再发包",
+                    sentPackets() == roamingPackets && sentBytes() == roamingBytes);
+
+            Thread.sleep(220L);
+            variables.put("v0", 99.0F);
+            tracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                    true, 123, variables);
+            failed += check("带宽：Roaming 真实变化仍发出且清空 pending",
+                    sentPackets() > roamingPackets && !tracker.hasPendingUpdate());
+            long changedPackets = sentPackets();
+            tracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                    true, 123, variables);
+            failed += check("带宽：变化后的相同值再次去重", sentPackets() == changedPackets);
+
+            // ABA：已发 x=0，限流中 pending x=1，又回到 x=0。旧实现会过窗口误发 1。
+            var abaTracker = new com.kinetic.capability.ServerDrivenPlayerPropertiesTracker();
+            abaTracker.tick((net.minecraft.server.level.ServerPlayer) target, false, false);
+            var aba = new it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap<String>();
+            aba.put("x", 0.0F);
+            abaTracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                    true, 456, aba);
+            for (int i = 0; i < 4; i++) {
+                abaTracker.setExtraAnimation((net.minecraft.server.level.ServerPlayer) target,
+                        true, "aba" + i);
+            }
+            aba.put("x", 1.0F);
+            abaTracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                    true, 456, aba);
+            failed += check("带宽：限流中确实暂存了未发出的 Roaming 变化",
+                    abaTracker.hasPendingUpdate());
+            aba.put("x", 0.0F);
+            abaTracker.updateMolangVars((net.minecraft.server.level.ServerPlayer) target,
+                    true, 456, aba);
+            failed += check("带宽：限流中 A→B→A 必须取消未发出的 B（不得误发旧值）",
+                    !abaTracker.hasPendingUpdate());
+            long abaPackets = sentPackets();
+            Thread.sleep(650L);
+            // 不主动调用 updateMolangVars：直接 tick 一次，若旧值 B 仍残留在 pending 中，
+            // 这里会把它发出去；当前实现应无任何新包。
+            abaTracker.tick((net.minecraft.server.level.ServerPlayer) target, true, false);
+            failed += check("带宽：ABA 过窗口后仍不得补发过期值", sentPackets() == abaPackets);
+
+            // 本地分发失败不得推进已发送基线；恢复后，同一个值必须还能重试。
+            var retryTracker = new com.kinetic.capability.ServerDrivenPlayerPropertiesTracker();
+            var retry = new it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap<String>();
+            retry.put("retry", 5.0F);
+            var serverTarget = (net.minecraft.server.level.ServerPlayer) target;
+            var connection = serverTarget.connection;
+            try {
+                serverTarget.connection = null;
+                retryTracker.updateMolangVars(serverTarget, true, 789, retry);
+                failed += check("带宽：分发失败后不得写入已发送 Roaming 基线",
+                        roamingBaseline(retryTracker, "retry") == null);
+            } finally {
+                serverTarget.connection = connection;
+            }
+            retryTracker.updateMolangVars(serverTarget, true, 789, retry);
+            failed += check("带宽：恢复分发后相同值必须允许重试",
+                    roamingBaseline(retryTracker, "retry") != null
+                            && roamingBaseline(retryTracker, "retry") == 5.0F);
+
+            // FULL 基线：只有广播 FULL 成功交给 Forge 后才按实际发出的 Roaming 段替换；
+            // 失败不推进（否则后续相同值的 DELTA 会被错误吞掉），单播 FULL 不推进全局基线。
+            var capability = serverTarget.getCapability(
+                    com.kinetic.capability.ModelInfoCapabilityProvider.MODEL_INFO_CAP)
+                    .resolve().orElse(null);
+            var snapshot = com.kinetic.model.service.ServerModelService.current()
+                    .flatMap(com.kinetic.model.service.ServerModelService::catalog).orElse(null);
+            boolean capabilityReady = capability != null && snapshot != null
+                    && com.kinetic.capability.ModelSelectionService.selectDefault(
+                            capability, snapshot);
+            failed += check("带宽：FULL 测试具备模型能力与目录", capabilityReady);
+            if (capabilityReady) {
+                capability.consumeDirty();
+                var fullTracker = capability.getPropertiesTracker();
+                int fullKey = capability.getModelId().roamingHash();
+                var fullVars = new it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap<String>();
+                fullVars.put("full", 1.25F);
+                Thread.sleep(220L);
+                capability.updateRoamingVars(serverTarget, fullKey, fullVars);
+                failed += check("带宽：FULL 前置 DELTA 已建立基线",
+                        Float.valueOf(1.25F).equals(roamingBaseline(fullTracker, "full")));
+
+                fullVars.put("full", 3.5F);
+                setCapabilityDirty(capability);
+                capability.updateRoamingVars(serverTarget, fullKey, fullVars);
+                try {
+                    serverTarget.connection = null;
+                    com.kinetic.network.forge.PlayerStateHandler
+                            .sendAuthoritativeFull(serverTarget, true);
+                    failed += check("带宽：FULL 广播失败不得推进 Roaming 基线",
+                            Float.valueOf(1.25F).equals(roamingBaseline(fullTracker, "full")));
+                } finally {
+                    serverTarget.connection = connection;
+                }
+                com.kinetic.network.forge.PlayerStateHandler
+                        .sendAuthoritativeFull(serverTarget, true);
+                failed += check("带宽：FULL 成功后才替换 Roaming 基线",
+                        Float.valueOf(3.5F).equals(roamingBaseline(fullTracker, "full")));
+
+                fullVars.put("full", 5.5F);
+                setCapabilityDirty(capability);
+                capability.updateRoamingVars(serverTarget, fullKey, fullVars);
+                boolean unicastFull = com.kinetic.network.forge.PlayerStateHandler
+                        .sendAuthoritativeFull(serverTarget, false);
+                failed += check("带宽：单观察者 FULL 不推进全局 Roaming 基线",
+                        unicastFull && Float.valueOf(3.5F).equals(
+                                roamingBaseline(fullTracker, "full")));
+            }
             retire(target);
         } catch (Throwable t) {
             log("同步检查异常：" + t);
@@ -710,6 +864,88 @@ public final class ServerSelfTest {
                 failed += check("TaCZ 多目标：缝隙射线被否决（size=0）", gapSize == 0);
                 failed += check("TaCZ 多目标：头顶上沿被补命中且是目标", topHasTarget);
 
+                // 两个补命中候选必须按命中点距离排序，不能为了省排序开销改变穿透结算顺序。
+                var second = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                        new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TaczSecond"));
+                second.moveTo(0.5, 100.0, 2.0);
+                second.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                second.setPose(net.minecraft.world.entity.Pose.STANDING);
+                second.refreshDimensions();
+                level.addFreshEntity(second);
+                for (int i = 0; i < 8; i++) {
+                    onTick.invoke(null, second);
+                }
+                Object manyTwo = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
+                boolean ordered = manyTwo instanceof java.util.List<?> l && l.size() == 2
+                        && entityOf(l.get(0)) == target && entityOf(l.get(1)) == second;
+                log("TaCZ 多目标：两个候选 size="
+                        + (manyTwo instanceof java.util.List<?> l ? l.size() : -1)
+                        + " 顺序=" + ordered);
+                failed += check("TaCZ 多目标：两个补命中按近到远排序", ordered);
+                retire(second);
+
+                // 混合：原结果（僵尸 AABB 命中）与近端玩家补命中都在表中，排序不得丢掉原结果，
+                // 且近端玩家必须排到僵尸前（旧实现只追加在表尾，顺序会错）。
+                boolean shapeDisabledBefore = com.kinetic.hitbox.HitShapeToggle.disabled;
+                var zombie = net.minecraft.world.entity.EntityType.ZOMBIE.create(level);
+                var zombie2 = net.minecraft.world.entity.EntityType.ZOMBIE.create(level);
+                try {
+                    zombie.moveTo(0.5, 100.0, 2.0);
+                    zombie.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    level.addFreshEntity(zombie);
+                    Object manyMixed = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
+                    boolean mixedOrdered = manyMixed instanceof java.util.List<?> l && l.size() == 2
+                            && entityOf(l.get(0)) == target && entityOf(l.get(1)) == zombie;
+                    log("TaCZ 多目标：混合原结果＋补命中 size="
+                            + (manyMixed instanceof java.util.List<?> l ? l.size() : -1)
+                            + " 顺序=" + mixedOrdered);
+                    failed += check("TaCZ 多目标：原结果＋补命中仍按命中距离排序且不丢原结果",
+                            mixedOrdered);
+
+                    // 等距稳定：两个重叠僵尸同距，补入近端玩家后，僵尸之间的相对顺序必须保持
+                    // TaCZ 原表顺序（List.sort 稳定；不能因排序打乱等距目标）。
+                    zombie2.moveTo(0.5, 100.0, 2.0);
+                    zombie2.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    level.addFreshEntity(zombie2);
+                    java.util.List<net.minecraft.world.entity.Entity> baseZombies;
+                    java.util.List<net.minecraft.world.entity.Entity> sortedEntities;
+                    try {
+                        com.kinetic.hitbox.HitShapeToggle.disabled = true;
+                        Object baseMany = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
+                        baseZombies = new java.util.ArrayList<>();
+                        if (baseMany instanceof java.util.List<?> l) {
+                            for (Object r : l) {
+                                if (entityOf(r) instanceof net.minecraft.world.entity.Entity e) {
+                                    baseZombies.add(e);
+                                }
+                            }
+                        }
+                        com.kinetic.hitbox.HitShapeToggle.disabled = false;
+                        Object sortedMany = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
+                        sortedEntities = new java.util.ArrayList<>();
+                        if (sortedMany instanceof java.util.List<?> l) {
+                            for (Object r : l) {
+                                if (entityOf(r) instanceof net.minecraft.world.entity.Entity e) {
+                                    sortedEntities.add(e);
+                                }
+                            }
+                        }
+                    } finally {
+                        com.kinetic.hitbox.HitShapeToggle.disabled = shapeDisabledBefore;
+                    }
+                    boolean stable = baseZombies.size() == 2 && sortedEntities.size() == 3
+                            && sortedEntities.get(0) == target
+                            && sortedEntities.get(1) == baseZombies.get(0)
+                            && sortedEntities.get(2) == baseZombies.get(1);
+                    log("TaCZ 多目标：等距稳定 base=" + baseZombies.size()
+                            + " sorted=" + sortedEntities.size() + " 稳定=" + stable);
+                    failed += check("TaCZ 多目标：等距项保持原相对顺序", stable);
+                } finally {
+                    retire(zombie2);
+                    retire(zombie);
+                    com.kinetic.hitbox.HitShapeToggle.disabled = shapeDisabledBefore;
+                }
+
                 // 旁观者必须被过滤：canBeHitByProjectile() = isAlive && isPickable，
                 // 并不排除旁观；TaCZ 的 PROJECTILE_TARGETS 才排除。漏了就会吃掉 pierce 配额。
                 var spec = net.minecraftforge.common.util.FakePlayerFactory.get(level,
@@ -736,21 +972,50 @@ public final class ServerSelfTest {
                 failed++;
             }
 
+            // 用头顶射线测量**原结果为 null 后的补命中**（候选扫描 + 形状 + 排序），
+            // 不用缝隙射线：后者走的是否决分支，根本测不到补命中的成本。
+            var perfFrom = new net.minecraft.world.phys.Vec3(0.5, 101.9, -2.0);
+            var perfTo = new net.minecraft.world.phys.Vec3(0.5, 101.9, 3.0);
             // 多目标路径同样在热路径上（穿透弹每 tick 一次），量一次仅供参考。
+            boolean multiProbeBefore = com.kinetic.hitbox.HitShapeProbe.enabled;
             try {
                 var findManyPerf = util.getMethod("findEntitiesOnPath",
                         net.minecraft.world.entity.projectile.Projectile.class,
                         net.minecraft.world.phys.Vec3.class, net.minecraft.world.phys.Vec3.class);
+                com.kinetic.hitbox.HitShapeProbe.enabled = false;
                 long mStart = System.nanoTime();
                 int mRounds = 300;
                 for (int i = 0; i < mRounds; i++) {
-                    findManyPerf.invoke(null, shooter, gapFrom, gapTo);
+                    findManyPerf.invoke(null, shooter, perfFrom, perfTo);
                 }
                 double multiUs = (System.nanoTime() - mStart) / (double) mRounds / 1000.0;
                 log(String.format("TaCZ 多目标路径（含自检反射）单发=%.2f µs，8 发占 tick %.4f%%",
                         multiUs, multiUs * 8 / 50_000.0 * 100.0));
+            // A/B：把 TaCZ 原成本与我们的形状适配成本分开，避免把反射调用和原版候选扫描
+            // 错算成"高级受击箱太贵"。
+            boolean toggleBefore = com.kinetic.hitbox.HitShapeToggle.disabled;
+            try {
+                com.kinetic.hitbox.HitShapeToggle.disabled = true;
+                long multiOffStart = System.nanoTime();
+                for (int i = 0; i < mRounds; i++) {
+                    findManyPerf.invoke(null, shooter, perfFrom, perfTo);
+                }
+                double multiOffUs = (System.nanoTime() - multiOffStart) / (double) mRounds / 1000.0;
+                com.kinetic.hitbox.HitShapeToggle.disabled = false;
+                long multiOnStart = System.nanoTime();
+                for (int i = 0; i < mRounds; i++) {
+                    findManyPerf.invoke(null, shooter, perfFrom, perfTo);
+                }
+                double multiOnUs = (System.nanoTime() - multiOnStart) / (double) mRounds / 1000.0;
+                log(String.format("TaCZ 多目标 A/B：关闭形状=%.2f µs，开启形状=%.2f µs，适配增量=%.2f µs",
+                        multiOffUs, multiOnUs, multiOnUs - multiOffUs));
+            } finally {
+                com.kinetic.hitbox.HitShapeToggle.disabled = toggleBefore;
+            }
             } catch (Throwable t) {
                 log("TaCZ 多目标计时失败：" + t);
+            } finally {
+                com.kinetic.hitbox.HitShapeProbe.enabled = multiProbeBefore;
             }
 
             // 未命中路径也是热路径：TaCZ 返回 null 时我们要自己扫一遍候选（getEntities + 逐个射线）。
@@ -761,15 +1026,39 @@ public final class ServerSelfTest {
             int gapRounds = 500;
             try {
                 for (int i = 0; i < gapRounds; i++) {
-                    find.invoke(null, shooter, gapFrom, gapTo);
+                    find.invoke(null, shooter, perfFrom, perfTo);
                 }
             } finally {
                 com.kinetic.hitbox.HitShapeProbe.enabled = perfProbeBefore;
             }
             double gapUs = (System.nanoTime() - gapStart) / (double) gapRounds / 1000.0;
+            boolean singleToggleBefore = com.kinetic.hitbox.HitShapeToggle.disabled;
+            try {
+                com.kinetic.hitbox.HitShapeProbe.enabled = false;
+                com.kinetic.hitbox.HitShapeToggle.disabled = true;
+                long singleOffStart = System.nanoTime();
+                for (int i = 0; i < gapRounds; i++) {
+                    find.invoke(null, shooter, perfFrom, perfTo);
+                }
+                double singleOffUs = (System.nanoTime() - singleOffStart)
+                        / (double) gapRounds / 1000.0;
+                com.kinetic.hitbox.HitShapeToggle.disabled = false;
+                long singleOnStart = System.nanoTime();
+                for (int i = 0; i < gapRounds; i++) {
+                    find.invoke(null, shooter, perfFrom, perfTo);
+                }
+                double singleOnUs = (System.nanoTime() - singleOnStart)
+                        / (double) gapRounds / 1000.0;
+                log(String.format("TaCZ 单目标 A/B：关闭形状=%.2f µs，开启形状=%.2f µs，适配增量=%.2f µs",
+                        singleOffUs, singleOnUs, singleOnUs - singleOffUs));
+            } finally {
+                com.kinetic.hitbox.HitShapeToggle.disabled = singleToggleBefore;
+                com.kinetic.hitbox.HitShapeProbe.enabled = perfProbeBefore;
+            }
 
             // 拆分：候选查询 vs 形状射线，谁是大头。
-            var perfBox = shooter.getBoundingBox().expandTowards(gapTo.subtract(gapFrom)).inflate(1.0);
+            var perfBox = shooter.getBoundingBox()
+                    .expandTowards(shooter.getDeltaMovement()).inflate(1.0);
             long qStart = System.nanoTime();
             for (int i = 0; i < gapRounds; i++) {
                 level.getEntitiesOfClass(net.minecraft.world.entity.player.Player.class,
@@ -781,20 +1070,20 @@ public final class ServerSelfTest {
                 com.kinetic.hitbox.ProjectilePlayerHitQuery.raycastPlayer(
                         (net.minecraft.world.entity.player.Player) target,
                         com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.STANDING,
-                        gapFrom, gapTo, 0.0, false);
+                        perfFrom, perfTo, 0.0, false);
             }
             double rayUs = (System.nanoTime() - rStart) / (double) gapRounds / 1000.0;
-            log(String.format("TaCZ 未命中路径拆分：候选查询=%.2f µs 形状射线=%.2f µs", queryUs, rayUs));
+            log(String.format("TaCZ 补命中路径拆分：候选查询=%.2f µs 形状射线=%.2f µs", queryUs, rayUs));
             // 百分比要 ×100：早先漏了，门限 0.2 变成"0.2 = 20%"，等于没有门限（审查发现）。
             double gapPct = gapUs * 8 / 50_000.0 * 100.0;
-            log(String.format("TaCZ 未命中路径（含自检反射）单发=%.2f µs，8 发占 tick %.4f%%",
+            log(String.format("TaCZ 补命中路径（含自检反射）单发=%.2f µs，8 发占 tick %.4f%%",
                     gapUs, gapPct));
             // 生产路径没有 Method.invoke，真正的成本是"候选查询 + 形状射线"（上面拆分过）。
             // 门限按基线 0.2% 卡在这部分；反射开销只出现在自检里，不该算进产品预算。
             double bodyPct = (queryUs + rayUs) * 8 / 50_000.0 * 100.0;
-            log(String.format("TaCZ 未命中路径（查询+形状）单发=%.2f µs，8 发占 tick %.4f%%",
+            log(String.format("TaCZ 补命中路径（查询+形状）单发=%.2f µs，8 发占 tick %.4f%%",
                     queryUs + rayUs, bodyPct));
-            failed += check("TaCZ 未命中路径（查询+形状）8 发占 tick < 0.2%", bodyPct < 0.2);
+            failed += check("TaCZ 补命中路径（查询+形状）8 发占 tick < 0.2%", bodyPct < 0.2);
 
             // 头顶上沿：原版 AABB 只到 1.8，模型头顶到 2.0——这是玩家报告"头顶 1/4 打不到"的位置。
             // 替换窄相位后必须能命中（AABB 漏、模型覆盖）。
@@ -1297,6 +1586,35 @@ public final class ServerSelfTest {
         } catch (Exception t) {
             return "?" + t;
         }
+    }
+
+    private static Float roamingBaseline(
+            com.kinetic.capability.ServerDrivenPlayerPropertiesTracker tracker, String name)
+            throws ReflectiveOperationException {
+        var field = tracker.getClass().getDeclaredField("sentRoaming");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var values = (it.unimi.dsi.fastutil.objects.Object2FloatMap<String>) field.get(tracker);
+        return values.containsKey(name) ? values.getFloat(name) : null;
+    }
+
+    /** 让下一次 updateRoamingVars 只写能力存储、不发 DELTA，用于构造“FULL 携带新值”夹具。 */
+    private static void setCapabilityDirty(
+            com.kinetic.capability.ModelInfoCapability capability)
+            throws ReflectiveOperationException {
+        var field = capability.getClass().getDeclaredField("dirty");
+        field.setAccessible(true);
+        field.setBoolean(capability, true);
+    }
+
+    private static long sentPackets() {
+        return com.kinetic.network.NetworkTrafficStats.snapshot().entries().stream()
+                .mapToLong(com.kinetic.network.NetworkTrafficStats.Entry::sentPackets).sum();
+    }
+
+    private static long sentBytes() {
+        return com.kinetic.network.NetworkTrafficStats.snapshot().entries().stream()
+                .mapToLong(com.kinetic.network.NetworkTrafficStats.Entry::sentBytes).sum();
     }
 
     private static int check(String what, boolean ok) {

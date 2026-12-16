@@ -100,12 +100,16 @@ final class KineticRagdollState {
     private final Quaternionf[] macroOffset = new Quaternionf[KineticRagdollRig.PART_COUNT];
     private boolean macroReady;
 
-    /**
-     * 本帧的地表高度（世界 Y）；{@code NaN} 表示拿不到世界信息，此时不做地面约束。
-     *
-     * <p>由渲染侧每帧传入一次，状态本身不依赖 Minecraft 类型。
-     */
-    private float groundY = Float.NaN;
+    /** Samples the actual terrain column under each extremity; NaN disables that sample. */
+    @FunctionalInterface
+    interface GroundSampler {
+        float heightAt(float x, float z);
+    }
+
+    /** Supplied by the renderer; the state itself stays free of Minecraft types. */
+    private GroundSampler groundSampler;
+    /** Terrain under the torso while it was last actively integrated; drives sleep invalidation. */
+    private float lastTerrainY = Float.NaN;
 
     /** 每帧世界朝向，子骨骼求父级坐标系时使用（滞后一帧，影响可忽略）。 */
     private final Quaternionf[] worldRotation;
@@ -134,6 +138,8 @@ final class KineticRagdollState {
     private final Vector3f lastHips = new Vector3f();
     private final Vector3f lastTorsoCenter = new Vector3f();
     private final Quaternionf lastTorsoRotation = new Quaternionf();
+    /** Exact model-root rotation used by draw(); the physical torso OBB still uses lastTorsoRotation. */
+    private final Quaternionf lastRenderRotation = new Quaternionf();
     private boolean jointsReady;
 
     private float accumulator;
@@ -373,8 +379,11 @@ final class KineticRagdollState {
      * @param partRotation 6 个刚体的世界朝向
      * @param seconds      本帧时间（秒）
      */
-    void step(Vector3f[] partPosition, Quaternionf[] partRotation, float seconds, float groundY) {
-        this.groundY = groundY;
+    void step(Vector3f[] partPosition, Quaternionf[] partRotation, float seconds, GroundSampler groundSampler) {
+        this.groundSampler = groundSampler;
+        this.lastTerrainY = groundSampler == null ? Float.NaN
+                : groundSampler.heightAt(partPosition[RagdollPart.TORSO.index].x,
+                        partPosition[RagdollPart.TORSO.index].z);
         updateHistory(partPosition, partRotation, seconds);
         if (!historyReady || !macroReady) {
             // 首帧只记录历史：还没有可用的父级朝向，积分会算错方向。
@@ -392,7 +401,10 @@ final class KineticRagdollState {
             // 掉帧时丢弃积压，避免补步雪崩。
             accumulator = 0f;
         }
-        asleep = steps == 0 && isSettled();
+        // A zero-substep frame says nothing about angular equilibrium: at high render FPS it can
+        // happen before the very first integration. Never let that frame freeze the captured pose.
+        // Once asleep, the renderer keeps reusing the pose until a rigid transform actually changes.
+        asleep = SubJointDynamics.maySleepAfterSteps(steps, isSettled());
     }
 
     private void updateHistory(Vector3f[] partPosition, Quaternionf[] partRotation, float seconds) {
@@ -440,11 +452,12 @@ final class KineticRagdollState {
             // 当作滞后项）。提供方在接触求解、休眠切换时会产生毫米级的瞬时修正，二阶层差会把
             // 它放大成十几弧度/秒的角速度——实机表现就是尸体的小腿/前臂在静止时抽搐。
             // 重力项本身就能让关节摆到自然下垂方向并停住，不需要这个噪声源。
+            int base = i * 3;
             tmpA.set(parentWorld).invert();
             tmpV1.set(GRAVITY).rotate(tmpA);
-            SubJointDynamics.gravityTorque(restDirection[i], tmpV1, dynamic.gravity, tmpV3);
+            KineticRagdollMath.eulerToQuaternion(angle[base], angle[base + 1], angle[base + 2], tmpB);
+            SubJointDynamics.gravityTorque(restDirection[i], tmpB, tmpV1, dynamic.gravity, tmpV3);
 
-            int base = i * 3;
             for (int axis = 0; axis < 3; axis++) {
                 float current = angle[base + axis];
                 // 没有回位弹簧：只有重力/惯性力矩与阻尼，关节像钟摆一样自然摆动并停在
@@ -484,7 +497,19 @@ final class KineticRagdollState {
      */
     private void applyGroundAvoidance(KineticRagdollRig.Dynamic dynamic, int index,
                                       Quaternionf parentWorld) {
-        if (dynamic.tipBone < 0 || !jointsReady || Float.isNaN(groundY)) {
+        if (!jointsReady || groundSampler == null) {
+            return;
+        }
+        // Hands and feet have no child pivot: extend along the rest direction by the authored
+        // tip radius. The joint pivot stays the lever origin; using the pivot as both origin and
+        // contact point would make the lever zero and silently disable the constraint.
+        tmpV1.set(dynamic.tipBone >= 0 ? tipLocal[index] : jointLocal[index]);
+        if (dynamic.tipBone < 0) {
+            tmpV1.add(restDirection[index].mul(dynamic.tipRadius, tmpV2));
+        }
+        modelToWorld(tmpV1);
+        float groundY = groundSampler.heightAt(tmpV1.x, tmpV1.z);
+        if (Float.isNaN(groundY)) {
             return;
         }
         // 地表高于躯干说明这份高度不可信（例如尸体卡在方块里，或站在台阶下取到了上层的面）。
@@ -492,9 +517,7 @@ final class KineticRagdollState {
         if (groundY > lastTorsoCenter.y + GROUND_TRUST_MARGIN) {
             return;
         }
-        tmpV1.set(tipLocal[index]);
-        modelToWorld(tmpV1);
-        float floor = groundY + GROUND_MARGIN;
+        float floor = groundY + GROUND_MARGIN + dynamic.tipRadius;
         if (tmpV1.y >= floor) {
             return;
         }
@@ -579,7 +602,7 @@ final class KineticRagdollState {
     private void modelToWorld(Vector3f point) {
         point.sub(rig.rootPivotX * MODEL_UNIT, rig.rootPivotY * MODEL_UNIT, rig.rootPivotZ * MODEL_UNIT);
         point.mul(widthScale, heightScale, widthScale);
-        point.rotate(lastTorsoRotation);
+        point.rotate(lastRenderRotation);
         point.add(lastHips);
     }
 
@@ -653,6 +676,7 @@ final class KineticRagdollState {
 
         lastTorsoCenter.set(partPosition[RagdollPart.TORSO.index]);
         lastTorsoRotation.set(torsoRotation);
+        lastRenderRotation.set(torsoRotation).mul(capturedTorsoInverse);
         // 髋部 = 躯干中心沿躯干自身「下」方向偏移半个躯干高（与 RagdollBodyFactory 的 humanoidHip 同一定义）。
         lastHips.set(lastTorsoCenter);
         tmpV1.set(0f, -TORSO_HALF.y, 0f).rotate(torsoRotation);
@@ -699,6 +723,14 @@ final class KineticRagdollState {
         return lastHips.z;
     }
 
+    /** A sleeping body re-integrates when the terrain below it changes (waking constraints too). */
+    boolean terrainChangedAt(float x, float z, GroundSampler sampler) {
+        if (sampler == null) {
+            return false;
+        }
+        return SubJointDynamics.terrainChanged(lastTerrainY, sampler.heightAt(x, z));
+    }
+
     /** 提取原生模型状态。 */
     boolean extract() {
         return renderState.extract(model);
@@ -707,6 +739,11 @@ final class KineticRagdollState {
     /** 释放原生模型状态。布娃娃消失或被替换时必须调用，否则每具尸体会漏一份 native 资源。 */
     void close() {
         renderState.close();
+    }
+
+    /** Rest pivot of a bone in model blocks; pose matrices transform these points. */
+    private void pivotOf(int bone, Vector3f out) {
+        out.set(model.getSortedBones().get(bone).getPivot()).mul(MODEL_UNIT);
     }
 
     /** 读取末端与自身关节位置（模型局部空间），供下一帧防穿透使用。 */
@@ -724,11 +761,16 @@ final class KineticRagdollState {
                 jointsReady = false;
                 return;
             }
+            // BonePoseView holds model-space deformation matrices, not absolute joint
+            // translations: at rest every matrix is identity (translation 0). Recover the
+            // actual joint by deforming its rest pivot, in model units -> blocks.
             var matrix = poses.getPose(bone, matrixScratch);
-            jointLocal[i].set(matrix.m30(), matrix.m31(), matrix.m32());
+            pivotOf(bone, jointLocal[i]);
+            matrix.transformPosition(jointLocal[i]);
             if (tip >= 0 && tip < poses.getBoneCount()) {
                 matrix = poses.getPose(tip, matrixScratch);
-                tipLocal[i].set(matrix.m30(), matrix.m31(), matrix.m32());
+                pivotOf(tip, tipLocal[i]);
+                matrix.transformPosition(tipLocal[i]);
             }
         }
         jointsReady = true;

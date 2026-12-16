@@ -8,10 +8,10 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,852,276 |
-| sha256 | `fb168d2270cd1c32730abb1cb9bdf4cbf754a19f0ece3433353771d6b98c7f48` |
-| 测试 | 1027 tests / 0 failures / 0 errors / 12 skipped；TaCZ 服务端自检 96 PASS / 0 FAIL |
-| 构建 | JDK 17：`./gradlew build --offline`（含全量测试）pass |
+| 字节数 | 17,854,029 |
+| sha256 | `58f2e41769134a70f14ec739af9100653dba488e2f71b754862edf74448eaf83` |
+| 测试 | 1030 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 7/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
+| 构建 | JDK 17：`./gradlew test ragdollPhysicsTest build --offline` pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
 复核命令：
@@ -21,6 +21,7 @@
 LANG=C.UTF-8 LC_ALL=C.UTF-8 ./gradlew build -x test --offline --console=plain
 sha256sum build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar
 ./gradlew test --console=plain   # full audio verification also requires KINETIC_AUDIO_FIXTURE_DIR
+./gradlew ragdollPhysicsTest --offline -I gradle/dev/local-repo-init.gradle --no-build-cache
 python3 docs/tools/check_docs.py   # requires Python 3
 ```
 
@@ -196,6 +197,8 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 | 第一人称手臂 / 背景渲染 | `RenderArmEvent` 与背景层调用仍被注释；启用必须实机验证 |
 | Curios worker 路径 | 已加线程门，但 worker 上"条件为 false"的观感没有实机验证 |
 | 动画求值的事务性 | 控制器级已隔离，但被跳过的那一帧仍是"部分更新"（同帧更早的控制器写入不回滚） |
+| 玩家布娃娃 Jolt 后端与真实客户端观感 | 离线夹具只运行提供方 JBullet 后端；Jolt 原生库不在测试类路径，真实 GPU/Forge 多尸体帧时间未测 |
+| 自定义同名骨架与非单位缩放的布娃娃 | 当前验证对象是内置 Steve 骨骼；宏父链存在非单位静止旋转或高度缩放不为 1 时的精确对齐仍是已知边界 |
 
 ## 6. 本轮执行记录（2026-11-28）
 
@@ -221,4 +224,5 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 - 网络带宽审计（2026-11-30）：确认 KINETIC 不改服务端玩家 AABB/碰撞箱，原版位置/姿态/潜行/趴下事实仍由 Minecraft 网络负责；玩家表现同步仍是 tracking-scoped。新增 Q7 量化轴比较，抑制同一 wire 桶内的原始浮点抖动（实测该输入包只在骑乘时发送，步行时服务端轴不变，故收益仅限骑乘+模拟输入的窄场景）；删除客户端 roaming 对空 `reportRoamingChanges` 的无效字符串转换；投射物/载具重复 model+Molang state 更新去重，`StartTracking` 仍发送当前快照。回归：`QuantizedMovementStateTest`、`MinecraftStateHandlerTest`；真实 Forge/LAN 包数/字节/fan-out 仍未验收，详见 `docs/status/known-issues/network.md`。
 - 第三轮（滞空与接缝）：把"长滞空循环跳跃、手臂外甩、起落跳帧"作为缺陷处理，改为一次性弧线 + 循环 `fall`，首帧复刻步态帧、末帧等于 `fall` 首帧；改用 PCHIP 烘焙曲线并量化每帧姿态变化（疾跑起跳 33°/帧 → 顶点 2.4 → 落地前 6）。证据：`jump-seam.png`（sha256 `b6ffe5645b6ccb93f795ff53ba07b27339cae65f056453e75f199df214ca247e`）、`fall-angles.png`（`f4bf52e1912bf3def612a86da29ba4aabd5f43e531c019d7f159e7dc0a806a24`）。
 - 第二轮（分型打磨）：把"两段像同一个动作"作为缺陷处理，按 FA 的组织思路（普通跳/疾跑跳独立状态、按脚起跳计时、速度平方缩放、疾跑抑制平衡摆臂）重写为双足跳 vs 跃出，并修掉 `UpBody`+`UpperBody` 累加导致的双倍前倾。对照图 `jump-walking-vs-sprint.png`（sha256 `c31fe504fe7bf6fd2adf8dee1d8795fdab78de6e3ecc8e58c914e3e07a3905e3`）、`walking_jump-angles.png`（`0c59fa2eba1222244e98fb47b80591518a81e65a637af4a2f2da393477ce13e4`）、`sprint_jump-angles.png`（`dac5020ffd58fbb42d256e7dc9187c2259462fca880d70a51933a1e3f49d66fe`）。
+- 玩家布娃娃物理修复（2026-12-16）：完整 `MobPose` 注入补齐提供方要求的六段非空半尺寸，消除 `MobPoseCapture.extentsFor` 的必现 NPE；移除 `getXRot()` 视角俯仰对整具尸体初始朝向的污染；细分关节重力改用当前关节角旋转后的力臂；高帧率零子步帧不得进入休眠；地面检测从变形矩阵变换骨骼静止枢轴取得真实关节位置，按每个末端所在列采样地形，手/脚使用末端半径；地面约束使用与绘制一致的根旋转，地形变化使休眠缓存失效。证据：`KineticRagdollSubJointTest`、`KineticRagdollStatePhysicsTest`（真实内置 Steve 骨架/状态）、`RagdollifiedPhysicsFixtureTest`（真实 Ragdollified 1.2.2 六刚体/JBullet）与 `RagdollOfflineVisualTest`（侧视/前斜视真实刚体深度渲染，[侧视](figures/ragdoll-physics-side.png)、[前斜视](figures/ragdoll-physics-front.png)）；`ragdollPhysicsTest` 7/0；全量 `1030/0/0/12`、processorTest `11/0`；最终 JAR 见 §0。边界：未启动客户端，Jolt 与真实 Forge/GPU 观感、自定义骨链和非单位缩放未验收。
 - 第一轮多角度实渲染审查：侧视放大发现旧稿躯干后仰、双腿角度接近导致侧视重合成一条腿、小臂未参与、0.82 秒尾段超出滞空窗口。修正符号与错腿收腿后重渲染，`analysis/anim_render.py` 新增 `--fixed-frame`（逐帧自动取景会把腾空高度归一化掉），`analysis/jump_review.py` 输出五角度固定取景图。证据：`build/verification/animation/walking_jump-angles.png`（sha256 `7d4028d5b7e99818e735299c8d7a273ef4231dfb6f90e41e2b386b88a2594e82`）、`sprint_jump-angles.png`（`87dabf33651a1049f01852ee3fd5eeceacde5f63b47d5ac7adb36a2f8211e22b`）；守护 `MovementAnimationAssetTest`。默认动画契约仍是 362 条，modelHash 随动画内容更新为 `d61ecaf47313e1fb99fec7584b9d89fe15da2e1dde2d5c7788849eaa2f3edb16`。

@@ -1,5 +1,6 @@
 package com.kinetic.client.compat.ragdollified;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +26,7 @@ class KineticRagdollSubJointTest {
         var rest = new Vector3f(0f, -1f, 0f);
         var gravity = new Vector3f(0f, -1f, 0f);
         var torque = new Vector3f();
-        SubJointDynamics.gravityTorque(rest, gravity, GRAVITY_GAIN, torque);
+        SubJointDynamics.gravityTorque(rest, new Quaternionf(), gravity, GRAVITY_GAIN, torque);
         assertEquals(0f, torque.length(), 1.0e-6f,
                 "静止下垂时不应有持续力矩，否则关节会绕着平衡点一直抖");
     }
@@ -35,9 +36,27 @@ class KineticRagdollSubJointTest {
         var rest = new Vector3f(1f, 0f, 0f);
         var gravity = new Vector3f(0f, -1f, 0f);
         var torque = new Vector3f();
-        SubJointDynamics.gravityTorque(rest, gravity, GRAVITY_GAIN, torque);
+        SubJointDynamics.gravityTorque(rest, new Quaternionf(), gravity, GRAVITY_GAIN, torque);
         assertTrue(torque.length() <= GRAVITY_GAIN + 1.0e-4f,
                 "力矩不得超过 rest×gravity 的最大模长乘以增益");
+    }
+
+    @Test
+    void zeroSubstepFrameCannotFreezeAnUnintegratedDeathPose() {
+        assertTrue(!SubJointDynamics.maySleepAfterSteps(0, true),
+                "even zero measured velocity cannot prove equilibrium before a fixed physics step ran");
+        assertTrue(SubJointDynamics.maySleepAfterSteps(1, true));
+        assertTrue(!SubJointDynamics.maySleepAfterSteps(1, false));
+    }
+
+    @Test
+    void terrainChangeInvalidatesASleepingJointPose() {
+        assertTrue(SubJointDynamics.terrainChanged(Float.NaN, 64f),
+                "gaining terrain information must run the constraints for the first time");
+        assertTrue(SubJointDynamics.terrainChanged(64f, 64.5f));
+        assertTrue(!SubJointDynamics.terrainChanged(64f, 64f));
+        assertTrue(!SubJointDynamics.terrainChanged(64f, Float.NaN),
+                "losing world information must not produce a terrain-driven kick");
     }
 
     @Test
@@ -51,18 +70,38 @@ class KineticRagdollSubJointTest {
     }
 
     @Test
+    void bentJointUsesItsCurrentLeverNotTheRestDirection() {
+        float angle = 0.6f;
+        var rest = new Vector3f(0f, -1f, 0f);
+        var gravity = new Vector3f(0f, -1f, 0f);
+        var torque = new Vector3f();
+        SubJointDynamics.gravityTorque(rest, new Quaternionf().rotationX(angle),
+                gravity, GRAVITY_GAIN, torque);
+        assertEquals(-GRAVITY_GAIN * (float) Math.sin(angle), torque.x, 1.0e-5f,
+                "弯曲力臂必须产生把关节带回下垂方向的恢复力矩");
+        assertEquals(0f, torque.y, 1.0e-6f);
+        assertEquals(0f, torque.z, 1.0e-6f);
+    }
+
+    @Test
     void jointSettlesInsteadOfOscillatingForever() {
-        // 单轴钟摆：τ = -k·sin(θ) - c·ω。只在重力项存在时应当收敛到 0 角速度。
+        // 直接执行生产重力项：τ = -k·sin(θ) - c·ω。
         float angle = 0.6f;
         float velocity = 0f;
         float damping = 2.4f;
         float gravity = 8f;
+        var rest = new Vector3f(0f, -1f, 0f);
+        var worldGravity = new Vector3f(0f, -1f, 0f);
+        var rotation = new Quaternionf();
+        var torque = new Vector3f();
         for (int step = 0; step < 600; step++) {
-            float torque = -gravity * (float) Math.sin(angle) - damping * velocity;
-            velocity = SubJointDynamics.stepAngularVelocity(velocity, torque, DT);
+            SubJointDynamics.gravityTorque(rest, rotation.rotationX(angle),
+                    worldGravity, gravity, torque);
+            velocity = SubJointDynamics.stepAngularVelocity(velocity,
+                    torque.x - damping * velocity, DT);
             angle += velocity * DT;
         }
-        assertEquals(0f, velocity, 0.05f, "两秒内必须停下，不能持续摆动");
+        assertEquals(0f, velocity, 0.05f, "十秒内必须停下，不能持续摆动");
         assertEquals(0f, angle, 0.05f, "应当收敛到自然下垂方向");
     }
 
@@ -76,15 +115,16 @@ class KineticRagdollSubJointTest {
         var gravity = new Vector3f(0f, -1f, 0f);
         var torque = new Vector3f();
         var noise = new Vector3f();
+        var rotation = new Quaternionf();
         float velocity = 0f;
         float angle = 0.4f;
         for (int step = 0; step < 300; step++) {
             noise.set((float) random.nextGaussian(), (float) random.nextGaussian(),
                     (float) random.nextGaussian()).mul(0.01f);
-            var direction = new Vector3f(rest).rotateAxis(angle, 1f, 0f, 0f).add(noise);
-            SubJointDynamics.gravityTorque(direction, gravity, GRAVITY_GAIN, torque);
+            SubJointDynamics.gravityTorque(rest, rotation.rotationX(angle),
+                    gravity, GRAVITY_GAIN, torque);
             float dampingTorque = -2.4f * velocity;
-            velocity = SubJointDynamics.stepAngularVelocity(velocity, torque.y + dampingTorque, DT);
+            velocity = SubJointDynamics.stepAngularVelocity(velocity, torque.x + dampingTorque, DT);
             angle += velocity * DT;
         }
         assertTrue(Math.abs(velocity) < 0.5f,

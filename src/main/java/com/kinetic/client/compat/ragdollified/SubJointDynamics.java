@@ -1,5 +1,6 @@
 package com.kinetic.client.compat.ragdollified;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
@@ -21,6 +22,23 @@ final class SubJointDynamics {
     private SubJointDynamics() {
     }
 
+    /** A render frame with no fixed substep must never be the reason a captured joint freezes. */
+    static boolean maySleepAfterSteps(int completedSteps, boolean physicallySettled) {
+        return completedSteps > 0 && physicallySettled;
+    }
+
+    /**
+     * Whether a cached sleeping pose must integrate again after the terrain under its torso changed.
+     * Losing terrain information is not a change; gaining it must wake constraints that were never run.
+     */
+    static boolean terrainChanged(float previousGroundY, float currentGroundY) {
+        if (Float.isNaN(currentGroundY)) {
+            return false;
+        }
+        return Float.isNaN(previousGroundY)
+                || Math.abs(currentGroundY - previousGroundY) > 0.02f;
+    }
+
     /** 单轴角速度推进：{@code ω' = clamp(ω + τ·dt)}。 */
     static float stepAngularVelocity(float velocity, float torque, float dt) {
         float next = velocity + torque * dt;
@@ -34,12 +52,13 @@ final class SubJointDynamics {
     }
 
     /**
-     * 重力下垂力矩：{@code rest × gravityInParent × gain}。
+     * 重力下垂力矩：{@code (jointRotation * rest) × gravityInParent × gain}。
      *
-     * <p>休息方向与重力平行时为零，这就是"摆到自然下垂就停住"的平衡点，不需要额外回位弹簧。
+     * <p>力臂必须随当前关节角旋转。使用未旋转的 rest 会把直立父级下的任意弯姿错误地当成零力矩，
+     * 或在翻滚父级下施加不随角度收敛的恒力矩。当前方向与重力平行时才是平衡点。
      */
-    static void gravityTorque(Vector3f restDirection, Vector3f gravityInParent, float gain,
-                              Vector3f out) {
-        restDirection.cross(gravityInParent, out).mul(gain);
+    static void gravityTorque(Vector3f restDirection, Quaternionf jointRotation,
+                              Vector3f gravityInParent, float gain, Vector3f out) {
+        out.set(restDirection).rotate(jointRotation).cross(gravityInParent).mul(gain);
     }
 }

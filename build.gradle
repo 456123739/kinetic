@@ -172,6 +172,13 @@ sourceSets {
         compileClasspath += sourceSets.main.output.classesDirs
         runtimeClasspath += output + compileClasspath + files('src/main/resources')
     }
+    // Optional-provider physics runs in isolation: the ordinary test runtime deliberately omits
+    // Ragdollified so the no-provider isolation tests remain meaningful.
+    ragdollTest {
+        java.srcDir 'src/ragdollTest/java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + sourceSets.test.output
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.runtimeClasspath + sourceSets.test.output
+    }
 }
 
 processResources {
@@ -276,6 +283,10 @@ dependencies {
     processorTestImplementation platform('org.junit:junit-bom:5.11.4')
     processorTestImplementation 'org.junit.jupiter:junit-jupiter'
     processorTestImplementation 'com.google.code.gson:gson:2.10.1'
+
+    ragdollTestImplementation platform('org.junit:junit-bom:5.11.4')
+    ragdollTestImplementation 'org.junit.jupiter:junit-jupiter'
+    ragdollTestRuntimeOnly files('libs/ragdollified-1.20.1-1.2.2.jar')
 
     modCompileOnly 'libs:firstperson-forge:2.2.3-mc1.20'
     modCompileOnly 'libs:notenoughanimations-forge:1.6.4-mc1.20'
@@ -383,6 +394,14 @@ tasks.withType(Test).configureEach {
         exceptionFormat = 'full'
         events 'failed'
     }
+}
+
+tasks.register('ragdollPhysicsTest', Test) {
+    description = 'Runs the real Ragdollified six-body physics and offline rendering fixtures.'
+    group = 'verification'
+    testClassesDirs = sourceSets.ragdollTest.output.classesDirs
+    classpath = sourceSets.ragdollTest.runtimeClasspath
+    outputs.upToDateWhen { false }
 }
 
 tasks.register('processorTest', Test) {

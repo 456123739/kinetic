@@ -74,6 +74,19 @@ public final class RagdollifiedCompat {
     private static final String RAGDOLL_PART_CLASS = "com.raiiiden.ragdollified.RagdollPart";
     private static final String PLAYER_ENTITY_ID = "minecraft:player";
 
+    /**
+     * The provider requires a non-null half-extent vector whenever a PartTransform exists.
+     * Keep its authored player body shapes: KINETIC changes the visual skeleton, not collision geometry.
+     */
+    private static final float[][] PROVIDER_HALF_EXTENTS = {
+            {0.25f, 0.375f, 0.15f},  // TORSO
+            {0.25f, 0.25f, 0.25f},   // HEAD
+            {0.125f, 0.375f, 0.125f},// LEFT_ARM
+            {0.125f, 0.375f, 0.125f},// RIGHT_ARM
+            {0.125f, 0.375f, 0.125f},// LEFT_LEG
+            {0.125f, 0.375f, 0.125f} // RIGHT_LEG
+    };
+
     /** 死亡姿态最多保鲜这么久（毫秒）；超时仍未构造出布娃娃就放弃。 */
     /**
      * 姿态重写的存活窗口。
@@ -150,6 +163,11 @@ public final class RagdollifiedCompat {
     }
 
     private RagdollifiedCompat() {
+    }
+
+    /** Authored half extents supplied with each captured provider transform (provider requires non-null). */
+    static float[] providerHalfExtents(int part) {
+        return PROVIDER_HALF_EXTENTS[part].clone();
     }
 
     /**
@@ -542,9 +560,11 @@ public final class RagdollifiedCompat {
                 Map<Object, Object> transforms = new LinkedHashMap<>(6);
                 for (int part = 0; part < names.length; part++) {
                     float[] value = placement[part];
+                    float[] half = PROVIDER_HALF_EXTENTS[part];
                     transforms.put(ragdollPart(names[part]), transform.newInstance(
                             vector.newInstance(value[0], value[1], value[2]),
-                            quaternion.newInstance(value[3], value[4], value[5], value[6]), null));
+                            quaternion.newInstance(value[3], value[4], value[5], value[6]),
+                            vector.newInstance(half[0], half[1], half[2])));
                 }
                 var origin = vector.newInstance((float)player.getX(), (float)player.getY(), (float)player.getZ());
                 return mobPoseConstructor.getDeclaringClass().getConstructor(Map.class, Map.class, vectorClass)

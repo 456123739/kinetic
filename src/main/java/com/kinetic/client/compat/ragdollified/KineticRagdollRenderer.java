@@ -98,6 +98,9 @@ public final class KineticRagdollRenderer {
     /** Per-ragdoll stall sampling; never share frame samples across different corpses. */
     private static final Map<Integer, StallSample> STALL_SAMPLES = new HashMap<>();
     private record StallSample(org.joml.Vector3f torso, int frames) {}
+    /** Allocation-free per-column lookup; only called while a limb actually approaches terrain. */
+    private static final KineticRagdollState.GroundSampler GROUND_SAMPLER =
+            KineticRagdollRenderer::groundHeightAt;
 
     private KineticRagdollRenderer() {
     }
@@ -141,8 +144,10 @@ public final class KineticRagdollRenderer {
     }
 
     private static Quaternionf providerBase(AbstractClientPlayer player) {
-        return new Quaternionf().rotationXYZ(player.getXRot() * Mth.DEG_TO_RAD,
-                (180f - player.yBodyRot) * Mth.DEG_TO_RAD, 0f);
+        // Match Ragdollified's ordinary humanoid spawn: camera pitch is not a whole-body tilt.
+        // Swimming/prone model rotations live in the captured bones; the provider applies its own
+        // swimming spawn rotation. Macro offsets still preserve the exact captured first frame.
+        return new Quaternionf().rotationY((180f - player.yBodyRot) * Mth.DEG_TO_RAD);
     }
 
     /** Six evaluated orientations, including animated parent chains; null when no KINETIC pose exists. */
@@ -193,8 +198,7 @@ public final class KineticRagdollRenderer {
         String[] names = {"AllBody", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg"};
         float[] centerY = {6f, 4f, -6f, -6f, -6f, -6f};
         var rest = new com.kinetic.geckolib3.model.AnimatedGeoModel(captured.source());
-        var providerBase = new org.joml.Quaternionf().rotationXYZ(player.getXRot() * Mth.DEG_TO_RAD,
-                (180f - player.yBodyRot) * Mth.DEG_TO_RAD, 0f);
+        var providerBase = providerBase(player);
         var world = new Matrix4f().rotation(providerBase)
                 .scale(captured.widthScale(), captured.heightScale(), captured.widthScale());
         try (var currentState = com.kinetic.natives.render.NativeModelState.create();
@@ -434,11 +438,11 @@ public final class KineticRagdollRenderer {
         }
 
         state.ensureMacroOffsets(rotations);
-        boolean settled = state.isAsleep() && state.poseUnchanged(positions, rotations);
+        boolean settled = state.isAsleep() && state.poseUnchanged(positions, rotations)
+                && !state.terrainChangedAt(anchor.position.x, anchor.position.z, GROUND_SAMPLER);
         if (!settled) {
             if (subBonePhysics()) {
-                state.step(positions, rotations, deltaSeconds,
-                        groundHeightAt(anchor.position.x, anchor.position.z));
+                state.step(positions, rotations, deltaSeconds, GROUND_SAMPLER);
             }
             state.buildPose(positions, rotations);
             boolean extracted;

@@ -36,7 +36,7 @@
 玩家死亡布娃娃的可见身体接管见[布娃娃身体接管](../../architecture/integration/ragdoll.md)。当前状态：
 
 - 接管依赖提供方的玩家身体渲染路径；提供方版本变化导致注入点失配时，本功能静默回退到提供方原版人形，这是预期降级而非缺陷。现在这条降级是被**强制**的：只有观察到注入点真的被调用过才允许接管，所以失配时不会出现"两套模型同时绘制"。没有任何自动化手段能在版本变化时提前发现失配（只能从日志里看出接管从未生效）。
-- 姿态映射、零跳变与关节范围语义由 `KineticRagdollMathTest` 覆盖；次级动力学的稳定性、防穿透与真实观感没有任何自动化覆盖。
+- 姿态映射、零跳变与关节范围语义由 `KineticRagdollMathTest` 覆盖；次级动力学、高帧率休眠、地形变化缓存失效与真实关节位置恢复由 `KineticRagdollSubJointTest` / `KineticRagdollStatePhysicsTest` 覆盖；提供方真实六刚体工厂、关节、JBullet 落地与爆炸速度增量由 `RagdollifiedPhysicsFixtureTest` 覆盖，另有 `RagdollOfflineVisualTest` 的两视角 CPU 深度渲染。它们仍不等于真实 Forge 客户端/GPU 观感：Jolt 后端、MOD 模型骨链与多尸体帧时间未验收。
 - 断肢仍由提供方按原版人形绘制，因此玩家模型与断肢外观可能不一致；KINETIC 侧只保证断肢部位不再被画到别的布娃娃的位姿上。
 - 骨架与内置 Steve/Alex 不同的作品模型不进入接管，直接使用提供方原版人形。
 - 与皮肤类模组的组合、护甲与饰品的对齐、以及多具布娃娃同时存在时的帧率影响，都尚未在真实 Forge world 中验收。

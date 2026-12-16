@@ -71,6 +71,41 @@ class RagdollifiedPhysicsFixtureTest {
     }
 
     @Test
+    void deathBesideWallStopsAtWallAndRestsOnTheFloor() {
+        Fixture captured = new Fixture(pose(32f, -18f, 9f, 6f), new Vector3f());
+        Fixture fixture = new Fixture(fullPoseOf(captured), new Vector3f(), true);
+        float maxZ = Float.NEGATIVE_INFINITY;
+        float nearestContact = Float.POSITIVE_INFINITY;
+        for (int tick = 0; tick < 240; tick++) {
+            Vector3f min = new Vector3f();
+            Vector3f max = new Vector3f();
+            for (PhysicsBody part : fixture.parts) {
+                part.getWorldAabb(min, max);
+                maxZ = Math.max(maxZ, max.z);
+                nearestContact = Math.min(nearestContact, Math.abs(max.z - fixture.wallNearZ()));
+            }
+            assertTrue(maxZ <= fixture.wallNearZ() + 0.06f,
+                    "corpse penetrated wall at tick " + tick + ": maxZ=" + maxZ
+                            + " nearZ=" + fixture.wallNearZ());
+            fixture.step();
+        }
+        Sample finalSample = fixture.sample();
+        Vector3f velocity = new Vector3f();
+        fixture.parts.get(RagdollPart.TORSO.index).getLinearVelocity(velocity);
+        assertTrue(maxZ >= fixture.wallNearZ() - 0.06f,
+                "corpse must actually contact the wall, maxZ=" + maxZ + " nearZ=" + fixture.wallNearZ());
+        assertTrue(nearestContact <= 0.06f, "wall contact was never observed");
+        assertTrue(finalSample.lowestY() > -0.06f,
+                "wall-leaning corpse must remain above the floor: " + finalSample.lowestY());
+        assertTrue(finalSample.torsoY() < 1.0f,
+                "wall-leaning corpse must slump well below standing height: " + finalSample.torsoY());
+        assertTrue(finalSample.torsoUpY() < 0.7f,
+                "wall-leaning corpse must stay visibly tilted, not upright: " + finalSample.torsoUpY());
+        assertTrue(velocity.length() < 0.2f,
+                "wall-leaning corpse must come to rest: " + velocity);
+    }
+
+    @Test
     void productionPartTransformsSatisfyTheProviderExtentsContract() {
         for (RagdollPart part : RagdollPart.values()) {
             float[] half = RagdollifiedCompat.providerHalfExtents(part.index);
@@ -99,25 +134,38 @@ class RagdollifiedPhysicsFixtureTest {
         Sample fallen = fixture.sample();
         Vector3f beforeBlast = fixture.torsoPosition();
         // Same as ClientRagdoll.applyGlobalVelocityKick(velocity, null): add to every part and activate it.
-        for (PhysicsBody part : fixture.parts) {
-            Vector3f velocity = new Vector3f();
-            part.getLinearVelocity(velocity);
-            velocity.add(new Vector3f(4f, 6f, 4f));
-            part.setLinearVelocity(velocity);
-            part.activate();
-        }
-        for (int tick = 100; tick < 160; tick++) {
+        applyGlobalKick(fixture, new Vector3f(4f, 6f, 4f));
+        for (int tick = 100; tick < 240; tick++) {
             if (tick % 10 == 0) append(timeline, tick, fixture.sample(), fixture.torsoPosition());
             fixture.step();
         }
         Vector3f afterBlast = fixture.torsoPosition();
         afterBlast.sub(beforeBlast);
+        Sample finalSample = fixture.sample();
+        Vector3f finalVelocity = new Vector3f();
+        fixture.parts.get(RagdollPart.TORSO.index).getLinearVelocity(finalVelocity);
         Path output = Path.of("build", "figures", "ragdoll-physics-full-pose.csv");
         Files.createDirectories(output.getParent());
         Files.writeString(output, timeline.toString(), StandardCharsets.UTF_8);
         assertTrue(fallen.torsoUpY() < 0.35f, "captured leaning corpse must finish falling: " + fallen.torsoUpY());
         assertTrue(fallen.lowestY() > -0.06f, "full-pose rigid parts must stay above floor: " + fallen.lowestY());
         assertTrue(afterBlast.length() > 0.2f, "a later impulse must move the corpse: " + afterBlast.length());
+        assertTrue(finalSample.torsoUpY() < 0.35f && finalSample.torsoY() < 0.30f,
+                "blast flight must end with the body back on the ground: " + finalSample);
+        assertTrue(finalSample.lowestY() > -0.06f,
+                "landed body must not remain embedded in the floor: " + finalSample.lowestY());
+        assertTrue(finalVelocity.length() < 0.25f,
+                "landed body must be at rest, not hovering/sliding: " + finalVelocity);
+    }
+
+    static void applyGlobalKick(Fixture fixture, Vector3f kick) {
+        for (PhysicsBody part : fixture.parts) {
+            Vector3f velocity = new Vector3f();
+            part.getLinearVelocity(velocity);
+            velocity.add(kick);
+            part.setLinearVelocity(velocity);
+            part.activate();
+        }
     }
 
     static MobPoseCapture.MobPose fullPoseOf(Fixture source) {
@@ -180,16 +228,42 @@ class RagdollifiedPhysicsFixtureTest {
         final List<PhysicsBody> parts = new ArrayList<>(6);
         final List<PhysicsConstraint> joints = new ArrayList<>(5);
         final PhysicsBody floor;
+        final PhysicsBody wall;
+        final Vector3f wallCentre = new Vector3f();
+        final Vector3f wallHalf = new Vector3f();
 
         Fixture(MobPoseCapture.MobPose pose, Vector3f velocity) {
+            this(pose, velocity, false);
+        }
+
+        Fixture(MobPoseCapture.MobPose pose, Vector3f velocity, boolean withWall) {
             world.setGravity(0f, -15f, 0f);
             world.setStaticFriction(0.65f);
             PhysTransform ground = new PhysTransform();
             ground.origin.set(0f, -0.05f, 0f);
             floor = RagdollBodyFactory.makeStaticBody(world, world.createBoxShape(5f, 0.05f, 5f), ground);
+            if (withWall) {
+                // Near face at z=+0.70, tall enough for a standing/leaning body.
+                wallHalf.set(2f, 1.25f, 0.10f);
+                wallCentre.set(0f, 1.25f, 0.80f);
+                PhysTransform wallTransform = new PhysTransform();
+                wallTransform.origin.set(wallCentre);
+                wall = RagdollBodyFactory.makeStaticBody(world,
+                        world.createBoxShape(wallHalf.x, wallHalf.y, wallHalf.z), wallTransform);
+            } else {
+                wall = null;
+            }
             RagdollBodyFactory.build(world, parts, joints, MobModelHelper.ModelType.HUMANOID_STANDARD,
                     new Vector3f(0f, 1.2f, 0f), new Quat4f(0f, 1f, 0f, 0f), 1f,
                     velocity, pose);
+        }
+
+        boolean hasWall() {
+            return wall != null;
+        }
+
+        float wallNearZ() {
+            return wallCentre.z - wallHalf.z;
         }
 
         void step() {

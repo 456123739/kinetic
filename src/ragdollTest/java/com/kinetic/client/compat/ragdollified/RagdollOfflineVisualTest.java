@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import javax.imageio.ImageIO;
 import javax.vecmath.Quat4f;
 import javax.vecmath.Vector3f;
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
@@ -20,14 +19,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Real JBullet transforms rendered by a deterministic CPU depth rasterizer; no Minecraft client. */
 class RagdollOfflineVisualTest {
-    private static final Set<Integer> FRAMES = Set.of(0, 10, 20, 35, 60, 100, 106, 140);
+    private static final int BLAST_TICK = 100;
+    private static final int END_TICK = 240;
+    private static final Set<Integer> CONTROL_FRAMES = Set.of(0, 10, 20, 35, 60, 120, 200, 240);
+    private static final Set<Integer> BLAST_FRAMES = Set.of(100, 103, 106, 110, 115, 121, 140, 200);
     private static final int CELL_W = 400;
     private static final int CELL_H = 420;
     private static final int LABEL_H = 54;
@@ -42,50 +43,170 @@ class RagdollOfflineVisualTest {
             {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}
     };
 
+    /**
+     * Control: without an impulse, the death pose falls and then stays grounded. The earlier
+     * combined sheet showed the post-blast airborne frame without a control, which made a
+     * deliberate blast trajectory look like unexplained hovering.
+     */
     @Test
-    void deathFallAndBlastAreVisuallyGroundedFromTwoViews() throws Exception {
-        RagdollifiedPhysicsFixtureTest.Fixture captured = new RagdollifiedPhysicsFixtureTest.Fixture(
-                RagdollifiedPhysicsFixtureTest.pose(32f, -18f, 9f, 6f), new Vector3f());
-        var fixture = new RagdollifiedPhysicsFixtureTest.Fixture(
-                RagdollifiedPhysicsFixtureTest.fullPoseOf(captured), new Vector3f());
+    void ordinaryDeathLandsAndNeverLiftsAgain() throws Exception {
+        var fixture = fullPoseFixture();
         List<Frame> frames = new ArrayList<>();
-        for (int tick = 0; tick <= 140; tick++) {
-            if (FRAMES.contains(tick)) {
+        float restY = Float.NaN;
+        for (int tick = 0; tick <= END_TICK; tick++) {
+            if (CONTROL_FRAMES.contains(tick)) {
                 Frame frame = capture(tick, fixture);
-                assertTrue(Float.isFinite(frame.sample().lowestY()));
-                assertTrue(frame.sample().lowestY() > -0.08f,
+                assertTrue(frame.sample().lowestY() > -0.06f,
                         "visible floor penetration at tick " + tick + ": " + frame.sample().lowestY());
                 frames.add(frame);
             }
-            if (tick == 100) {
-                blast(fixture);
+            if (tick >= 60) {
+                var sample = fixture.sample();
+                if (Float.isNaN(restY)) {
+                    restY = sample.torsoY();
+                }
+                assertTrue(sample.torsoY() < 0.30f,
+                        "unexplained lift without an impulse at tick " + tick + ": torsoY=" + sample.torsoY());
+                assertTrue(sample.torsoY() <= restY + 0.04f,
+                        "corpse re-launched after landing at tick " + tick
+                                + ": " + restY + " -> " + sample.torsoY());
+                assertTrue(sample.torsoUpY() < 0.35f,
+                        "torso not lying down at tick " + tick + ": upY=" + sample.torsoUpY());
             }
             fixture.step();
         }
         assertTrue(frames.get(0).sample().torsoUpY() > 0.75f,
                 "the first frame must retain the authored leaning death pose");
-        assertTrue(frame(frames, 60).sample().torsoUpY() < 0.35f,
-                "the body must be lying down before the blast");
-        Vector3f blastDelta = new Vector3f(frame(frames, 140).centre());
-        blastDelta.sub(frame(frames, 100).centre());
-        assertTrue(blastDelta.length() > 1.0f, "blast motion must be plainly visible: " + blastDelta.length());
-
-        Path directory = Path.of("build", "figures");
-        Files.createDirectories(directory);
-        ImageIO.write(sheet(frames, new OrthoView(90, 14), "SIDE | real JBullet transforms"),
-                "png", directory.resolve("ragdoll-round2-side.png").toFile());
-        ImageIO.write(sheet(frames, new OrthoView(32, 24), "FRONT 3/4 | real JBullet transforms"),
-                "png", directory.resolve("ragdoll-round2-front.png").toFile());
+        assertTrue(frame(frames, 20).sample().torsoUpY() < 0.35f,
+                "normal death must be grounded by one second");
+        writeSheets(frames, -1, "NO IMPULSE", "ragdoll-control", 32);
     }
 
-    private static void blast(RagdollifiedPhysicsFixtureTest.Fixture fixture) {
-        for (PhysicsBody part : fixture.parts) {
-            Vector3f velocity = new Vector3f();
-            part.getLinearVelocity(velocity);
-            velocity.add(new Vector3f(4f, 6f, 4f));
-            part.setLinearVelocity(velocity);
-            part.activate();
+    /**
+     * Blast: the only airborne phase comes after an explicitly injected velocity kick. Verify
+     * a finite upward arc, a bounded flight time, a landing, and no second lift afterwards.
+     */
+    @Test
+    void blastLaunchesThenLandsWithinABoundedFlight() throws Exception {
+        var fixture = fullPoseFixture();
+        List<Frame> frames = new ArrayList<>();
+        float preBlastY = Float.NaN;
+        float peakY = Float.NaN;
+        int peakTick = -1;
+        int landedTick = -1;
+        float postLandMaxY = Float.NEGATIVE_INFINITY;
+
+        for (int tick = 0; tick <= END_TICK; tick++) {
+            if (BLAST_FRAMES.contains(tick)) {
+                Frame frame = capture(tick, fixture);
+                assertTrue(frame.sample().lowestY() > -0.06f,
+                        "visible floor penetration at tick " + tick + ": " + frame.sample().lowestY());
+                frames.add(frame);
+            }
+            if (tick == BLAST_TICK) {
+                preBlastY = fixture.sample().torsoY();
+                peakY = preBlastY;
+                assertTrue(fixture.sample().torsoUpY() < 0.35f,
+                        "body must be lying down before the test applies its impulse");
+                RagdollifiedPhysicsFixtureTest.applyGlobalKick(fixture, new Vector3f(4f, 6f, 4f));
+            }
+            if (tick > BLAST_TICK) {
+                var sample = fixture.sample();
+                if (sample.torsoY() > peakY) {
+                    peakY = sample.torsoY();
+                    peakTick = tick;
+                    landedTick = -1;
+                }
+                if (peakTick >= 0 && tick > peakTick && landedTick < 0
+                        && sample.torsoY() < 0.25f && sample.torsoUpY() < 0.40f) {
+                    landedTick = tick;
+                }
+                if (landedTick >= 0 && tick >= landedTick + 20) {
+                    postLandMaxY = Math.max(postLandMaxY, sample.torsoY());
+                    assertTrue(sample.torsoY() < 0.30f,
+                            "unexplained hovering after landing at tick " + tick + ": " + sample.torsoY());
+                }
+            }
+            fixture.step();
         }
+
+        var finalSample = fixture.sample();
+        assertTrue(peakY - preBlastY > 0.5f,
+                "the injected blast must visibly launch the body: " + (peakY - preBlastY));
+        assertTrue(landedTick > peakTick && landedTick - peakTick <= 30,
+                "flight must end within 1.5 seconds of the apex: peak=" + peakTick + " landed=" + landedTick);
+        assertTrue(finalSample.torsoUpY() < 0.35f && finalSample.torsoY() < 0.25f,
+                "body must rest back on the ground: " + finalSample);
+        assertTrue(postLandMaxY < 0.30f,
+                "body must not hover after landing: " + postLandMaxY);
+        Vector3f finalVelocity = new Vector3f();
+        fixture.parts.get(RagdollPart.TORSO.index).getLinearVelocity(finalVelocity);
+        assertTrue(finalVelocity.length() < 0.25f,
+                "corpse must be at rest after the blast: " + finalVelocity);
+        writeSheets(frames, BLAST_TICK, "BLAST +6 m/s up at 5.00s", "ragdoll-blast", 32);
+    }
+
+    /** A corpse dying beside a wall must stop on its near face, not tunnel or hover. */
+    @Test
+    void deathBesideWallLeansOnItWithoutPassingThrough() throws Exception {
+        var fixture = fullPoseFixture(true);
+        List<Frame> frames = new ArrayList<>();
+        float maxZ = Float.NEGATIVE_INFINITY;
+        float nearest = Float.POSITIVE_INFINITY;
+        for (int tick = 0; tick <= END_TICK; tick++) {
+            if (CONTROL_FRAMES.contains(tick)) {
+                Frame frame = capture(tick, fixture);
+                assertTrue(frame.sample().lowestY() > -0.06f,
+                        "wall case floor penetration at tick " + tick + ": " + frame.sample().lowestY());
+                frames.add(frame);
+            }
+            Vector3f min = new Vector3f();
+            Vector3f max = new Vector3f();
+            for (PhysicsBody part : fixture.parts) {
+                part.getWorldAabb(min, max);
+                maxZ = Math.max(maxZ, max.z);
+                nearest = Math.min(nearest, Math.abs(max.z - fixture.wallNearZ()));
+            }
+            assertTrue(maxZ <= fixture.wallNearZ() + 0.06f,
+                    "wall penetration at tick " + tick + ": maxZ=" + maxZ
+                            + " nearZ=" + fixture.wallNearZ());
+            fixture.step();
+        }
+        writeSheets(frames, -1, "WALL z=+0.70 | NO IMPULSE", "ragdoll-wall", 148);
+        var finalSample = fixture.sample();
+        Vector3f velocity = new Vector3f();
+        fixture.parts.get(RagdollPart.TORSO.index).getLinearVelocity(velocity);
+        assertTrue(maxZ >= fixture.wallNearZ() - 0.06f && nearest <= 0.06f,
+                "wall contact must be visible: maxZ=" + maxZ + " nearest=" + nearest);
+        assertTrue(finalSample.lowestY() > -0.06f,
+                "wall-leaning body must stay above the floor: " + finalSample.lowestY());
+        assertTrue(finalSample.torsoY() < 1.0f,
+                "wall-leaning body must slump well below standing height: " + finalSample.torsoY());
+        assertTrue(finalSample.torsoUpY() < 0.7f,
+                "wall-leaning body must remain visibly tilted, not upright: " + finalSample.torsoUpY());
+        assertTrue(velocity.length() < 0.2f,
+                "wall-leaning body must come to rest: " + velocity);
+    }
+
+    private static RagdollifiedPhysicsFixtureTest.Fixture fullPoseFixture() {
+        return fullPoseFixture(false);
+    }
+
+    private static RagdollifiedPhysicsFixtureTest.Fixture fullPoseFixture(boolean withWall) {
+        RagdollifiedPhysicsFixtureTest.Fixture captured = new RagdollifiedPhysicsFixtureTest.Fixture(
+                RagdollifiedPhysicsFixtureTest.pose(32f, -18f, 9f, 6f), new Vector3f());
+        return new RagdollifiedPhysicsFixtureTest.Fixture(
+                RagdollifiedPhysicsFixtureTest.fullPoseOf(captured), new Vector3f(), withWall);
+    }
+
+    private static void writeSheets(List<Frame> frames, int blastTick, String title, String stem,
+                                    double frontYaw) throws Exception {
+        Path directory = Path.of("build", "figures");
+        Files.createDirectories(directory);
+        ImageIO.write(sheet(frames, new OrthoView(90, 14), title + " | SIDE", blastTick),
+                "png", directory.resolve(stem + "-side.png").toFile());
+        ImageIO.write(sheet(frames, new OrthoView(frontYaw, 24), title + " | FRONT 3/4", blastTick),
+                "png", directory.resolve(stem + "-front.png").toFile());
     }
 
     private static Frame capture(int tick, RagdollifiedPhysicsFixtureTest.Fixture fixture) {
@@ -98,14 +219,35 @@ class RagdollOfflineVisualTest {
             parts.add(new VisualPart(new Vector3f(transform.origin),
                     transform.getRotation(new Quat4f()), half));
         }
-        return new Frame(tick, fixture.torsoPosition(), fixture.sample(), List.copyOf(parts));
+        VisualPart wallPart = null;
+        if (fixture.wall != null) {
+            fixture.wall.getWorldTransform(transform);
+            Vector3f half = new Vector3f();
+            fixture.wall.getShape().getHalfExtents(half);
+            wallPart = new VisualPart(new Vector3f(transform.origin),
+                    transform.getRotation(new Quat4f()), half);
+        }
+        return new Frame(tick, fixture.torsoPosition(), fixture.sample(), List.copyOf(parts), wallPart);
     }
 
     private static Frame frame(List<Frame> frames, int tick) {
         return frames.stream().filter(frame -> frame.tick() == tick).findFirst().orElseThrow();
     }
 
-    private static BufferedImage sheet(List<Frame> frames, OrthoView view, String title) {
+    private static String phase(Frame frame, int blastTick) {
+        if (blastTick < 0) {
+            if (frame.tick() == 0) return "death pose";
+            if (frame.tick() < 30) return "falling";
+            if (frame.tick() < 60) return "landing";
+            return "grounded / still";
+        }
+        if (frame.tick() < blastTick) return "lying still";
+        if (frame.tick() == blastTick) return "pre-impulse";
+        if (frame.sample().torsoY() > 0.30f) return "airborne (after impulse)";
+        return "landed";
+    }
+
+    private static BufferedImage sheet(List<Frame> frames, OrthoView view, String title, int blastTick) {
         BufferedImage sheet = new BufferedImage(CELL_W * 4, (CELL_H + LABEL_H) * 2 + 42,
                 BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = sheet.createGraphics();
@@ -122,10 +264,8 @@ class RagdollOfflineVisualTest {
             graphics.drawImage(cell, x, y, null);
             graphics.setColor(new Color(228, 234, 240));
             graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
-            String phase = frames.get(i).tick() > 100 ? "after blast" :
-                    frames.get(i).tick() == 100 ? "pre-blast" : "death fall";
             graphics.drawString("t=" + String.format("%.2f", frames.get(i).tick() / 20.0)
-                    + "s  " + phase, x + 12, y + CELL_H + 18);
+                    + "s  " + phase(frames.get(i), blastTick), x + 12, y + CELL_H + 18);
             graphics.setColor(new Color(157, 171, 185));
             graphics.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
             var sample = frames.get(i).sample();
@@ -142,7 +282,6 @@ class RagdollOfflineVisualTest {
     private static BufferedImage cell(Frame frame, OrthoView view) {
         DepthRaster raster = new DepthRaster(CELL_W, CELL_H);
         Camera camera = new Camera(view, frame.centre().x, frame.centre().z);
-        // Real ground plane and metre grid. Depth testing makes floor occlusion visible.
         int groundX = (int) Math.round(camera.x());
         int groundZ = (int) Math.round(camera.z());
         quad(raster, camera, new Vector3f[]{
@@ -155,9 +294,11 @@ class RagdollOfflineVisualTest {
             worldLine(raster, camera, new Vector3f(groundX - 3f, 0.002f, groundZ + line),
                     new Vector3f(groundX + 3f, 0.002f, groundZ + line), new Color(83, 94, 103));
         }
-        // A fixed death-origin marker makes motion readable while the camera follows the torso.
         worldLine(raster, camera, new Vector3f(0f, 0f, 0f),
                 new Vector3f(0f, 0.45f, 0f), new Color(224, 92, 92));
+        if (frame.wall() != null) {
+            drawBox(raster, camera, frame.wall(), new Color(104, 117, 129));
+        }
         for (int i = 0; i < frame.parts().size(); i++) {
             drawBox(raster, camera, frame.parts().get(i), PART_COLOURS[i]);
         }
@@ -238,5 +379,6 @@ class RagdollOfflineVisualTest {
 
     private record VisualPart(Vector3f centre, Quat4f rotation, Vector3f half) {}
     private record Frame(int tick, Vector3f centre,
-                         RagdollifiedPhysicsFixtureTest.Sample sample, List<VisualPart> parts) {}
+                         RagdollifiedPhysicsFixtureTest.Sample sample, List<VisualPart> parts,
+                         VisualPart wall) {}
 }

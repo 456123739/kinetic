@@ -167,8 +167,8 @@ shouldYieldDeathAnimation(entity)
 - `RagdollTuningTest`：验证 `Supplier#get()` 数值读取兼容 Forge 与 Ragdollified 1.2.2 的配置对象，并覆盖缺失、非数值和异常值。
 - `KineticRagdollSubJointTest`：重力力臂必须随当前关节角旋转；零子步不能进入休眠；角速度上限；地形变化必须使休眠缓存失效。
 - `KineticRagdollStatePhysicsTest`（专用 `ragdollPhysicsTest`）：用真实内置 Steve 骨骼与抓取姿态驱动生产状态，覆盖高渲染帧率下不提前休眠、真实关节位置恢复与静止后重新积分；测试夹具按真实属性约定初始化缩放/颜色。
-- `RagdollifiedPhysicsFixtureTest`（专用 `ragdollPhysicsTest`）：执行发布版 Ragdollified 1.2.2 的真实六刚体工厂、六自由度关节与 JBullet 求解器；覆盖完整死亡变换可构造、自然倒地、后续爆炸速度增量、地面余量与提供方半尺寸契约。
-- `RagdollOfflineVisualTest`（专用 `ragdollPhysicsTest`）：从真实求解器输出逐帧中心/四元数/半尺寸，做正交 CPU 深度缓冲渲染，生成侧视与前斜视多时刻图；取景跟随躯干但保留世界死亡原点标记。
+- `RagdollifiedPhysicsFixtureTest`（专用 `ragdollPhysicsTest`）：执行发布版 Ragdollified 1.2.2 的真实六刚体工厂、六自由度关节与 JBullet 求解器；覆盖完整死亡变换可构造、自然倒地、后续爆炸速度增量及落稳、地面余量、提供方半尺寸契约，以及静态墙前不穿墙、实际接触、落地静止。
+- `RagdollOfflineVisualTest`（专用 `ragdollPhysicsTest`）：从真实求解器输出逐帧中心/四元数/半尺寸，做正交 CPU 深度缓冲渲染，生成侧视与前斜视多时刻图；取景跟随躯干但保留世界死亡原点标记。视觉与断言都分三条对照序列：无冲量死亡必须落地后全时段不再浮起；5.00s 注入的速度增量必须被明确标注为弹道腾空、有界飞行并落稳；墙近面 `z=+0.70` 的尸体必须靠墙倾斜、脚在地面、不穿墙、最终静止。
 - 测试不启动 Minecraft 客户端。当前运行的是提供方的 JBullet 后端；Jolt 原生库不在本仓库/测试类路径中，Jolt 路径与真实 Forge 世界观感仍需实机验收。内置 Steve 模型是当前视觉与状态测试对象；通用同名骨架的宏父链/枢轴差异仍是未覆盖边界。
 
 ### 1.2.2 反编译结论：布娃娃是服务端权威的

@@ -32,13 +32,14 @@ class PlayerRagdollOfflineVisualTest {
     }
 
     private static final int END_TICK = 480;
-    private static final Set<Integer> FRAMES = Set.of(0, 12, 24, 40, 60, 120, 240, 480);
+    private static final Set<Integer> FRAMES = Set.of(0, 12, 24, 40, 60, 72, 84, 96, 108, 120, 240, 480);
     private static final int CELL_W = 400;
     private static final int CELL_H = 420;
     private static final int LABEL_H = 54;
     private static final double SCALE = 142.0;
     /** 当前格子用的缩放（爆炸图用更小的，避免把 5m 高的弹道裁掉）。 */
     private static double scale = SCALE;
+    private static String legend = "";
 
     /** 按解剖分组着色：躯干、头、上肢、下肢。 */
     private static final Color[] BODY_COLOURS = new Color[PlayerRagdollRig.BODY_COUNT];
@@ -107,14 +108,15 @@ class PlayerRagdollOfflineVisualTest {
         for (int tick = 481; tick <= END_TICK + 300; tick++) {
             instance.advance(1f / 60f);
             peak = Math.max(peak, instance.bodyPositions()[1]);
-            if (tick == 481 || tick == 485 || tick == 489 || tick == 493 || tick == 497
-                    || tick == 501 || tick == 505 || tick == 520 || tick == 540
-                    || tick == 575 || tick == 620 || tick == 660|| tick == 720 || tick == 780) {
+            if (tick == 481 || tick == 488 || tick == 496 || tick == 505 || tick == 520
+                    || tick == 535 || tick == 555 || tick == 575 || tick == 592
+                    || tick == 600 || tick == 604 || tick == 607 || tick == 610
+                    || tick == 620 || tick == 660 || tick == 780) {
                 frames.add(capture(tick, instance, null));
             }
         }
         assertTrue(peak > restY + 0.4f, "blast must visibly launch: " + restY + " -> " + peak);
-        writeSheets(frames, "BLAST +10 m/s", "player-ragdoll-blast", 32, 60.0);
+        writeSheets(frames, "BLAST 10 m/s", "player-ragdoll-blast", 32, 60.0);
         instance.close();
     }
 
@@ -140,7 +142,8 @@ class PlayerRagdollOfflineVisualTest {
     // ------------------------------------------------------------------ rendering
 
     private record Frame(int tick, float[] positions, float[] rotations, float centreX, float centreZ,
-                         float pelvisY, float pelvisUpY, float lowestY, float comY, Float wallNearZ) {
+                         float pelvisY, float pelvisUpY, float lowestY, float comY,
+                         Float wallNearZ, Float wallGap) {
     }
 
     private static Frame capture(int tick, PlayerRagdollInstance instance, Float wallNearZ) {
@@ -158,7 +161,22 @@ class PlayerRagdollOfflineVisualTest {
             comY += PlayerRagdollRig.BODIES[i].mass() * p[i * 3 + 1];
             totalMass += PlayerRagdollRig.BODIES[i].mass();
         }
-        return new Frame(tick, p, r, p[0], p[2], p[1], up.y, lowest, (float) (comY / totalMass), wallNearZ);
+        Float wallGap = null;
+        if (wallNearZ != null) {
+            float edge = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+                var bq = new org.joml.Quaternionf(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3]);
+                float hz = PlayerRagdollRig.halfZ(i);
+                float zExtent = Math.abs(bq.transform(new org.joml.Vector3f(0, 0, 1)).z) * hz;
+                if (wallNearZ >= 0) {
+                    edge = Math.min(edge, wallNearZ - (p[i * 3 + 2] + zExtent));
+                } else {
+                    edge = Math.min(edge, (p[i * 3 + 2] - zExtent) - wallNearZ);
+                }
+            }
+            wallGap = edge;
+        }
+        return new Frame(tick, p, r, p[0], p[2], p[1], up.y, lowest, (float) (comY / totalMass), wallNearZ, wallGap);
     }
 
     private static void writeSheets(List<Frame> frames, String title, String stem, double frontYaw)
@@ -172,6 +190,8 @@ class PlayerRagdollOfflineVisualTest {
         Files.createDirectories(directory);
         double previous = scale;
         scale = cellScale;
+        // 图例解释纵轴读数，避免把 up 误读成高度。
+        legend = "pel=骨盆高度  up=骨盆上轴·世界Y(1=直立)  min=最低刚体角点  com=质心高度  t=N/60s";
         try {
             ImageIO.write(sheet(frames, new OrthoView(90, 14), title + " | SIDE"),
                     "png", directory.resolve(stem + "-side.png").toFile());
@@ -179,12 +199,14 @@ class PlayerRagdollOfflineVisualTest {
                     "png", directory.resolve(stem + "-front.png").toFile());
         } finally {
             scale = previous;
+            legend = "";
         }
     }
 
     private static BufferedImage sheet(List<Frame> frames, OrthoView view, String title) {
         int rows = (frames.size() + 3) / 4;
-        BufferedImage sheet = new BufferedImage(CELL_W * 4, (CELL_H + LABEL_H) * rows + 42,
+        int header = 58;
+        BufferedImage sheet = new BufferedImage(CELL_W * 4, (CELL_H + LABEL_H) * rows + header,
                 BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = sheet.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -193,9 +215,12 @@ class PlayerRagdollOfflineVisualTest {
         graphics.setColor(new Color(228, 234, 240));
         graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 17));
         graphics.drawString(title + "  |  ground y=0  |  15 bodies / 14 joints", 16, 26);
+        graphics.setColor(new Color(150, 164, 178));
+        graphics.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+        graphics.drawString(legend, 16, 45);
         for (int i = 0; i < frames.size(); i++) {
             int x = (i % 4) * CELL_W;
-            int y = 42 + (i / 4) * (CELL_H + LABEL_H);
+            int y = header + (i / 4) * (CELL_H + LABEL_H);
             graphics.drawImage(cell(frames.get(i), view), x, y, null);
             graphics.setColor(new Color(228, 234, 240));
             graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
@@ -203,10 +228,13 @@ class PlayerRagdollOfflineVisualTest {
                     x + 12, y + CELL_H + 18);
             graphics.setColor(new Color(157, 171, 185));
             graphics.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-            graphics.drawString(String.format("pelvis=%.3f up=%+.3f min=%+.4f com=%.3f",
+            String metric = String.format("pel=%.3f up=%+.3f min=%+.3f com=%.3f",
                     frames.get(i).pelvisY(), frames.get(i).pelvisUpY(), frames.get(i).lowestY(),
-                    frames.get(i).comY()),
-                    x + 12, y + CELL_H + 39);
+                    frames.get(i).comY());
+            if (frames.get(i).wallGap() != null) {
+                metric += String.format(" wall=%+.3f", frames.get(i).wallGap());
+            }
+            graphics.drawString(metric, x + 12, y + CELL_H + 39);
             graphics.setColor(new Color(54, 64, 75));
             graphics.drawRect(x, y, CELL_W - 1, CELL_H + LABEL_H - 1);
         }

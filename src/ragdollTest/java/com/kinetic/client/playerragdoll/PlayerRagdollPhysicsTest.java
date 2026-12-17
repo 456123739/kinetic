@@ -150,13 +150,6 @@ class PlayerRagdollPhysicsTest {
         var q = new Quaternionf(instance.bodyRotations()[0], instance.bodyRotations()[1],
                 instance.bodyRotations()[2], instance.bodyRotations()[3]);
         float upY = new Vector3f(0f, 1f, 0f).rotate(q).y;
-        System.out.printf("settled upY=%.3f pelvisY=%.3f%n", upY, instance.bodyPositions()[1]);
-        for (int j = 0; j < PlayerRagdollRig.JOINTS.length; j++) {
-            float[] a = jointAngles(instance, PlayerRagdollRig.JOINTS[j]);
-            System.out.printf("  final %s->%s %.1f %.1f %.1f%n",
-                    PlayerRagdollRig.BODIES[PlayerRagdollRig.JOINTS[j].parent()].boneName(),
-                    PlayerRagdollRig.BODIES[PlayerRagdollRig.JOINTS[j].child()].boneName(), a[0], a[1], a[2]);
-        }
         assertTrue(upY < 0.45f, "torso should be lying down, upY=" + upY);
         instance.close();
     }
@@ -245,7 +238,7 @@ class PlayerRagdollPhysicsTest {
             if (tick == 45) {
                 assertTrue(peak > 3.4f, "10 m/s launch must produce a substantial ballistic arc: " + peak);
             }
-            if (tick == 90) {
+            if (tick == 135) {
                 descending = true;
                 assertTrue(instance.bodyPositions()[1] < peak - 1.5f,
                         "gravity must bring the airborne body down promptly");
@@ -260,6 +253,89 @@ class PlayerRagdollPhysicsTest {
         assertTrue(peak > restY + 0.4f, "blast did not launch the body: " + restY + " -> " + peak);
         assertTrue(landed, "the launched body must land (pelvisY=" + instance.bodyPositions()[1] + ")");
         assertTrue(instance.asleep(), "the body should settle again after landing");
+        instance.close();
+    }
+
+    /**
+     * 腾空段只有重力：对质心高度做 y = c + b t + a t² 最小二乘拟合，-2a 必须落在 9.81 附近。
+     * 防止重力/步长调错后离线图看起来仍在“飘”（时间标签错 3 倍曾造成这种错觉）。
+     */
+    @Test
+    void freeFlightFollowsEarthGravity() {
+        var instance = grounded(deathPose());
+        run(instance, 900);
+        float[] b = instance.bodyPositions();
+        instance.applyBlast(b[0], b[1] - 0.2f, b[2], 10f);
+
+        double totalMass = 0;
+        for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+            totalMass += PlayerRagdollRig.BODIES[i].mass();
+        }
+        double[] times = new double[240];
+        double[] heights = new double[240];
+        int samples = 0;
+        for (int tick = 0; tick < 240 && samples < times.length; tick++) {
+            instance.advance(1f / 60f);
+            if (lowestCorner(instance) > 0.05f) {
+                double com = 0;
+                for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+                    com += PlayerRagdollRig.BODIES[i].mass() * instance.bodyPositions()[i * 3 + 1];
+                }
+                times[samples] = (tick + 1) / 60.0;
+                heights[samples] = com / totalMass;
+                samples++;
+            }
+        }
+        assertTrue(samples > 40, "not enough airborne samples: " + samples);
+
+        // 最小二乘 y = c + b t + a t²（0 号样本为爆炸后起跳，t 从 0 开始也可；拟合只看曲率）。
+        double sx = 0, sx2 = 0, sx3 = 0, sx4 = 0, sy = 0, sxy = 0, sx2y = 0;
+        for (int i = 0; i < samples; i++) {
+            double t = times[i] - times[0];
+            double y = heights[i] - heights[0];
+            double t2 = t * t;
+            sx += t;
+            sx2 += t2;
+            sx3 += t2 * t;
+            sx4 += t2 * t2;
+            sy += y;
+            sxy += y * t;
+            sx2y += y * t2;
+        }
+        // 解 3x3 正规方程，取二次项系数 a。
+        double[][] m = {
+                {samples, sx, sx2, sy},
+                {sx, sx2, sx3, sxy},
+                {sx2, sx3, sx4, sx2y}
+        };
+        for (int col = 0; col < 3; col++) {
+            int pivot = col;
+            for (int row = col + 1; row < 3; row++) {
+                if (Math.abs(m[row][col]) > Math.abs(m[pivot][col])) {
+                    pivot = row;
+                }
+            }
+            double[] tmp = m[col];
+            m[col] = m[pivot];
+            m[pivot] = tmp;
+            for (int row = col + 1; row < 3; row++) {
+                double factor = m[row][col] / m[col][col];
+                for (int k = col; k < 4; k++) {
+                    m[row][k] -= factor * m[col][k];
+                }
+            }
+        }
+        double[] solution = new double[3];
+        for (int row = 2; row >= 0; row--) {
+            double sum = m[row][3];
+            for (int k = row + 1; k < 3; k++) {
+                sum -= m[row][k] * solution[k];
+            }
+            solution[row] = sum / m[row][row];
+        }
+        double gravity = -2.0 * solution[2];
+        assertTrue(gravity > 8.8 && gravity < 10.8,
+                "free-flight gravity must be near 9.81, fitted " + gravity);
         instance.close();
     }
 

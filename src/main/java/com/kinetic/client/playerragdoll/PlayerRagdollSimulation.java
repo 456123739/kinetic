@@ -75,8 +75,8 @@ final class PlayerRagdollSimulation implements AutoCloseable {
     }
     private static final int MAX_CONTACT_CONSTRAINTS = 512;
 
-    /** 重力（格/秒²）。与以前的布娃娃手感一致（Ragdollified 的默认 15），比现实 9.81 稍重。 */
-    static final float GRAVITY = 15f;
+    /** 重力（格/秒²）：按 1 格 ≈ 1 m 取地球重力的 9.81。 */
+    static final float GRAVITY = 9.81f;
 
     private final PhysicsSystem system;
     private final BodyInterface bodyInterface;

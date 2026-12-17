@@ -101,19 +101,20 @@ class PlayerRagdollOfflineVisualTest {
 
         float restY = instance.bodyPositions()[1];
         float[] b = instance.bodyPositions();
-        instance.applyBlast(b[0], b[1] - 0.2f, b[2], 6f);
+        instance.applyBlast(b[0], b[1] - 0.2f, b[2], 10f);
 
         float peak = restY;
         for (int tick = 481; tick <= END_TICK + 300; tick++) {
             instance.advance(1f / 60f);
             peak = Math.max(peak, instance.bodyPositions()[1]);
-            if (tick == 481 || tick == 487 || tick == 495 || tick == 505
-                    || tick == 520 || tick == 540 || tick == 600 || tick == 780) {
+            if (tick == 481 || tick == 485 || tick == 489 || tick == 493 || tick == 497
+                    || tick == 501 || tick == 505 || tick == 520 || tick == 540
+                    || tick == 575 || tick == 620 || tick == 660|| tick == 720 || tick == 780) {
                 frames.add(capture(tick, instance, null));
             }
         }
         assertTrue(peak > restY + 0.4f, "blast must visibly launch: " + restY + " -> " + peak);
-        writeSheets(frames, "BLAST +6 m/s", "player-ragdoll-blast", 32, 60.0);
+        writeSheets(frames, "BLAST +10 m/s", "player-ragdoll-blast", 32, 60.0);
         instance.close();
     }
 
@@ -121,8 +122,8 @@ class PlayerRagdollOfflineVisualTest {
     void wallStopsTheBody() throws Exception {
         var instance = PlayerRagdollPhysicsTest.instance(PlayerRagdollPhysicsTest.deathPose());
         instance.simulation().addStaticBox(0f, -0.5f, 0f, 30f, 0.5f, 30f);
-        float wallNearZ = 1.2f;
-        instance.simulation().addStaticBox(0f, 2f, wallNearZ + 0.5f, 8f, 3f, 0.5f);
+        float wallNearZ = -1.3f;
+        instance.simulation().addStaticBox(0f, 2f, wallNearZ - 0.5f, 8f, 3f, 0.5f);
         List<Frame> frames = new ArrayList<>();
         for (int tick = 0; tick <= END_TICK; tick++) {
             if (tick > 0) {
@@ -132,14 +133,14 @@ class PlayerRagdollOfflineVisualTest {
                 frames.add(capture(tick, instance, wallNearZ));
             }
         }
-        writeSheets(frames, "WALL z=+1.20", "player-ragdoll-wall", 148);
+        writeSheets(frames, "WALL z=-1.30", "player-ragdoll-wall", 32);
         instance.close();
     }
 
     // ------------------------------------------------------------------ rendering
 
     private record Frame(int tick, float[] positions, float[] rotations, float centreX, float centreZ,
-                         float pelvisY, float pelvisUpY, float lowestY, Float wallNearZ) {
+                         float pelvisY, float pelvisUpY, float lowestY, float comY, Float wallNearZ) {
     }
 
     private static Frame capture(int tick, PlayerRagdollInstance instance, Float wallNearZ) {
@@ -151,7 +152,13 @@ class PlayerRagdollOfflineVisualTest {
         }
         var q = new org.joml.Quaternionf(r[0], r[1], r[2], r[3]);
         var up = new org.joml.Vector3f(0, 1, 0).rotate(q);
-        return new Frame(tick, p, r, p[0], p[2], p[1], up.y, lowest, wallNearZ);
+        double comY = 0;
+        double totalMass = 0;
+        for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+            comY += PlayerRagdollRig.BODIES[i].mass() * p[i * 3 + 1];
+            totalMass += PlayerRagdollRig.BODIES[i].mass();
+        }
+        return new Frame(tick, p, r, p[0], p[2], p[1], up.y, lowest, (float) (comY / totalMass), wallNearZ);
     }
 
     private static void writeSheets(List<Frame> frames, String title, String stem, double frontYaw)
@@ -176,7 +183,8 @@ class PlayerRagdollOfflineVisualTest {
     }
 
     private static BufferedImage sheet(List<Frame> frames, OrthoView view, String title) {
-        BufferedImage sheet = new BufferedImage(CELL_W * 4, (CELL_H + LABEL_H) * 2 + 42,
+        int rows = (frames.size() + 3) / 4;
+        BufferedImage sheet = new BufferedImage(CELL_W * 4, (CELL_H + LABEL_H) * rows + 42,
                 BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = sheet.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -191,12 +199,13 @@ class PlayerRagdollOfflineVisualTest {
             graphics.drawImage(cell(frames.get(i), view), x, y, null);
             graphics.setColor(new Color(228, 234, 240));
             graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
-            graphics.drawString("t=" + String.format("%.2f", frames.get(i).tick() / 20.0) + "s",
+            graphics.drawString("t=" + String.format("%.2f", frames.get(i).tick() / 60.0) + "s",
                     x + 12, y + CELL_H + 18);
             graphics.setColor(new Color(157, 171, 185));
-            graphics.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-            graphics.drawString(String.format("pelvisY=%.3f  upY=%+.3f  minY=%+.4f",
-                    frames.get(i).pelvisY(), frames.get(i).pelvisUpY(), frames.get(i).lowestY()),
+            graphics.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+            graphics.drawString(String.format("pelvis=%.3f up=%+.3f min=%+.4f com=%.3f",
+                    frames.get(i).pelvisY(), frames.get(i).pelvisUpY(), frames.get(i).lowestY(),
+                    frames.get(i).comY()),
                     x + 12, y + CELL_H + 39);
             graphics.setColor(new Color(54, 64, 75));
             graphics.drawRect(x, y, CELL_W - 1, CELL_H + LABEL_H - 1);
@@ -221,7 +230,8 @@ class PlayerRagdollOfflineVisualTest {
                     new float[]{groundX + 3f, 0.002f, groundZ + line}, new Color(83, 94, 103));
         }
         if (frame.wallNearZ() != null) {
-            drawBox(raster, camera, new float[]{0f, 2f, frame.wallNearZ() + 0.5f},
+            float away = frame.wallNearZ() >= 0 ? 0.5f : -0.5f;
+            drawBox(raster, camera, new float[]{0f, 2f, frame.wallNearZ() + away},
                     new float[]{8f, 3f, 0.5f}, new Color(104, 117, 129));
         }
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {

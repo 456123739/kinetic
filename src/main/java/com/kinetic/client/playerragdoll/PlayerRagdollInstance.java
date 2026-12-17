@@ -151,6 +151,22 @@ final class PlayerRagdollInstance implements AutoCloseable {
                 chainFrame[i] = new Quaternionf(capturedGlobal[i]).mul(new Quaternionf(capturedLocal[i]).invert());
                 delta[i] = new Quaternionf();
             }
+            // 捕获姿态的脚可能因动画接触修正略低于实体原点。把整具刚体抬到支撑面上，
+            // 仅平移、不改任何关节角；否则第一步就会从穿地状态弹开。
+            float lowest = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+                var q = new Quaternionf(rotations[i * 4], rotations[i * 4 + 1], rotations[i * 4 + 2], rotations[i * 4 + 3]);
+                for (int corner = 0; corner < 8; corner++) {
+                    var v = new Vector3f((corner & 1) == 0 ? -PlayerRagdollRig.halfX(i) : PlayerRagdollRig.halfX(i),
+                            (corner & 2) == 0 ? -PlayerRagdollRig.halfY(i) : PlayerRagdollRig.halfY(i),
+                            (corner & 4) == 0 ? -PlayerRagdollRig.halfZ(i) : PlayerRagdollRig.halfZ(i)).rotate(q);
+                    lowest = Math.min(lowest, positions[i * 3 + 1] + v.y);
+                }
+            }
+            float lift = Math.max(0f, -lowest);
+            for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+                positions[i * 3 + 1] += lift;
+            }
         }
     }
 

@@ -118,7 +118,7 @@ final class PlayerRagdollSimulation implements AutoCloseable {
         settings.setAllowSleeping(true);
         settings.setNumVelocitySteps(16);
         settings.setNumPositionSteps(4);
-        settings.setPenetrationSlop(0.01f);
+        settings.setPenetrationSlop(0.003f);
         system.setPhysicsSettings(settings);
 
         this.bodyInterface = system.getBodyInterfaceNoLock();

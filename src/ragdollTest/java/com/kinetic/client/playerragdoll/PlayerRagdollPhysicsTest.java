@@ -238,15 +238,25 @@ class PlayerRagdollPhysicsTest {
 
         float peak = restY;
         boolean landed = false;
+        boolean descending = false;
         for (int tick = 0; tick < 1200; tick++) {
             instance.advance(1f / 60f);
             peak = Math.max(peak, instance.bodyPositions()[1]);
+            if (tick == 45) {
+                assertTrue(peak > 3.4f, "10 m/s launch must produce a substantial ballistic arc: " + peak);
+            }
+            if (tick == 90) {
+                descending = true;
+                assertTrue(instance.bodyPositions()[1] < peak - 1.5f,
+                        "gravity must bring the airborne body down promptly");
+            }
             if (tick > 30 && instance.bodyPositions()[1] < 0.5f) {
                 landed = true;
             }
             float low = lowestCorner(instance);
             assertTrue(low > -0.1f, "penetration after blast at " + tick + ": " + low);
         }
+        assertTrue(descending, "ballistic descent phase was not observed");
         assertTrue(peak > restY + 0.4f, "blast did not launch the body: " + restY + " -> " + peak);
         assertTrue(landed, "the launched body must land (pelvisY=" + instance.bodyPositions()[1] + ")");
         assertTrue(instance.asleep(), "the body should settle again after landing");
@@ -258,21 +268,22 @@ class PlayerRagdollPhysicsTest {
     void wallStopsTheCorpse() {
         var instance = instance(deathPose());
         instance.simulation().addStaticBox(0f, -0.5f, 0f, 30f, 0.5f, 30f);
-        float wallNearZ = 1.2f;
-        instance.simulation().addStaticBox(0f, 2f, wallNearZ + 0.5f, 8f, 3f, 0.5f);
+        float wallNearZ = -1.3f;
+        instance.simulation().addStaticBox(0f, 2f, wallNearZ - 0.5f, 8f, 3f, 0.5f);
 
-        float maxZ = Float.NEGATIVE_INFINITY;
+        float minZ = Float.POSITIVE_INFINITY;
         for (int tick = 0; tick < 3600; tick++) {
             instance.advance(1f / 60f);
             for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
                 var q = new Quaternionf(instance.bodyRotations()[i * 4], instance.bodyRotations()[i * 4 + 1],
                         instance.bodyRotations()[i * 4 + 2], instance.bodyRotations()[i * 4 + 3]);
                 float hz = PlayerRagdollRig.halfZ(i);
-                float z = instance.bodyPositions()[i * 3 + 2] + Math.abs(q.transform(new Vector3f(0, 0, 1)).z) * hz;
-                maxZ = Math.max(maxZ, z);
+                float z = instance.bodyPositions()[i * 3 + 2] - Math.abs(q.transform(new Vector3f(0, 0, 1)).z) * hz;
+                minZ = Math.min(minZ, z);
             }
-            assertTrue(maxZ <= wallNearZ + 0.06f, "wall penetration at tick " + tick + ": " + maxZ);
+            assertTrue(minZ >= wallNearZ - 0.06f, "wall penetration at tick " + tick + ": " + minZ);
         }
+        assertTrue(minZ <= wallNearZ + 0.12f, "the fall must actually reach the wall: " + minZ);
         assertTrue(lowestCorner(instance) > -0.06f);
         assertTrue(instance.asleep(), "wall case should also settle");
         instance.close();

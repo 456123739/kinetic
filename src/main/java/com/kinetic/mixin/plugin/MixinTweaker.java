@@ -94,6 +94,10 @@ public class MixinTweaker implements IMixinConfigPlugin {
             // Entity 的 Mixin 在 prepare 阶段直接失败（MixinTargetAlreadyLoadedException）。
             if (isLoaded(RAGDOLLIFIED_MOD_ID)) {
                 list.add("client.ragdollified.ClientRagdollRendererMixin");
+                // 玩家自研布娃娃物理启用时，Ragdollified 的玩家布娃娃要让位（只影响 isPlayer）。
+                list.add("client.ragdollified.RagdollifiedConfigMixin");
+                list.add("client.ragdollified.RagdollSpawnPacketMixin");
+                list.add("client.ragdollified.RagdollSpawnPacketAccessor");
             }
 
             if (isLoaded("tacz")) {

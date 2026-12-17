@@ -33,6 +33,7 @@ public class ClientTickEvent {
         RagdollifiedCompat.refreshPendingDeathPoses();
         // 玩家死亡时客户端不会收到 LivingDeathEvent（见 RagdollifiedDeathWatcher），只能观察死亡状态
         RagdollifiedDeathWatcher.tick();
+        com.kinetic.client.playerragdoll.PlayerRagdollCompat.tick();
         CustomTextureManager.tick();
         ClientModelService.current().ifPresent(ClientModelService::tick);
         refreshRate = Minecraft.getInstance().getWindow().getRefreshRate();

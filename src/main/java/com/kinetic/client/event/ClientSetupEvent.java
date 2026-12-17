@@ -95,6 +95,7 @@ public class ClientSetupEvent {
             CarryOnCompat.init();
             ParCoolCompat.init();
             RagdollifiedCompat.initRuntime();
+            com.kinetic.client.playerragdoll.PlayerRagdollCompat.initRuntime();
             // Quick Skin 存在时订阅其外观更新事件；缺失时是空操作。
             QuickSkinCompat.init();
             SlashBladeCompat.init();

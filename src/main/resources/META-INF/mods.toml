@@ -34,3 +34,12 @@ issueTrackerURL="https://github.com/456123739/kinetic/issues"
     versionRange="[1.0.2,)"
     ordering="NONE"
     side="BOTH"
+
+# Optional prerequisite for the experimental player ragdoll physics. Zarith owns the shared
+# joltjni classes and Jolt native library; KINETIC does not bundle them.
+[[dependencies.kinetic]]
+    modId="zarith"
+    mandatory=false
+    versionRange="[0.4.0,)"
+    ordering="AFTER"
+    side="BOTH"

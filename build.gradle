@@ -287,7 +287,12 @@ dependencies {
     ragdollTestImplementation platform('org.junit:junit-bom:5.11.4')
     ragdollTestImplementation 'org.junit.jupiter:junit-jupiter'
     ragdollTestRuntimeOnly files('libs/ragdollified-1.20.1-1.2.2.jar')
+    // 玩家自研布娃娃物理（实验分支）：Zarith 提供 Jolt 原生库与 joltjni 类，测试也要真跑它。
+    ragdollTestImplementation files('libs/zarith-forge-1.20.1-0.4.0.jar')
+    ragdollTestRuntimeOnly files('libs/zarith-forge-1.20.1-0.4.0.jar')
 
+    // 玩家自研布娃娃物理只编译期依赖 Zarith（joltjni 与原生库由它提供），不打包、不硬依赖。
+    modCompileOnly 'libs:zarith-forge-1.20.1:0.4.0'
     modCompileOnly 'libs:firstperson-forge:2.2.3-mc1.20'
     modCompileOnly 'libs:notenoughanimations-forge:1.6.4-mc1.20'
     modCompileOnly 'libs:oculus_legacy:mc1.20.1-1.6.13'

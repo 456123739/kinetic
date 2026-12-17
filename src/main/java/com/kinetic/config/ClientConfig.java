@@ -28,6 +28,9 @@ public class ClientConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_PARCOOL_COMPAT;
     public static ForgeConfigSpec.BooleanValue RAGDOLL_KINETIC_BODY;
     public static ForgeConfigSpec.BooleanValue RAGDOLL_SUB_BONE_PHYSICS;
+    public static ForgeConfigSpec.BooleanValue PLAYER_RAGDOLL_PHYSICS;
+    public static ForgeConfigSpec.IntValue PLAYER_RAGDOLL_LIFETIME;
+    public static ForgeConfigSpec.DoubleValue PLAYER_RAGDOLL_RENDER_DISTANCE;
     public static ForgeConfigSpec.BooleanValue WOUNDS_ENABLED;
     public static ForgeConfigSpec.BooleanValue WOUNDS_THIRD_PARTY_MODELS;
     public static ForgeConfigSpec.ConfigValue<String> WOUNDS_COLOR;
@@ -165,6 +168,20 @@ public class ClientConfig {
                 "switched back to the vanilla humanoid body at that radius while Ragdollified still believed",
                 "KINETIC was drawing them -- a visible pop, and in the other direction an invisible ragdoll.",
                 "KINETIC now reads both values from Ragdollified so there is exactly one authority.");
+        builder.pop();
+
+        builder.push("PlayerRagdoll");
+        builder.comment("Experimental: simulate the player death ragdoll with KINETIC's own 15-body Jolt",
+                "skeleton (pelvis, chest, head, upper arms, forearms, hands, thighs, calves, feet), instead of",
+                "re-using Ragdollified's six-body player ragdoll. Requires the optional Zarith mod for the",
+                "Jolt native library; when Zarith is missing this section has no effect.");
+        PLAYER_RAGDOLL_PHYSICS = builder.define("Enabled", true);
+
+        builder.comment("How long KINETIC keeps its own player ragdoll before removing it, in ticks.");
+        PLAYER_RAGDOLL_LIFETIME = builder.defineInRange("LifetimeTicks", 600, 20, 12000);
+
+        builder.comment("Draw distance for KINETIC's own player ragdoll, in blocks.");
+        PLAYER_RAGDOLL_RENDER_DISTANCE = builder.defineInRange("RenderDistance", 64.0, 8.0, 256.0);
         builder.pop();
 
         builder.push("RealCamera");

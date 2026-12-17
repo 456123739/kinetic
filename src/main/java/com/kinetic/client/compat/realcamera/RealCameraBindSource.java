@@ -72,12 +72,26 @@ public final class RealCameraBindSource {
     @Nullable
     private static volatile RagdollProvider ragdollProvider;
 
+    /**
+     * 玩家自研布娃娃物理的来源（Zarith/Jolt，可选）。
+     *
+     * <p>与 {@link #ragdollProvider} 分开存：两者可以同时存在（Ragdollified 管其它生物的布娃娃），
+     * 解析时先问这一条，返回 {@code null} 再退回原来的提供方。
+     */
+    @Nullable
+    private static volatile RagdollProvider playerRagdollProvider;
+
     private RealCameraBindSource() {
     }
 
     /** 由 Ragdollified 兼容层注入；未安装 Ragdollified 时永远不被调用。 */
     public static void setRagdollProvider(@Nullable RagdollProvider provider) {
         ragdollProvider = provider;
+    }
+
+    /** 由玩家自研布娃娃服务注入（Zarith 可选前置，缺失时永远不被调用）。 */
+    public static void setPlayerRagdollProvider(@Nullable RagdollProvider provider) {
+        playerRagdollProvider = provider;
     }
 
     /**
@@ -91,6 +105,16 @@ public final class RealCameraBindSource {
         Entity cameraEntity = minecraft.getCameraEntity();
         if (!(cameraEntity instanceof AbstractClientPlayer player)) {
             return null;
+        }
+
+        if (player.isDeadOrDying()) {
+            var own = playerRagdollProvider;
+            if (own != null) {
+                var source = own.resolve(player, partialTick);
+                if (source != null) {
+                    return source;
+                }
+            }
         }
 
         var ragdoll = ragdollProvider;

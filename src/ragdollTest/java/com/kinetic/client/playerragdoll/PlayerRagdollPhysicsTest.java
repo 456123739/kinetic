@@ -44,11 +44,11 @@ class PlayerRagdollPhysicsTest {
     static float[] deathPose() {
         float[] attributes = restPose();
         // 死亡瞬间的典型动态姿态：肘部屈曲、膝部微屈、头颈偏转。
-        setRotation(attributes, "RightForeArm", 1.2f, 0f, 0f);
-        setRotation(attributes, "LeftForeArm", 1.1f, 0f, 0f);
-        setRotation(attributes, "RightLowerLeg", -0.45f, 0f, 0f);
-        setRotation(attributes, "LeftLowerLeg", -0.35f, 0f, 0f);
-        setRotation(attributes, "Head", 0.2f, 0.5f, 0f);
+        setRotation(attributes, "RightForeArm", 0.45f, 0f, 0f);
+        setRotation(attributes, "LeftForeArm", 0.4f, 0f, 0f);
+        setRotation(attributes, "RightLowerLeg", -0.2f, 0f, 0f);
+        setRotation(attributes, "LeftLowerLeg", -0.15f, 0f, 0f);
+        setRotation(attributes, "Head", 0.1f, 0.3f, 0f);
         return attributes;
     }
 

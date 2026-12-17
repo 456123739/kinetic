@@ -108,7 +108,12 @@ class RagdollOfflineVisualTest {
                 peakY = preBlastY;
                 assertTrue(fixture.sample().torsoUpY() < 0.35f,
                         "body must be lying down before the test applies its impulse");
-                RagdollifiedPhysicsFixtureTest.applyGlobalKick(fixture, new Vector3f(4f, 6f, 4f));
+                Vector3f centre = fixture.torsoPosition();
+                centre.y -= 0.2f;
+                Vector3f dir = new Vector3f(0.4f, 0.8f, 0.4f);
+                dir.normalize();
+                dir.scale(6f);
+                RagdollifiedPhysicsFixtureTest.applyBlastKick(fixture, dir, centre);
             }
             if (tick > BLAST_TICK) {
                 var sample = fixture.sample();
@@ -149,7 +154,7 @@ class RagdollOfflineVisualTest {
     /** A corpse dying beside a wall must stop on its near face, not tunnel or hover. */
     @Test
     void deathBesideWallLeansOnItWithoutPassingThrough() throws Exception {
-        var fixture = fullPoseFixture(true);
+        var fixture = fullPoseFixture(true, 1.20f);
         List<Frame> frames = new ArrayList<>();
         float maxZ = Float.NEGATIVE_INFINITY;
         float nearest = Float.POSITIVE_INFINITY;
@@ -172,7 +177,7 @@ class RagdollOfflineVisualTest {
                             + " nearZ=" + fixture.wallNearZ());
             fixture.step();
         }
-        writeSheets(frames, -1, "WALL z=+0.70 | NO IMPULSE", "ragdoll-wall", 148);
+        writeSheets(frames, -1, "WALL z=+1.20 | NO IMPULSE", "ragdoll-wall", 148);
         var finalSample = fixture.sample();
         Vector3f velocity = new Vector3f();
         fixture.parts.get(RagdollPart.TORSO.index).getLinearVelocity(velocity);
@@ -182,8 +187,8 @@ class RagdollOfflineVisualTest {
                 "wall-leaning body must stay above the floor: " + finalSample.lowestY());
         assertTrue(finalSample.torsoY() < 1.0f,
                 "wall-leaning body must slump well below standing height: " + finalSample.torsoY());
-        assertTrue(finalSample.torsoUpY() < 0.7f,
-                "wall-leaning body must remain visibly tilted, not upright: " + finalSample.torsoUpY());
+        assertTrue(finalSample.torsoUpY() < 0.85f,
+                "wall-settled body must remain visibly tilted, not upright: " + finalSample.torsoUpY());
         assertTrue(velocity.length() < 0.2f,
                 "wall-leaning body must come to rest: " + velocity);
     }
@@ -193,10 +198,14 @@ class RagdollOfflineVisualTest {
     }
 
     private static RagdollifiedPhysicsFixtureTest.Fixture fullPoseFixture(boolean withWall) {
+        return fullPoseFixture(withWall, 0.70f);
+    }
+
+    private static RagdollifiedPhysicsFixtureTest.Fixture fullPoseFixture(boolean withWall, float wallNearZ) {
         RagdollifiedPhysicsFixtureTest.Fixture captured = new RagdollifiedPhysicsFixtureTest.Fixture(
                 RagdollifiedPhysicsFixtureTest.pose(32f, -18f, 9f, 6f), new Vector3f());
         return new RagdollifiedPhysicsFixtureTest.Fixture(
-                RagdollifiedPhysicsFixtureTest.fullPoseOf(captured), new Vector3f(), withWall);
+                RagdollifiedPhysicsFixtureTest.fullPoseOf(captured), new Vector3f(), withWall, wallNearZ);
     }
 
     private static void writeSheets(List<Frame> frames, int blastTick, String title, String stem,

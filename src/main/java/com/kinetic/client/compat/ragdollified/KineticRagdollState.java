@@ -41,9 +41,10 @@ final class KineticRagdollState {
     private static final float SLEEP_ANGULAR = 0.25f;
 
     /** 躯干包围盒防穿透参数。 */
-    private static final float AVOID_GAIN = 12f;
     private static final float AVOID_MARGIN = 0.02f;
     private static final float AVOID_MAX_SPEED = 25f;
+    /** Position-correction horizon: aim to reverse the measured penetration in this time. */
+    private static final float AVOID_CORRECTION_SECONDS = 0.08f;
 
     /** 地面防穿透的余量：末端停在地表之上这么多格。 */
     private static final float GROUND_MARGIN = 0.02f;
@@ -401,6 +402,8 @@ final class KineticRagdollState {
             // 掉帧时丢弃积压，避免补步雪崩。
             accumulator = 0f;
         }
+        // Low-pass the measured velocity once per fixed step. Any later render frame uses this
+        // same estimate; no second derivative of the raw interpolated position reaches the joints.
         // A zero-substep frame says nothing about angular equilibrium: at high render FPS it can
         // happen before the very first integration. Never let that frame freeze the captured pose.
         // Once asleep, the renderer keeps reusing the pose until a rigid transform actually changes.
@@ -420,18 +423,38 @@ final class KineticRagdollState {
             if (!historyReady) {
                 prevPosition[part].set(partPosition[part]);
                 prevVelocity[part].set(0f, 0f, 0f);
+                acceleration[part].set(0f, 0f, 0f);
                 prevRotation[part].set(partRotation[part]);
                 partAngularSpeed[part] = 0f;
                 continue;
             }
+            // Physical bodies advance once per tick; their render interpolation carries no force.
+            // Filter the sampled rigid velocity before taking its difference. Filtering both linear
+            // and angular contributions avoids the high-frequency second-position-difference noise
+            // that previously froze the inertia feature altogether.
             tmpV1.set(partPosition[part]).sub(prevPosition[part]).div(dt);
-            acceleration[part].set(tmpV1).sub(prevVelocity[part]).div(dt);
-            prevVelocity[part].set(tmpV1);
+            float a = SubJointDynamics.filterAxis(prevVelocity[part].x, tmpV1.x, dt, 0.07f);
+            float b = SubJointDynamics.filterAxis(prevVelocity[part].y, tmpV1.y, dt, 0.07f);
+            float c = SubJointDynamics.filterAxis(prevVelocity[part].z, tmpV1.z, dt, 0.07f);
+            acceleration[part].set(a - prevVelocity[part].x, b - prevVelocity[part].y,
+                    c - prevVelocity[part].z).div(dt);
+            prevVelocity[part].set(a, b, c);
             prevPosition[part].set(partPosition[part]);
 
             tmpA.set(partRotation[part]).mul(tmpB.set(prevRotation[part]).conjugate());
             partAngularSpeed[part] = 2f * (float) Math.acos(Mth.clamp(Math.abs(tmpA.w), -1f, 1f)) / dt;
             prevRotation[part].set(partRotation[part]);
+        }
+        // Uniform acceleration (free fall, blast translation) accelerates every body equally and
+        // must not bend the joints: subtract the six-body mean. Only relative acceleration loads
+        // the secondary joints.
+        tmpV1.set(0f, 0f, 0f);
+        for (int part = 0; part < KineticRagdollRig.PART_COUNT; part++) {
+            tmpV1.add(acceleration[part]);
+        }
+        tmpV1.div(KineticRagdollRig.PART_COUNT);
+        for (int part = 0; part < KineticRagdollRig.PART_COUNT; part++) {
+            acceleration[part].sub(tmpV1);
         }
         historyReady = true;
     }
@@ -446,17 +469,17 @@ final class KineticRagdollState {
                 continue;
             }
 
-            // 重力投影到父级坐标系。
-            //
-            // 这里**刻意不再**叠加父级线加速度（旧实现用相邻帧位置差分求加速度，再乘 inertia
-            // 当作滞后项）。提供方在接触求解、休眠切换时会产生毫米级的瞬时修正，二阶层差会把
-            // 它放大成十几弧度/秒的角速度——实机表现就是尸体的小腿/前臂在静止时抽搐。
-            // 重力项本身就能让关节摆到自然下垂方向并停住，不需要这个噪声源。
+            // Gravity and filtered parent acceleration, both evaluated in the parent frame.
+            // The latter supplies the visible impact lag; the former restores a natural hanging
+            // direction. No raw position second difference reaches the joint integrator.
             int base = i * 3;
             tmpA.set(parentWorld).invert();
             tmpV1.set(GRAVITY).rotate(tmpA);
             KineticRagdollMath.eulerToQuaternion(angle[base], angle[base + 1], angle[base + 2], tmpB);
             SubJointDynamics.gravityTorque(restDirection[i], tmpB, tmpV1, dynamic.gravity, tmpV3);
+            tmpV2.set(acceleration[dynamic.macroPart]).rotate(tmpA);
+            SubJointDynamics.inertiaTorque(restDirection[i], tmpB, tmpV2, dynamic.inertia, tmpV4);
+            tmpV3.add(tmpV4);
 
             for (int axis = 0; axis < 3; axis++) {
                 float current = angle[base + axis];
@@ -565,15 +588,32 @@ final class KineticRagdollState {
         tmpA.set(parentWorld).invert();
         tmpV3.rotate(tmpA);
 
-        float strength = Mth.clamp(AVOID_GAIN * push.length() / length, 0f, AVOID_MAX_SPEED);
+        // This is a position constraint, not a force accumulator. Resolve the measured depth
+        // within a short window and never push harder than that; blindly adding speed every
+        // 1/60 s saturated at 25 rad/s and fought gravity forever, so the joint could not rest.
+        float strength = Math.min(push.length() / length / AVOID_CORRECTION_SECONDS,
+                AVOID_MAX_SPEED);
         int base = index * 3;
         if (dynamic.hinge) {
-            velocity[base] += tmpV3.x * strength;
+            setAxisToward(base, tmpV3.x, strength);
         } else {
-            velocity[base] += tmpV3.x * strength;
-            velocity[base + 1] += tmpV3.y * strength;
-            velocity[base + 2] += tmpV3.z * strength;
+            setAxisToward(base, tmpV3.x, strength);
+            setAxisToward(base + 1, tmpV3.y, strength);
+            setAxisToward(base + 2, tmpV3.z, strength);
         }
+    }
+
+    /** Move one axis toward the correction speed; never add to an already sufficient speed. */
+    private void setAxisToward(int index, float axis, float strength) {
+        float desired = axis * strength;
+        if (desired == 0f) {
+            return;
+        }
+        float current = velocity[index];
+        if (current * desired > 0f && Math.abs(current) >= Math.abs(desired)) {
+            return;
+        }
+        velocity[index] = desired;
     }
 
     /** 躯干包围盒推出向量（世界坐标）；返回 false 表示未穿透。 */
@@ -731,6 +771,10 @@ final class KineticRagdollState {
         return SubJointDynamics.terrainChanged(lastTerrainY, sampler.heightAt(x, z));
     }
 
+    /** Read-only view of the secondary joint angles (radians) for diagnostics and trajectory tests. */
+    float[] jointAngles() {
+        return angle;
+    }
     /** 提取原生模型状态。 */
     boolean extract() {
         return renderState.extract(model);

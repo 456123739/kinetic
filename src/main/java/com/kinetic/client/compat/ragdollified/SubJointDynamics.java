@@ -22,6 +22,21 @@ final class SubJointDynamics {
     private SubJointDynamics() {
     }
 
+    /**
+     * Frame-rate-independent first-order velocity low-pass. It keeps useful impact impulses while
+     * suppressing the small high-frequency corrections that made the old second-difference input twitch.
+     */
+    static float filterAxis(float previous, float measured, float dt, float timeConstant) {
+        float alpha = 1f - (float) Math.exp(-dt / timeConstant);
+        return previous + (measured - previous) * alpha;
+    }
+
+    /** Inertial lag torque in the parent frame, using the current (rotated) limb direction. */
+    static void inertiaTorque(Vector3f restDirection, Quaternionf jointRotation,
+                              Vector3f parentAcceleration, float gain, Vector3f out) {
+        out.set(restDirection).rotate(jointRotation).cross(parentAcceleration).mul(-gain);
+    }
+
     /** A render frame with no fixed substep must never be the reason a captured joint freezes. */
     static boolean maySleepAfterSteps(int completedSteps, boolean physicallySettled) {
         return completedSteps > 0 && physicallySettled;

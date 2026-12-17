@@ -168,6 +168,65 @@ class RagdollifiedPhysicsFixtureTest {
         }
     }
 
+    /**
+     * Mirrors ClientRagdoll.applyGlobalVelocityKick(velocityKick, blastCentre): the provider gives
+     * near parts a larger share (0.5..1.6) and a blended outward direction. Uniform velocity is
+     * only the null-centre fallback and does not represent a real explosion.
+     */
+    static void applyBlastKick(Fixture fixture, Vector3f kick, Vector3f blastCentre) {
+        int count = fixture.parts.size();
+        float speed = kick.length();
+        if (blastCentre == null || speed < 1.0e-4f) {
+            applyGlobalKick(fixture, kick);
+            return;
+        }
+        Vector3f heading = new Vector3f(kick);
+        heading.scale(1f / speed);
+        float[] distance = new float[count];
+        float[] mass = new float[count];
+        Vector3f[] outward = new Vector3f[count];
+        float totalMass = 0f;
+        float massDistance = 0f;
+        for (int i = 0; i < count; i++) {
+            PhysicsBody body = fixture.parts.get(i);
+            Vector3f away = new Vector3f();
+            body.getCenterOfMassPosition(away);
+            away.sub(blastCentre);
+            float length = away.length();
+            if (length > 1.0e-4f) away.scale(1f / length);
+            else away.set(heading);
+            outward[i] = away;
+            distance[i] = Math.max(0.25f, length);
+            float invMass = body.getInvMass();
+            mass[i] = invMass > 0f ? 1f / invMass : 0f;
+            totalMass += mass[i];
+            massDistance += mass[i] * distance[i];
+        }
+        float meanDistance = massDistance / totalMass;
+        float[] share = new float[count];
+        float sharedMass = 0f;
+        for (int i = 0; i < count; i++) {
+            share[i] = Math.max(0.5f, Math.min(1.6f, meanDistance / distance[i]));
+            sharedMass += mass[i] * share[i];
+        }
+        float keepMomentum = sharedMass > 0f ? totalMass / sharedMass : 1f;
+        Vector3f partKick = new Vector3f();
+        for (int i = 0; i < count; i++) {
+            partKick.scale(0.65f, heading);
+            partKick.scaleAdd(0.35f, outward[i], partKick);
+            float length = partKick.length();
+            if (length < 1.0e-4f) partKick.set(heading);
+            else partKick.scale(1f / length);
+            partKick.scale(speed * share[i] * keepMomentum);
+            PhysicsBody body = fixture.parts.get(i);
+            Vector3f velocity = new Vector3f();
+            body.getLinearVelocity(velocity);
+            velocity.add(partKick);
+            body.setLinearVelocity(velocity);
+            body.activate();
+        }
+    }
+
     static MobPoseCapture.MobPose fullPoseOf(Fixture source) {
         Map<RagdollPart, MobPoseCapture.PartTransform> transforms = new EnumMap<>(RagdollPart.class);
         PhysTransform transform = new PhysTransform();
@@ -237,6 +296,10 @@ class RagdollifiedPhysicsFixtureTest {
         }
 
         Fixture(MobPoseCapture.MobPose pose, Vector3f velocity, boolean withWall) {
+            this(pose, velocity, withWall, 0.70f);
+        }
+
+        Fixture(MobPoseCapture.MobPose pose, Vector3f velocity, boolean withWall, float wallNearZ) {
             world.setGravity(0f, -15f, 0f);
             world.setStaticFriction(0.65f);
             PhysTransform ground = new PhysTransform();
@@ -245,7 +308,7 @@ class RagdollifiedPhysicsFixtureTest {
             if (withWall) {
                 // Near face at z=+0.70, tall enough for a standing/leaning body.
                 wallHalf.set(2f, 1.25f, 0.10f);
-                wallCentre.set(0f, 1.25f, 0.80f);
+                wallCentre.set(0f, 1.25f, wallNearZ + wallHalf.z);
                 PhysTransform wallTransform = new PhysTransform();
                 wallTransform.origin.set(wallCentre);
                 wall = RagdollBodyFactory.makeStaticBody(world,

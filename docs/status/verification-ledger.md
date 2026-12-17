@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,854,029 |
-| sha256 | `58f2e41769134a70f14ec739af9100653dba488e2f71b754862edf74448eaf83` |
-| 测试 | 1030 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 10/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
+| 字节数 | 17,854,676 |
+| sha256 | `d65129f30fed265de7c623da8ff91b2a10ed08185a3e30dc8081d28e07f13b6d` |
+| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 12/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
 | 构建 | JDK 17：`./gradlew test ragdollPhysicsTest build --offline` pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
@@ -226,4 +226,5 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 - 第二轮（分型打磨）：把"两段像同一个动作"作为缺陷处理，按 FA 的组织思路（普通跳/疾跑跳独立状态、按脚起跳计时、速度平方缩放、疾跑抑制平衡摆臂）重写为双足跳 vs 跃出，并修掉 `UpBody`+`UpperBody` 累加导致的双倍前倾。对照图 `jump-walking-vs-sprint.png`（sha256 `c31fe504fe7bf6fd2adf8dee1d8795fdab78de6e3ecc8e58c914e3e07a3905e3`）、`walking_jump-angles.png`（`0c59fa2eba1222244e98fb47b80591518a81e65a637af4a2f2da393477ce13e4`）、`sprint_jump-angles.png`（`dac5020ffd58fbb42d256e7dc9187c2259462fca880d70a51933a1e3f49d66fe`）。
 - 玩家布娃娃物理修复（2026-12-16）：完整 `MobPose` 注入补齐提供方要求的六段非空半尺寸，消除 `MobPoseCapture.extentsFor` 的必现 NPE；移除 `getXRot()` 视角俯仰对整具尸体初始朝向的污染；细分关节重力改用当前关节角旋转后的力臂；高帧率零子步帧不得进入休眠；地面检测从变形矩阵变换骨骼静止枢轴取得真实关节位置，按每个末端所在列采样地形，手/脚使用末端半径；地面约束使用与绘制一致的根旋转，地形变化使休眠缓存失效。证据：`KineticRagdollSubJointTest`、`KineticRagdollStatePhysicsTest`（真实内置 Steve 骨架/状态）、`RagdollifiedPhysicsFixtureTest`（真实 Ragdollified 1.2.2 六刚体/JBullet）与 `RagdollOfflineVisualTest`；`ragdollPhysicsTest` 10/0；全量 `1030/0/0/12`、processorTest `11/0`；最终 JAR 见 §0。边界：未启动客户端，Jolt 与真实 Forge/GPU 观感、自定义骨链和非单位缩放未验收。
 - 玩家布娃娃视觉对照补验（2026-12-17）：把原先混在同一张图里的普通死亡与爆炸冲击拆成三条序列。无冲量对照在落地后（tick 60–240）断言 `torsoY` 不高于落点 +0.04 且 `<0.30`、`torsoUpY<0.35`；爆炸序列在 tick 100 注入全局速度增量，断言峰值抬升 `>0.5`、过顶后 30 tick 内落地、之后不再 `>0.30` 且终态线速度 `<0.25`；靠墙序列加入静态墙近面 `z=+0.70`，断言全时段不穿透（`maxZ<=nearZ+0.06`）、实际接触墙、最低点高于地面余量、终态 `torsoY<1.0` 且 `torsoUpY<0.7`（实测约 `0.925 / 0.57`，呈倚墙塌坐而非站立），并输出墙体可见的侧视与前斜视。证据图：[无冲量侧视](figures/ragdoll-control-side.png)、[爆炸弹道侧视](figures/ragdoll-blast-side.png)、[靠墙侧视](figures/ragdoll-wall-side.png)、[靠墙前斜视](figures/ragdoll-wall-front.png)；其余视角文件在同一目录。`ragdollPhysicsTest` 10/0、全量 `1030/0/0/12`。前一版红圈中的 5.30s 腾空对应本序列 5.00s 测试注入的速度增量（弹道顶点附近），不是无冲量死亡自行浮起；上一版没有对照组、也未标注冲量时刻，现已修正展示与断言。
+- 玩家布娃娃惯性/爆炸动作补强（2026-12-17）：细分关节恢复“受击惯性”，对刚体线速度作 0.07s 一阶低通后求相对加速度（扣除六刚体均值，排除自由落体/整体平移），力矩 `-(jointRotation·rest) × a_relative × inertia`；`RagdollSecondaryTrajectoryTest` 以提供方真实轨迹驱动生产状态，测得普通倒地膝/肘最大屈曲 >12°，爆炸（按 ClientRagdoll 的距离/质量份额+外扩方向的真实分布冲量）膝/肘 150°/145°，明显大于无惯性时的 84°/27°。爆炸视觉改为该分布冲量（`ragdoll-blast-*.png`）后出现翻滚与折叠，不再是整具同速平移。墙距扫描（0.30~1.20）显示 1.20 时收成坐姿（`ragdoll-wall-*.png`），0.70~1.00 仍为提供方六刚体求解器的斜靠边界；KINETIC 未修改提供方物理。另将地面防穿透从“每帧叠加冲量”改为“0.08s 消除穿透的目标角速度、不反向叠加”，但真实轨迹下仍会因末端在模型坐标中的深度检出而饱和（未改观，属已知遗留）。`ragdollPhysicsTest` 12/0；全量 1032/0/0/12。
 - 第一轮多角度实渲染审查：侧视放大发现旧稿躯干后仰、双腿角度接近导致侧视重合成一条腿、小臂未参与、0.82 秒尾段超出滞空窗口。修正符号与错腿收腿后重渲染，`analysis/anim_render.py` 新增 `--fixed-frame`（逐帧自动取景会把腾空高度归一化掉），`analysis/jump_review.py` 输出五角度固定取景图。证据：`build/verification/animation/walking_jump-angles.png`（sha256 `7d4028d5b7e99818e735299c8d7a273ef4231dfb6f90e41e2b386b88a2594e82`）、`sprint_jump-angles.png`（`87dabf33651a1049f01852ee3fd5eeceacde5f63b47d5ac7adb36a2f8211e22b`）；守护 `MovementAnimationAssetTest`。默认动画契约仍是 362 条，modelHash 随动画内容更新为 `d61ecaf47313e1fb99fec7584b9d89fe15da2e1dde2d5c7788849eaa2f3edb16`。

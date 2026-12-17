@@ -70,6 +70,38 @@ class KineticRagdollSubJointTest {
     }
 
     @Test
+    void inertialTorqueRespondsToParentVelocityChangeAndRotatedLever() {
+        var rest = new Vector3f(0f, -1f, 0f);
+        var joint = new Quaternionf();
+        var parentAcceleration = new Vector3f(4f, 0f, 0f);
+        var gravity = new Vector3f(0f, -1f, 0f);
+        var torque = new Vector3f();
+        SubJointDynamics.inertiaTorque(rest, joint, parentAcceleration, 1f, torque);
+        assertEquals(-4f, torque.z, 1.0e-5f, "a horizontal speed-up must bend the elbow/knee");
+        SubJointDynamics.inertiaTorque(rest, joint.rotationX(0.5f), parentAcceleration, 1f, torque);
+        assertTrue(Math.abs(torque.y) > 1.0e-4f,
+                "inertia must follow the current rotated lever, not the rest direction");
+    }
+
+    @Test
+    void parentVelocityLowPassSuppressesContactJitterButNotASustainedLaunch() {
+        float launch = SubJointDynamics.filterAxis(0f, 6f, 1f / 20f, 0.07f);
+        assertTrue(launch > 3f && launch <= 6f,
+                "a launch must create an immediate, controlled velocity change: " + launch);
+        float steady = launch;
+        float noise = 0f;
+        var random = new java.util.Random(17);
+        for (int i = 0; i < 100; i++) {
+            steady = SubJointDynamics.filterAxis(steady, 6f, 1f / 20f, 0.07f);
+            noise = SubJointDynamics.filterAxis(noise,
+                    (float) random.nextGaussian() * 0.03f, 1f / 20f, 0.07f);
+        }
+        assertEquals(6f, steady, 1.0e-4f);
+        assertTrue(Math.abs(noise) < 0.05f,
+                "sub-millimetre contact corrections must stay below their input scale: " + noise);
+    }
+
+    @Test
     void bentJointUsesItsCurrentLeverNotTheRestDirection() {
         float angle = 0.6f;
         var rest = new Vector3f(0f, -1f, 0f);

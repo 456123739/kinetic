@@ -108,15 +108,16 @@ class PlayerRagdollOfflineVisualTest {
         for (int tick = 481; tick <= END_TICK + 300; tick++) {
             instance.advance(1f / 60f);
             peak = Math.max(peak, instance.bodyPositions()[1]);
-            if (tick == 481 || tick == 488 || tick == 496 || tick == 505 || tick == 520
-                    || tick == 535 || tick == 555 || tick == 575 || tick == 592
+            if (tick == 481 || tick == 500 || tick == 520 || tick == 535
+                    || tick == 550 || tick == 565 || tick == 580 || tick == 592
                     || tick == 600 || tick == 604 || tick == 607 || tick == 610
-                    || tick == 620 || tick == 660 || tick == 780) {
+                    || tick == 620 || tick == 630 || tick == 645 || tick == 660
+                    || tick == 690 || tick == 720 || tick == 780) {
                 frames.add(capture(tick, instance, null));
             }
         }
         assertTrue(peak > restY + 0.4f, "blast must visibly launch: " + restY + " -> " + peak);
-        writeSheets(frames, "BLAST 10 m/s", "player-ragdoll-blast", 32, 60.0);
+        writeSheets(frames, "BLAST radial 10 m/s", "player-ragdoll-blast", 32, 60.0);
         instance.close();
     }
 
@@ -166,12 +167,14 @@ class PlayerRagdollOfflineVisualTest {
             float edge = Float.POSITIVE_INFINITY;
             for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
                 var bq = new org.joml.Quaternionf(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3]);
+                float hx = PlayerRagdollRig.halfX(i);
+                float hy = PlayerRagdollRig.halfY(i);
                 float hz = PlayerRagdollRig.halfZ(i);
-                float zExtent = Math.abs(bq.transform(new org.joml.Vector3f(0, 0, 1)).z) * hz;
-                if (wallNearZ >= 0) {
-                    edge = Math.min(edge, wallNearZ - (p[i * 3 + 2] + zExtent));
-                } else {
-                    edge = Math.min(edge, (p[i * 3 + 2] - zExtent) - wallNearZ);
+                for (int corner = 0; corner < 8; corner++) {
+                    var v = new org.joml.Vector3f((corner & 1) == 0 ? -hx : hx,
+                            (corner & 2) == 0 ? -hy : hy, (corner & 4) == 0 ? -hz : hz).rotate(bq);
+                    float z = p[i * 3 + 2] + v.z;
+                    edge = Math.min(edge, wallNearZ >= 0 ? wallNearZ - z : z - wallNearZ);
                 }
             }
             wallGap = edge;
@@ -191,7 +194,7 @@ class PlayerRagdollOfflineVisualTest {
         double previous = scale;
         scale = cellScale;
         // 图例解释纵轴读数，避免把 up 误读成高度。
-        legend = "pel=骨盆高度  up=骨盆上轴·世界Y(1=直立)  min=最低刚体角点  com=质心高度  t=N/60s";
+        legend = "pel=骨盆高 up=骨盆上轴·Y(1=直立) min=最低角点 com=质心  t=N/60s wall=OBB至墙面间隙(负=压入)";
         try {
             ImageIO.write(sheet(frames, new OrthoView(90, 14), title + " | SIDE"),
                     "png", directory.resolve(stem + "-side.png").toFile());

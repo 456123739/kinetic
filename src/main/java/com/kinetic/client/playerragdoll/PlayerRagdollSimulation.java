@@ -165,7 +165,7 @@ final class PlayerRagdollSimulation implements AutoCloseable {
             float hy = PlayerRagdollRig.halfY(i);
             float hz = PlayerRagdollRig.halfZ(i);
             // 细小刚体（手/脚）在 Jolt 默认凸半径 0.05 下会变成圆球——显式给个小的凸半径。
-            float radius = Math.min(hx, Math.min(hy, hz)) * 0.4f;
+            float radius = Math.min(hx, Math.min(hy, hz)) * 0.15f;
             var shape = new BoxShape(new Vec3(hx, hy, hz), radius);
             shapes.add(shape);
 

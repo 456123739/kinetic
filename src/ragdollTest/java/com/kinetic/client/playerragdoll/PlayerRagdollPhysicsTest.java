@@ -348,18 +348,28 @@ class PlayerRagdollPhysicsTest {
         instance.simulation().addStaticBox(0f, 2f, wallNearZ - 0.5f, 8f, 3f, 0.5f);
 
         float minZ = Float.POSITIVE_INFINITY;
+        float finalMinZ = 0f;
         for (int tick = 0; tick < 3600; tick++) {
             instance.advance(1f / 60f);
+            float frameMin = Float.POSITIVE_INFINITY;
             for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
                 var q = new Quaternionf(instance.bodyRotations()[i * 4], instance.bodyRotations()[i * 4 + 1],
                         instance.bodyRotations()[i * 4 + 2], instance.bodyRotations()[i * 4 + 3]);
+                float hx = PlayerRagdollRig.halfX(i);
+                float hy = PlayerRagdollRig.halfY(i);
                 float hz = PlayerRagdollRig.halfZ(i);
-                float z = instance.bodyPositions()[i * 3 + 2] - Math.abs(q.transform(new Vector3f(0, 0, 1)).z) * hz;
-                minZ = Math.min(minZ, z);
+                for (int corner = 0; corner < 8; corner++) {
+                    var v = new Vector3f((corner & 1) == 0 ? -hx : hx, (corner & 2) == 0 ? -hy : hy,
+                            (corner & 4) == 0 ? -hz : hz).rotate(q);
+                    frameMin = Math.min(frameMin, instance.bodyPositions()[i * 3 + 2] + v.z);
+                }
             }
-            assertTrue(minZ >= wallNearZ - 0.06f, "wall penetration at tick " + tick + ": " + minZ);
+            minZ = Math.min(minZ, frameMin);
+            finalMinZ = frameMin;
+            assertTrue(frameMin >= wallNearZ - 0.06f, "wall penetration at tick " + tick + ": " + frameMin);
         }
-        assertTrue(minZ <= wallNearZ + 0.12f, "the fall must actually reach the wall: " + minZ);
+        assertTrue(finalMinZ <= wallNearZ + 0.01f && finalMinZ >= wallNearZ - 0.01f,
+                "the body must rest in contact with the wall, gap " + (finalMinZ - wallNearZ));
         assertTrue(lowestCorner(instance) > -0.06f);
         assertTrue(instance.asleep(), "wall case should also settle");
         instance.close();

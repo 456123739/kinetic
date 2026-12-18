@@ -37,6 +37,10 @@
 
 - Claim: 尸体必须保留死亡时的受伤外观。玩家实体在死亡后会被移除，因此该外观所依赖的模型身份与血量状态必须在死亡瞬间随姿态一并保存，不能在实体消失后回退成"无伤"。
 
+### BC.player-ragdoll-receives-later-explosions
+
+- Claim: 死亡后收到的方块爆炸必须作用到仍存在的玩家布娃娃：按原版爆炸范围（`power × 2`）线性衰减的径向速度推动其刚体，并可将其重新唤醒；生成后 2 tick 内收到的爆炸包视为同一次致死爆炸、不重复施加。该行为只改 KINETIC 自己的布娃娃速度，不改变伤害、方块破坏、掉落或其它实体。
+
 ### BC.ragdoll-substitution-degrades-locally
 
 - Claim: Zarith 缺席、配置关闭或自研路径某一步失败（无 KINETIC 模型、骨架无法映射、姿态提取失败）时，玩家布娃娃退回提供方的原版路径或 KINETIC 的死亡动画；不得出现同一具尸体的两份身体，也不得阻断启动或影响其它实体。
@@ -70,3 +74,15 @@
 - 真实需求与理由：玩家模型的多数关节必须由 15 段刚体承载，提供方的六刚体玩家骨架做不到；让位避免同一具尸体两份布娃娃。
 - 证据：`PlayerRagdollPhysicsTest` / `PlayerRagdollOfflineVisualTest`（Jolt 真运行）；其余为设计推导，实机未验收。
 - 人工接受范围：仅限玩家布娃娃的生成开关与生成包，不修改 Ragdollified 的物理、网络或其它生物。
+
+### 客户端爆炸包给玩家布娃娃施加冲量（实验分支）
+
+- 触发条件：客户端收到原版 `ClientboundExplodePacket`，且至少存在一具 KINETIC 玩家布娃娃（或同一 tick 刚生成的布娃娃）。
+- 侵入点：在 `ClientPacketListener.handleExplosion` 的 RETURN 处读取包的爆心与 `power`，调用 KINETIC 自己的布娃娃模拟增加速度；`require = 0`。
+- 受影响对象：只变 KINETIC 自研玩家布娃娃的刚体速度与唤醒状态；不改玩家实体、世界、方块、伤害或其它实体。
+- 风险传播：注入点失配时只是尸体不再响应后续爆炸，物理与渲染仍正常；不会崩溃或出现第二具尸体。
+- 既有防护：没有玩家布娃娃、Zarith 缺席、配置关闭时直接返回；单具布娃娃异常被 try/catch 隔离。
+- 降级可行性：可随时用 `PlayerRagdoll.Enabled=false` 关闭自研物理；该注入本身只影响表现，不影响原版爆炸。
+- 真实需求与理由：死亡瞬间的爆炸已有致死 `DamageSource` 的初速度，但尸体存活期间的新爆炸需要从客户端爆炸包获得爆心与威力，否则布娃娃对后续爆炸无反应。
+- 证据：`PlayerRagdollPhysicsTest.explosionAfterDeathWakesAndThrowsTheCorpse`（范围外不生效、范围内唤醒并抬升、再次入睡）与 `PlayerRagdollOfflineVisualTest.explosionThrowsTheSettledCorpse`（离线 CPU 深度渲染）；实机未验收。
+- 人工接受范围：仅读取原版爆炸包并对 KINETIC 自己的玩家布娃娃施加冲量，不改变爆炸本身。

@@ -49,7 +49,12 @@
 KINETIC 自己的 `PlayerRagdoll.LifetimeTicks`（默认 600）与 `PlayerRagdoll.RenderDistance`（默认 64）决定。
 刚体速度降到阈值并保持 45 步后视为睡着（Jolt 自身的睡眠覆盖大多数情况，少数接触构型不会触发，用低速度窗口兜底）；
 睡着后跳过步进，姿态直接复用。爆炸致死时从致死 `DamageSource` 的爆心方向得到初始速度（仰角 30–60°、
-速度 18 格/秒、按距离衰减），并在后续 `applyBlast` 时按刚体到爆心距离分配速度增量。重加速度会重新唤醒。
+基准 10 格/秒、按距离衰减）。死亡后收到的方块爆炸由客户端 `ClientboundExplodePacket` 接入：
+`ClientPacketListener.handleExplosion` 的 RETURN 注入（`require=0`）读取爆心与 `power`，对每具仍存在的
+玩家布娃娃按刚体到爆心的距离施加 `2×power` 范围内线性衰减的径向速度（基准 10 格/秒，仰角下限 25°）；
+只有真的推动到刚体才重新唤醒并重新步进。布娃娃生成后 2 tick 内跳过爆炸包，避免同一次致死爆炸既走
+`DamageSource` 又走包重复施加。`applyBlast` 保留给固定速度分布冲量的测试。该注入只读爆炸包、只改
+KINETIC 自己的刚体速度，不改变原版伤害、方块破坏或掉落。
 
 ### 与 Ragdollified 的兼容
 

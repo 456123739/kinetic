@@ -18,7 +18,6 @@ import com.github.stephengold.joltjni.RVec3;
 import com.github.stephengold.joltjni.SixDofConstraintSettings;
 import com.github.stephengold.joltjni.TempAllocator;
 import com.github.stephengold.joltjni.TwoBodyConstraint;
-import com.github.stephengold.joltjni.TwoBodyConstraintRef;
 import com.github.stephengold.joltjni.Vec3;
 import com.github.stephengold.joltjni.enumerate.EActivation;
 import com.github.stephengold.joltjni.enumerate.EAxis;
@@ -86,7 +85,7 @@ final class PlayerRagdollSimulation implements AutoCloseable {
     private final JobSystem jobSystem;
     private final Body[] bodies = new Body[PlayerRagdollRig.BODY_COUNT];
     private final int[] bodyIds = new int[PlayerRagdollRig.BODY_COUNT];
-    private final List<TwoBodyConstraintRef> constraints = new ArrayList<>(PlayerRagdollRig.JOINTS.length);
+    private final List<TwoBodyConstraint> constraints = new ArrayList<>(PlayerRagdollRig.JOINTS.length);
     private final GroupFilterTable selfFilter;
     private final List<BoxShape> shapes = new ArrayList<>();
     /** 关节锚点（格），按刚体下标；根没有锚点。 */
@@ -150,14 +149,19 @@ final class PlayerRagdollSimulation implements AutoCloseable {
                                           float[] linearVelocity, float[] angularVelocity,
                                           TempAllocator allocator, JobSystem jobSystem) {
         PlayerRagdollSimulation simulation = new PlayerRagdollSimulation(allocator, jobSystem);
-        for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
-            simulation.anchorX[i] = rig.anchorX[i] * PlayerRagdollRig.MODEL_UNIT;
-            simulation.anchorY[i] = rig.anchorY[i] * PlayerRagdollRig.MODEL_UNIT;
-            simulation.anchorZ[i] = rig.anchorZ[i] * PlayerRagdollRig.MODEL_UNIT;
+        try {
+            for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+                simulation.anchorX[i] = rig.anchorX[i] * PlayerRagdollRig.MODEL_UNIT;
+                simulation.anchorY[i] = rig.anchorY[i] * PlayerRagdollRig.MODEL_UNIT;
+                simulation.anchorZ[i] = rig.anchorZ[i] * PlayerRagdollRig.MODEL_UNIT;
+            }
+            simulation.buildBodies(positions, rotations, linearVelocity, angularVelocity);
+            simulation.buildJoints(positions, rotations);
+            return simulation;
+        } catch (RuntimeException | Error failure) {
+            simulation.close();
+            throw failure;
         }
-        simulation.buildBodies(positions, rotations, linearVelocity, angularVelocity);
-        simulation.buildJoints(positions, rotations);
-        return simulation;
     }
 
     private void buildBodies(float[] positions, float[] rotations,
@@ -176,33 +180,42 @@ final class PlayerRagdollSimulation implements AutoCloseable {
                     new Quat(rotations[i * 4], rotations[i * 4 + 1], rotations[i * 4 + 2], rotations[i * 4 + 3]),
                     EMotionType.Dynamic, OBJECT_LAYER_DYNAMIC);
             var mass = new MassProperties();
-            mass.setMass(PlayerRagdollRig.BODIES[i].mass());
-            settings.setOverrideMassProperties(EOverrideMassProperties.CalculateInertia);
-            settings.setMassPropertiesOverride(mass);
-            settings.setFriction(0.7f);
-            settings.setRestitution(0.0f);
-            settings.setLinearDamping(0.02f);
-            settings.setAngularDamping(i == 5 || i == 8 ? 0.3f : (i == 11 || i == 14 ? 0.2f : 0.08f));
-            if (i == 5 || i == 8) {
-                // 手的盒子极小（1×1×2 像素），转动惯量微乎其微：腕部限制一受力就高频抖动。
-                settings.setInertiaMultiplier(8f);
-            } else if (i == 11 || i == 14) {
-                // 脚也小（1×1×1 像素）：踝部限制处的同种抖动。
-                settings.setInertiaMultiplier(4f);
+            try {
+                mass.setMass(PlayerRagdollRig.BODIES[i].mass());
+                settings.setOverrideMassProperties(EOverrideMassProperties.CalculateInertia);
+                settings.setMassPropertiesOverride(mass);
+                settings.setFriction(0.7f);
+                settings.setRestitution(0.0f);
+                settings.setLinearDamping(0.02f);
+                settings.setAngularDamping(i == 5 || i == 8 ? 0.3f : (i == 11 || i == 14 ? 0.2f : 0.08f));
+                if (i == 5 || i == 8) {
+                    // 手的盒子极小（1×1×2 像素），转动惯量微乎其微：腕部限制一受力就高频抖动。
+                    settings.setInertiaMultiplier(8f);
+                } else if (i == 11 || i == 14) {
+                    // 脚也小（1×1×1 像素）：踝部限制处的同种抖动。
+                    settings.setInertiaMultiplier(4f);
+                }
+                settings.setAllowSleeping(true);
+                settings.setMaxAngularVelocity(25f);
+                settings.setCollisionGroup(new CollisionGroup(selfFilter, 1, i));
+                if (linearVelocity != null) {
+                    settings.setLinearVelocity(linearVelocity[i * 3], linearVelocity[i * 3 + 1], linearVelocity[i * 3 + 2]);
+                }
+                if (angularVelocity != null) {
+                    settings.setAngularVelocity(angularVelocity[i * 3], angularVelocity[i * 3 + 1], angularVelocity[i * 3 + 2]);
+                }
+                Body body = bodyInterface.createBody(settings);
+                if (body == null) {
+                    throw new IllegalStateException("Jolt refused player ragdoll body " + i);
+                }
+                bodyInterface.addBody(body, EActivation.Activate);
+                bodies[i] = body;
+                bodyIds[i] = body.getId();
+            } finally {
+                // joltjni 的这些设置对象各自持有一份原生内存，用完即放。
+                settings.close();
+                mass.close();
             }
-            settings.setAllowSleeping(true);
-            settings.setMaxAngularVelocity(25f);
-            settings.setCollisionGroup(new CollisionGroup(selfFilter, 1, i));
-            if (linearVelocity != null) {
-                settings.setLinearVelocity(linearVelocity[i * 3], linearVelocity[i * 3 + 1], linearVelocity[i * 3 + 2]);
-            }
-            if (angularVelocity != null) {
-                settings.setAngularVelocity(angularVelocity[i * 3], angularVelocity[i * 3 + 1], angularVelocity[i * 3 + 2]);
-            }
-            Body body = bodyInterface.createBody(settings);
-            bodyInterface.addBody(body, EActivation.Activate);
-            bodies[i] = body;
-            bodyIds[i] = body.getId();
         }
     }
 
@@ -234,38 +247,47 @@ final class PlayerRagdollSimulation implements AutoCloseable {
             float swingZMax = Math.max((float) Math.toRadians(joint.swingZMax()), angles[2]) + 1.0e-4f;
 
             var settings = new SixDofConstraintSettings();
-            settings.setSpace(EConstraintSpace.LocalToBodyCom);
-            // 关节锚点只有一份：子骨骼的枢轴。分别换算到两个刚体的局部坐标。
-            settings.setPosition1(new RVec3(
-                    anchorX[b] - PlayerRagdollRig.centerX(a),
-                    anchorY[b] - PlayerRagdollRig.centerY(a),
-                    anchorZ[b] - PlayerRagdollRig.centerZ(a)));
-            settings.setPosition2(new RVec3(
-                    anchorX[b] - PlayerRagdollRig.centerX(b),
-                    anchorY[b] - PlayerRagdollRig.centerY(b),
-                    anchorZ[b] - PlayerRagdollRig.centerZ(b)));
-            settings.setAxisX1(new Vec3(joint.axisXx(), joint.axisXy(), joint.axisXz()));
-            settings.setAxisY1(new Vec3(joint.axisYx(), joint.axisYy(), joint.axisYz()));
-            settings.setAxisX2(new Vec3(joint.axisXx(), joint.axisXy(), joint.axisXz()));
-            settings.setAxisY2(new Vec3(joint.axisYx(), joint.axisYy(), joint.axisYz()));
-            settings.setSwingType(ESwingType.Pyramid);
-            settings.makeFixedAxis(EAxis.TranslationX);
-            settings.makeFixedAxis(EAxis.TranslationY);
-            settings.makeFixedAxis(EAxis.TranslationZ);
-            settings.setLimitedAxis(EAxis.RotationX, twistMin, twistMax);
-            settings.setLimitedAxis(EAxis.RotationY, swingYMin, swingYMax);
-            settings.setLimitedAxis(EAxis.RotationZ, swingZMin, swingZMax);
+            try {
+                settings.setSpace(EConstraintSpace.LocalToBodyCom);
+                // 关节锚点只有一份：子骨骼的枢轴。分别换算到两个刚体的局部坐标。
+                settings.setPosition1(new RVec3(
+                        anchorX[b] - PlayerRagdollRig.centerX(a),
+                        anchorY[b] - PlayerRagdollRig.centerY(a),
+                        anchorZ[b] - PlayerRagdollRig.centerZ(a)));
+                settings.setPosition2(new RVec3(
+                        anchorX[b] - PlayerRagdollRig.centerX(b),
+                        anchorY[b] - PlayerRagdollRig.centerY(b),
+                        anchorZ[b] - PlayerRagdollRig.centerZ(b)));
+                settings.setAxisX1(new Vec3(joint.axisXx(), joint.axisXy(), joint.axisXz()));
+                settings.setAxisY1(new Vec3(joint.axisYx(), joint.axisYy(), joint.axisYz()));
+                settings.setAxisX2(new Vec3(joint.axisXx(), joint.axisXy(), joint.axisXz()));
+                settings.setAxisY2(new Vec3(joint.axisYx(), joint.axisYy(), joint.axisYz()));
+                settings.setSwingType(ESwingType.Pyramid);
+                settings.makeFixedAxis(EAxis.TranslationX);
+                settings.makeFixedAxis(EAxis.TranslationY);
+                settings.makeFixedAxis(EAxis.TranslationZ);
+                settings.setLimitedAxis(EAxis.RotationX, twistMin, twistMax);
+                settings.setLimitedAxis(EAxis.RotationY, swingYMin, swingYMax);
+                settings.setLimitedAxis(EAxis.RotationZ, swingZMin, swingZMax);
 
-            TwoBodyConstraint constraint = settings.create(bodies[a], bodies[b]);
-            constraint.setNumVelocityStepsOverride(24);
-            constraint.setNumPositionStepsOverride(8);
-            system.addConstraint(constraint);
-            constraints.add(constraint.toRef());
+                TwoBodyConstraint constraint = settings.create(bodies[a], bodies[b]);
+                constraint.setNumVelocityStepsOverride(24);
+                constraint.setNumPositionStepsOverride(8);
+                system.addConstraint(constraint);
+                constraints.add(constraint);
+            } finally {
+                settings.close();
+            }
         }
     }
 
     void step(float seconds) {
         system.update(seconds, 2, allocator, jobSystem);
+    }
+
+    /** 批量加完静态地形盒后重建一次 broadphase（与 Zarith 在大量静态体后的做法一致）。 */
+    void optimizeBroadPhase() {
+        system.optimizeBroadPhase();
     }
 
     /** 读出 15 个刚体的世界位置与朝向。 */
@@ -400,32 +422,47 @@ final class PlayerRagdollSimulation implements AutoCloseable {
         shapes.add(shape);
         var settings = new BodyCreationSettings(shape,
                 new RVec3(centreX, centreY, centreZ), Quat.sIdentity(), EMotionType.Static, OBJECT_LAYER_STATIC);
-        settings.setFriction(0.9f);
-        settings.setRestitution(0.0f);
-        Body body = bodyInterface.createBody(settings);
-        bodyInterface.addBody(body, EActivation.DontActivate);
-        return body.getId();
+        try {
+            settings.setFriction(0.9f);
+            settings.setRestitution(0.0f);
+            Body body = bodyInterface.createBody(settings);
+            if (body == null) {
+                throw new IllegalStateException("Jolt refused a player ragdoll terrain box");
+            }
+            bodyInterface.addBody(body, EActivation.DontActivate);
+            return body.getId();
+        } finally {
+            settings.close();
+        }
     }
 
+    /**
+     * 释放这个 Jolt 世界。
+     *
+     * <p>顺序按 Jolt 的约束：先 {@code removeAllConstraints} 把约束从系统摘掉，再关闭我们持有的
+     * 约束句柄（在移除前 close 会让系统还指着已释放的约束）；随后 {@code removeAllBodies} +
+     * {@code destroyAllBodies} 才真正销毁刚体（只 remove 不 destroy 会把原生内存留到进程结束）。
+     * 最后依次释放形状、自碰撞过滤器（它们都还有引用计数）与 {@code PhysicsSystem} 本身。
+     */
     @Override
     public void close() {
         if (closed) {
             return;
         }
         closed = true;
-        for (TwoBodyConstraintRef ref : constraints) {
-            ref.close();
+        system.removeAllConstraints();
+        for (TwoBodyConstraint constraint : constraints) {
+            constraint.close();
         }
         constraints.clear();
-        system.removeAllConstraints();
         system.removeAllBodies();
-        for (Body body : bodies) {
-            if (body != null) {
-                body.close();
-            }
-        }
+        system.destroyAllBodies();
         for (BoxShape shape : shapes) {
             shape.close();
         }
+        shapes.clear();
+        selfFilter.close();
+        system.forgetMe();
+        system.close();
     }
 }

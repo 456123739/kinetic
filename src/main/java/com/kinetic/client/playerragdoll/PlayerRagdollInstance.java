@@ -9,6 +9,7 @@ import com.github.stephengold.joltjni.JobSystem;
 import com.github.stephengold.joltjni.TempAllocator;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -46,6 +47,9 @@ final class PlayerRagdollInstance implements AutoCloseable {
 
     private final PlayerRagdollRig.Resolved rig;
     private final PlayerRagdollSimulation simulation;
+    /** 地形静态盒（世界里的方块碰撞形状）；离线测试没有 Level 时为 null。 */
+    @Nullable
+    private final PlayerRagdollTerrain terrain;
     private final Quaternionf baseRotation = new Quaternionf();
 
     /** 15×3 刚体位置 / 15×4 刚体朝向（世界）。 */
@@ -83,7 +87,8 @@ final class PlayerRagdollInstance implements AutoCloseable {
                           @Nullable ResourceLocation texture,
                           float originX, float originY, float originZ, float bodyYawDegrees,
                           PlayerRagdollRig.Resolved rig,
-                          TempAllocator allocator, JobSystem jobSystem) {
+                          TempAllocator allocator, JobSystem jobSystem,
+                          @Nullable Level level) {
         this.entityId = entityId;
         this.source = source;
         this.modelId = modelId;
@@ -105,8 +110,13 @@ final class PlayerRagdollInstance implements AutoCloseable {
 
         this.simulation = PlayerRagdollSimulation.create(rig, spawnPositions, spawnRotations,
                 null, null, allocator, jobSystem);
+        this.terrain = level == null ? null : new PlayerRagdollTerrain(level);
 
         rebuildPose();
+        if (terrain != null) {
+            // 第一帧前就把尸体脚下的地形静态盒建好：否则第一步会直接穿过脚下的地面。
+            terrain.ensure(simulation, bodyPosition[0], bodyPosition[1], bodyPosition[2]);
+        }
     }
 
     /**
@@ -249,6 +259,10 @@ final class PlayerRagdollInstance implements AutoCloseable {
         }
         if (steps > 0) {
             rebuildPose();
+            if (terrain != null) {
+                // 尸体被撞飞/炸飞后会离开出生点的扫描范围：跟着骨盆把新的方块补成静态盒。
+                terrain.ensure(simulation, bodyPosition[0], bodyPosition[1], bodyPosition[2]);
+            }
             updateQuietWindow();
         }
         return steps > 0;

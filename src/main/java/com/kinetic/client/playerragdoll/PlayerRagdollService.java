@@ -12,6 +12,8 @@ import com.kinetic.natives.render.NativeRenderer;
 import com.kinetic.natives.render.RenderContextType;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.raiiiden.zarith.core.jolt.ZarithJolt;
+import com.github.stephengold.joltjni.TempAllocator;
+import com.github.stephengold.joltjni.TempAllocatorImpl;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -61,6 +63,12 @@ public final class PlayerRagdollService {
 
     private static boolean ready;
     private static long lastFrameNanos;
+    /**
+     * KINETIC 自己的临时分配器。不能借用 {@link ZarithJolt#sharedTempAllocator()}：那是给
+     * Zarith 服务端 {@code PhysicsSpace} 用的单线程 TempAllocator，集成服务器时两边会在
+     * 不同线程上同时 update 同一个 allocator——Jolt 的 TempAllocatorImpl 不是线程安全的。
+     */
+    private static TempAllocator allocator;
 
     private PlayerRagdollService() {
     }
@@ -156,6 +164,13 @@ public final class PlayerRagdollService {
         }
     }
 
+    private static TempAllocator allocator() {
+        if (allocator == null) {
+            allocator = new TempAllocatorImpl(32 << 20);
+        }
+        return allocator;
+    }
+
     private static void spawn(AbstractClientPlayer player, long now) {
         if (INSTANCES.containsKey(player.getId())) {
             return;
@@ -177,7 +192,7 @@ public final class PlayerRagdollService {
             var instance = new PlayerRagdollInstance(player.getId(), captured.source(), captured.modelId(),
                     captured.attributes(), captured.widthScale(), captured.heightScale(), captured.texture(),
                     (float) player.getX(), (float) player.getY(), (float) player.getZ(),
-                    player.yBodyRot, rig, ZarithJolt.sharedTempAllocator(), ZarithJolt.sharedJobSystem());
+                    player.yBodyRot, rig, allocator(), ZarithJolt.sharedJobSystem(), player.level());
             INSTANCES.put(player.getId(), instance);
             EXPIRY_TICK.put(player.getId(), now + lifetimeTicks());
             SPAWN_TICK.put(player.getId(), now);
@@ -188,12 +203,6 @@ public final class PlayerRagdollService {
         }
     }
 
-    /**
-     * 死亡当刻的初速度：玩家当前动量 + 爆炸到致死伤害的来源位置。
-     *
-     * <p>爆炸踢的算法与以前提供方那套一致：从爆心指向尸体，仰角限制在 25°~60°，
-     * 距离越近速度越大。这里不读提供方配置，常数写在本地。
-     */
     /**
      * 死亡后收到的爆炸冲量（客户端 {@code ClientboundExplodePacket}）。
      *
@@ -223,6 +232,12 @@ public final class PlayerRagdollService {
         }
     }
 
+    /**
+     * 死亡当刻的初速度：玩家当前动量 + 爆炸到致死伤害的来源位置。
+     *
+     * <p>爆炸踢的算法与以前提供方那套一致：从爆心指向尸体，仰角限制在 25°~60°，
+     * 距离越近速度越大。这里不读提供方配置，常数写在本地。
+     */
     private static void applyDeathKick(PlayerRagdollInstance instance, AbstractClientPlayer player) {
         Vec3 movement = player.getDeltaMovement();
         float vx = (float) movement.x * 20f;

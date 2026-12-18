@@ -24,7 +24,10 @@
 否则 Jolt 会在第一步把死亡的初始姿态硬拉回限制内（首帧跳变）。
 
 同一具布娃娃内部只有「直接相连的关节对」与「静止姿态本来贴着」的刚体对之间禁用碰撞，其余刚体正常互撞；
-否则手臂能穿进胸口、大腿能穿进躯干。地形碰撞是尸体周围方块碰撞形状的静态盒（每具布娃娃建一次）。
+否则手臂能穿进胸口、大腿能穿进躯干。地形碰撞是尸体周围方块的碰撞形状（`BlockState.getCollisionShape` → `toAabbs`）静态盒：
+死亡时以骨盆为中心扫 7×7×6 的方块，之后随骨盆移动在每步后继续扫新位置的方块（扫过的方块记集合、不重复添加）；
+单块最多拆 8 个 AABB（超出取该形状的整块包围盒），总预算 320 个静态盒，未加载的区块跳过、加载后再补；
+新增累计到 64 个后调用 `optimizeBroadPhase`。
 
 ### 死亡姿态继承与姿态反解
 
@@ -44,6 +47,10 @@
 原生状态与贴图/受伤外观沿用原路径；玩家活体渲染在死亡后被 `RenderLivingEvent.Pre` 取消，避免同一具尸体画两遍。
 
 ### 生命周期与冲击
+
+KINETIC 用自己的 `TempAllocatorImpl`（32MB）与 Zarith 的共享 `JobSystem`，不借用 `ZarithJolt.sharedTempAllocator()`——
+那个 32MB `TempAllocatorImpl` 是给 Zarith 服务端 `PhysicsSpace` 单线程用的，客户端与服务端会并发 update 同一个非线程安全对象。
+销毁按 Jolt 的释放顺序：`removeAllConstraints` → 关闭约束句柄 → `removeAllBodies` + `destroyAllBodies` → 关闭形状与自碰撞过滤器 → `PhysicsSystem.close()`。
 
 死后每 tick 观察 `isDeadOrDying`（客户端收不到死亡事件），第一次观察到就建立实例；存活时长与绘制距离由
 KINETIC 自己的 `PlayerRagdoll.LifetimeTicks`（默认 600）与 `PlayerRagdoll.RenderDistance`（默认 64）决定。

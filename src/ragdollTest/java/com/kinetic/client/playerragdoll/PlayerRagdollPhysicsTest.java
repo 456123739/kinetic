@@ -3,7 +3,10 @@ package com.kinetic.client.playerragdoll;
 import com.kinetic.geckolib3.geo.render.built.GeoModel;
 import com.kinetic.geckolib3.model.AnimatedGeoModel;
 import com.kinetic.natives.render.NativeModelState;
+import com.github.stephengold.joltjni.TempAllocator;
+import com.github.stephengold.joltjni.TempAllocatorImpl;
 import com.raiiiden.zarith.core.jolt.ZarithJolt;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -24,11 +27,14 @@ class PlayerRagdollPhysicsTest {
     private static GeoModel model;
     private static AnimatedGeoModel animated;
     private static PlayerRagdollRig.Resolved rig;
+    /** 与生产同构：KINETIC 用自己的 TempAllocator，不借 Zarith 服务端的 shared 那个。 */
+    private static TempAllocator allocator;
 
     @BeforeAll
     static void setUp() throws Exception {
         ZarithJolt.setGameDirectory(Path.of("build", "jolt-test-dir"));
         assertTrue(ZarithJolt.load(), "Jolt native should load: " + ZarithJolt.failureReason());
+        allocator = new TempAllocatorImpl(32 << 20);
         model = com.kinetic.format.parser.RagdollModelFixture.load(STEVE_MODEL);
         animated = new AnimatedGeoModel(model);
         rig = PlayerRagdollRig.resolve(animated);
@@ -63,7 +69,7 @@ class PlayerRagdollPhysicsTest {
 
     static PlayerRagdollInstance instance(float[] captured) {
         return new PlayerRagdollInstance(1, model, "misc/2_steve", captured, 1f, 1f, null,
-                0f, 0f, 0f, 0f, rig, ZarithJolt.sharedTempAllocator(), ZarithJolt.sharedJobSystem());
+                0f, 0f, 0f, 0f, rig, allocator, ZarithJolt.sharedJobSystem(), null);
     }
 
     static PlayerRagdollInstance grounded(float[] captured) {
@@ -425,6 +431,36 @@ class PlayerRagdollPhysicsTest {
                 "the body must rest in contact with the wall, gap " + (finalMinZ - wallNearZ));
         assertTrue(lowestCorner(instance) > -0.06f);
         assertTrue(instance.asleep(), "wall case should also settle");
+        instance.close();
+    }
+
+    /** 方块碰撞形状（VoxelShape）真能变成地形静态盒：一块整方块挡住落下的尸体并让它睡着。 */
+    @Test
+    void terrainVoxelShapeBecomesStaticBoxes() {
+        var instance = instance(restPose());
+        int added = 0;
+        for (int bx = -2; bx <= 2; bx++) {
+            for (int bz = -2; bz <= 2; bz++) {
+                added += PlayerRagdollTerrain.addShape(instance.simulation(), Shapes.block(), bx, -1, bz);
+            }
+        }
+        assertEquals(25, added, "every full block should become one static box");
+        run(instance, 240);
+        assertTrue(lowestCorner(instance) > -0.06f,
+                "voxel-shape terrain should stop the corpse: " + lowestCorner(instance));
+        assertTrue(lowestCorner(instance) < 0.05f,
+                "corpse should rest on the block top: " + lowestCorner(instance));
+        assertTrue(instance.asleep(), "the corpse should fall asleep on the voxel-shape terrain");
+        instance.close();
+    }
+
+    /** 空形状（空气/无碰撞方块）不能加任何静态盒，尸体照常下落。 */
+    @Test
+    void emptyVoxelShapeAddsNoBoxes() {
+        var instance = instance(restPose());
+        assertEquals(0, PlayerRagdollTerrain.addShape(instance.simulation(), Shapes.empty(), 0, -1, 0));
+        run(instance, 120);
+        assertTrue(lowestCorner(instance) < -1f, "without terrain the corpse must fall: " + lowestCorner(instance));
         instance.close();
     }
 }

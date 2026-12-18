@@ -122,6 +122,35 @@ class PlayerRagdollOfflineVisualTest {
     }
 
     @Test
+    void explosionThrowsTheSettledCorpse() throws Exception {
+        var instance = PlayerRagdollPhysicsTest.grounded(PlayerRagdollPhysicsTest.deathPose());
+        for (int i = 0; i < 480; i++) {
+            instance.advance(1f / 60f);
+        }
+        List<Frame> frames = new ArrayList<>();
+        frames.add(capture(480, instance, null));
+
+        float before = PlayerRagdollPhysicsTest.comY(instance);
+        float[] p = instance.bodyPositions();
+        instance.applyExplosion(p[0] + 0.4f, p[1] + 0.2f, p[2] + 0.6f, 4f);
+
+        float peak = before;
+        for (int tick = 481; tick <= 780; tick++) {
+            instance.advance(1f / 60f);
+            peak = Math.max(peak, PlayerRagdollPhysicsTest.comY(instance));
+            if (tick == 481 || tick == 488 || tick == 496 || tick == 505
+                    || tick == 520 || tick == 535 || tick == 550 || tick == 570
+                    || tick == 590 || tick == 610 || tick == 640 || tick == 700 || tick == 780) {
+                frames.add(capture(tick, instance, null));
+            }
+        }
+        assertTrue(peak > before + 0.5f, "explosion must lift the corpse: " + before + " -> " + peak);
+        assertTrue(instance.asleep(), "the exploded corpse must settle again");
+        writeSheets(frames, "EXPLOSION power 4 (8s)", "player-ragdoll-explosion", 32, 60.0);
+        instance.close();
+    }
+
+    @Test
     void wallStopsTheBody() throws Exception {
         var instance = PlayerRagdollPhysicsTest.instance(PlayerRagdollPhysicsTest.deathPose());
         instance.simulation().addStaticBox(0f, -0.5f, 0f, 30f, 0.5f, 30f);

@@ -50,7 +50,11 @@ import java.util.Map;
 public final class PlayerRagdollService {
     private static final Map<Integer, PlayerRagdollInstance> INSTANCES = new HashMap<>();
     private static final Map<Integer, Long> EXPIRY_TICK = new HashMap<>();
+    /** 生成瞬间的游戏 tick；同 tick 的爆炸包不能再算一次（致死爆炸已由 applyDeathKick 算过）。 */
+    private static final Map<Integer, Long> SPAWN_TICK = new HashMap<>();
     private static final IntOpenHashSet HANDLED = new IntOpenHashSet();
+    /** 致死爆炸的死亡踢来自同一次爆炸时，爆炸包可能晚 1~2 tick 才到；这个窗口内不重复施加。 */
+    private static final long EXPLOSION_GRACE_TICKS = 2L;
 
     /** 爆炸致死时的初速度基准（格/秒）。 */
     private static final float BLAST_SPEED = 10f;
@@ -176,6 +180,7 @@ public final class PlayerRagdollService {
                     player.yBodyRot, rig, ZarithJolt.sharedTempAllocator(), ZarithJolt.sharedJobSystem());
             INSTANCES.put(player.getId(), instance);
             EXPIRY_TICK.put(player.getId(), now + lifetimeTicks());
+            SPAWN_TICK.put(player.getId(), now);
             applyDeathKick(instance, player);
         } catch (RuntimeException | LinkageError failure) {
             Kinetic.LOGGER.warn("[player ragdoll] failed to spawn the player ragdoll for {}",
@@ -189,6 +194,35 @@ public final class PlayerRagdollService {
      * <p>爆炸踢的算法与以前提供方那套一致：从爆心指向尸体，仰角限制在 25°~60°，
      * 距离越近速度越大。这里不读提供方配置，常数写在本地。
      */
+    /**
+     * 死亡后收到的爆炸冲量（客户端 {@code ClientboundExplodePacket}）。
+     *
+     * <p>只影响已经存在的 KINETIC 玩家布娃娃；如果这具布娃娃是同一 tick（或刚生成 2 tick 内）
+     * 由致死爆炸生成的，跳过——那次的冲击已经由 {@link #applyDeathKick} 按 DamageSource 算过，
+     * 再来一次就重复了。
+     */
+    public static void applyExplosion(double x, double y, double z, float power) {
+        if (!ready || !ownsPlayerDeaths() || INSTANCES.isEmpty() || power <= 0f) {
+            return;
+        }
+        var level = Minecraft.getInstance().level;
+        if (level == null) {
+            return;
+        }
+        long now = level.getGameTime();
+        for (var entry : java.util.List.copyOf(INSTANCES.entrySet())) {
+            long born = SPAWN_TICK.getOrDefault(entry.getKey(), Long.MIN_VALUE);
+            if (now - born <= EXPLOSION_GRACE_TICKS) {
+                continue;
+            }
+            try {
+                entry.getValue().applyExplosion((float) x, (float) y, (float) z, power);
+            } catch (RuntimeException failure) {
+                Kinetic.LOGGER.warn("[player ragdoll] applying an explosion to the player ragdoll failed", failure);
+            }
+        }
+    }
+
     private static void applyDeathKick(PlayerRagdollInstance instance, AbstractClientPlayer player) {
         Vec3 movement = player.getDeltaMovement();
         float vx = (float) movement.x * 20f;
@@ -236,6 +270,7 @@ public final class PlayerRagdollService {
 
     private static void drop(int entityId) {
         var removed = INSTANCES.remove(entityId);
+        SPAWN_TICK.remove(entityId);
         if (removed != null) {
             removed.close();
         }
@@ -247,6 +282,7 @@ public final class PlayerRagdollService {
         }
         INSTANCES.clear();
         EXPIRY_TICK.clear();
+        SPAWN_TICK.clear();
         lastFrameNanos = 0L;
     }
 

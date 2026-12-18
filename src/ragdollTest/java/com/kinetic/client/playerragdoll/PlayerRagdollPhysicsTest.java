@@ -72,6 +72,16 @@ class PlayerRagdollPhysicsTest {
         return instance;
     }
 
+    static float comY(PlayerRagdollInstance instance) {
+        double sum = 0;
+        double mass = 0;
+        for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+            sum += PlayerRagdollRig.BODIES[i].mass() * instance.bodyPositions()[i * 3 + 1];
+            mass += PlayerRagdollRig.BODIES[i].mass();
+        }
+        return (float) (sum / mass);
+    }
+
     static void run(PlayerRagdollInstance instance, int ticks) {
         for (int i = 0; i < ticks; i++) {
             instance.advance(1f / 60f);
@@ -215,6 +225,49 @@ class PlayerRagdollPhysicsTest {
                         "swingZ out of limits at tick " + tick + " joint " + j + ": " + angles[2]);
             }
         }
+        instance.close();
+    }
+
+    /**
+     * 死亡后的方块爆炸（{@code ClientboundExplodePacket}）：按 2×power 范围、线性衰减推动刚体，
+     * 推不到的远处爆炸完全不生效，被推到的尸体重新醒来并离地。
+     */
+    @Test
+    void explosionAfterDeathWakesAndThrowsTheCorpse() {
+        var instance = grounded(deathPose());
+        run(instance, 900);
+        assertTrue(instance.asleep(), "should be asleep before the explosion");
+
+        // 射程外（power=1，范围 2 格）的爆炸不得推动它。
+        assertFalse(instance.applyExplosion(40f, 2f, 0f, 1f), "far explosion must not reach the corpse");
+        assertTrue(instance.asleep(), "a far explosion must not wake the corpse");
+
+        float[] p = instance.bodyPositions().clone();
+        float cx = p[0];
+        float cy = p[1] + 0.05f;
+        float cz = p[2];
+        assertTrue(instance.applyExplosion(cx, cy, cz, 4f), "power 4 must reach the corpse");
+        assertFalse(instance.asleep(), "explosion must wake the corpse");
+
+        // 离爆心更近的胸口应比最远的脚得到更高的速度（线性衰减）；骨盆正好在爆心正下方，
+        // 被仰角下限钳成纯竖直，不用它来比。
+        float nearSpeed = instance.simulation().linearSpeed(1);
+        float farSpeed = instance.simulation().linearSpeed(14);
+        assertTrue(nearSpeed > farSpeed, "closer bodies must receive a stronger impulse: "
+                + nearSpeed + " vs " + farSpeed);
+
+        float before = comY(instance);
+        float peak = before;
+        for (int tick = 0; tick < 240; tick++) {
+            instance.advance(1f / 60f);
+            peak = Math.max(peak, comY(instance));
+        }
+        assertTrue(peak > before + 1.0f, "the explosion must lift the corpse: " + before + " -> " + peak);
+        for (int tick = 0; tick < 600; tick++) {
+            instance.advance(1f / 60f);
+        }
+        assertTrue(instance.asleep(), "the thrown corpse must settle again");
+        assertTrue(lowestCorner(instance) > -0.06f, "penetration after the explosion: " + lowestCorner(instance));
         instance.close();
     }
 

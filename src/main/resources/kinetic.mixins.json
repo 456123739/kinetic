@@ -25,7 +25,8 @@
     "client.SoundEngineAccessor",
     "client.SoundManagerAccessor",
     "client.ThrowableItemProjectileAccessor",
-    "client.LevelRendererMixin"
+    "client.LevelRendererMixin",
+    "client.ClientPacketListenerMixin"
   ],
   "mixins": [
     "AbstractArrowEntityMixin",

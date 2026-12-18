@@ -62,4 +62,12 @@ public final class PlayerRagdollCompat {
     public static boolean ownsPlayerDeaths() {
         return active && PlayerRagdollService.ownsPlayerDeaths();
     }
+
+    /** 客户端收到一个方块爆炸（{@code ClientboundExplodePacket}）：把冲量传给活着的玩家布娃娃。 */
+    public static void explosion(double x, double y, double z, float power) {
+        if (!active) {
+            return;
+        }
+        PlayerRagdollService.applyExplosion(x, y, z, power);
+    }
 }

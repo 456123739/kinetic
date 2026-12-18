@@ -42,8 +42,8 @@ import java.util.List;
  * Y/Z = 两个摆动方向。死亡瞬间的初始姿态会先把限制放宽到包含它（见
  * {@link PlayerRagdollSwingTwist}），否则 Jolt 会立刻把肢体拉回限制内、第一帧就跳变。
  *
- * <p>全部刚体共用同一个碰撞组过滤器：同一具布娃娃内部不互相碰撞（相邻盒在关节处是贴面的，
- * 允许自碰撞只会把它们顶开）；与地形（layer 0）正常碰撞。
+ * <p>全部刚体共用同一个碰撞组过滤器：只对「关节直接相连」或「静止姿态本来相贴」的刚体对禁用
+ * 自碰撞（它们贴面或互相嵌在关节处），其余刚体彼此正常碰撞；与地形（layer 0）也正常碰撞。
  */
 final class PlayerRagdollSimulation implements AutoCloseable {
     private static final int OBJECT_LAYER_STATIC = 0;
@@ -77,6 +77,8 @@ final class PlayerRagdollSimulation implements AutoCloseable {
 
     /** 重力（格/秒²）：按 1 格 ≈ 1 m 取地球重力的 9.81。 */
     static final float GRAVITY = 9.81f;
+    /** 爆炸给尸体的最大速度（格/秒，爆心处）；沿用致死爆炸踢的基准。 */
+    static final float EXPLOSION_MAX_SPEED = 10f;
 
     private final PhysicsSystem system;
     private final BodyInterface bodyInterface;
@@ -349,6 +351,45 @@ final class PlayerRagdollSimulation implements AutoCloseable {
             addVelocity(i, dx * horizontalSpeed,
                     (float) Math.sin(elevation) * speed * share, dz * horizontalSpeed);
         }
+    }
+
+    /**
+     * 死亡后收到的爆炸（{@code ClientboundExplodePacket}）：按每个刚体到爆心的距离做和原版爆炸相同的
+     * 线性衰减。原版的范围是 {@code power × 2}（TNT power=4，影响 8 格），这里用同一范围；速度基准是
+     * {@link #EXPLOSION_MAX_SPEED}，并像 {@link #applyBlast} 一样给一个向上的仰角下限，
+     * 免得贴地爆炸把平躺的尸体只往地面里推。
+     *
+     * @return 是否至少有一个刚体被推动
+     */
+    boolean applyExplosion(float centreX, float centreY, float centreZ, float power) {
+        if (power <= 0f) {
+            return false;
+        }
+        float reach = power * 2f;
+        float[] positions = new float[PlayerRagdollRig.BODY_COUNT * 3];
+        float[] rotations = new float[PlayerRagdollRig.BODY_COUNT * 4];
+        readTransforms(positions, rotations);
+        boolean pushed = false;
+        for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+            float px = positions[i * 3] - centreX;
+            float py = positions[i * 3 + 1] - centreY;
+            float pz = positions[i * 3 + 2] - centreZ;
+            float distance = (float) Math.sqrt(px * px + py * py + pz * pz);
+            if (distance >= reach) {
+                continue;
+            }
+            float falloff = 1f - distance / reach;
+            float horizontal = (float) Math.sqrt(px * px + pz * pz);
+            float dx = horizontal > 1.0e-3f ? px / horizontal : 0f;
+            float dz = horizontal > 1.0e-3f ? pz / horizontal : 0f;
+            float elevation = Math.max((float) Math.toRadians(25), Math.min((float) Math.toRadians(60),
+                    (float) Math.atan2(py + 0.4f, Math.max(horizontal, 0.05f))));
+            float speed = EXPLOSION_MAX_SPEED * falloff;
+            float horizontalSpeed = (float) Math.cos(elevation) * speed;
+            addVelocity(i, dx * horizontalSpeed, (float) Math.sin(elevation) * speed, dz * horizontalSpeed);
+            pushed = true;
+        }
+        return pushed;
     }
 
     /** 添加一个静态盒（地形或测试墙）；返回刚体 id。 */

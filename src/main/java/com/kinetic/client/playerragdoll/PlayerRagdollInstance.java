@@ -283,6 +283,17 @@ final class PlayerRagdollInstance implements AutoCloseable {
         rebuildPose();
     }
 
+    /** 死亡后收到的方块爆炸（由客户端爆炸包驱动）；只有真的推到刚体才唤醒这具布娃娃。 */
+    boolean applyExplosion(float x, float y, float z, float power) {
+        if (!simulation.applyExplosion(x, y, z, power)) {
+            return false;
+        }
+        settled = false;
+        quietSteps = 0;
+        rebuildPose();
+        return true;
+    }
+
     int entityId() {
         return entityId;
     }

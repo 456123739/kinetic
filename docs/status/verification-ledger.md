@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,907,753 |
-| sha256 | `4a632dc355a71693bd1aacaaa082be94d35b512de803710f94c6bdc97e48ca8c` |
-| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 30/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
+| 字节数 | 17,909,508 |
+| sha256 | `8d8414e2f665c9786f10435c7163a74c852660ea15170802920624ab9314c28f` |
+| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 33/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
 | 构建 | JDK 17：`./gradlew test ragdollPhysicsTest build --offline` pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
@@ -117,12 +117,17 @@ Linux x64、JDK 17，Jolt 报告 AVX2。数据是单次离线同机前后对照�
 
 | 32 具尸体场景 | 优化前 | 优化后 |
 |---|---:|---:|
-| 每具集中创建 | 1.724 ms | 0.700 ms |
-| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.448 ms/帧 |
-| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.938 ms/帧 |
-| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.701 ms/帧 |
-| 其中姿态反解+extract | 0.472 ms/帧 | 0.317 ms/帧 |
-| 睡眠后轮询（32 具合计） | 0.023 ms/帧 | 0.0034 ms/帧 |
+| 每具集中创建 | 1.724 ms | 0.708 ms |
+| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.460 ms/帧 |
+| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.944 ms/帧 |
+| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.752 ms/帧 |
+| 其中姿态反解+extract | 0.472 ms/帧 | 0.320 ms/帧 |
+| 睡眠后轮询（32 具合计） | 0.023 ms/帧 | 0.0031 ms/帧 |
+| 32 具 + 每具 25 个方块静态盒（全 60 Hz） | — | 8.266 ms/帧；创建 0.452 ms/具 |
+
+前五行的夹具每具只加一块 60×60 大地面盒，用于同夹具前后对照；最后一行用真实 `Shapes.block()` 铺 5×5 地面，
+覆盖静态盒创建与较多静态体的 broadphase 成本（不包含真实 Level 的方块扫描/`getCollisionShape`，那需要 Minecraft 运行时）。
+两者都是离线物理+姿态成本，不含 Forge/GPU。
 
 主要收益来自微型 15 刚体世界改用 `JobSystemSingleThreaded`（不再为每次 update 付出多线程调度/屏障），不是减少关节迭代。
 多人默认预算为最多 32 具、每 tick 创建 2 具、24 格内最多 8 具全速率；远处/超额尸体 20 Hz，超绘制距离不模拟，
@@ -137,7 +142,7 @@ Linux x64、JDK 17，Jolt 报告 AVX2。数据是单次离线同机前后对照�
 # build/verification/player-ragdoll/performance-breakdown-latest.txt
 ```
 
-`ragdollPhysicsTest` 30/0（新增 20 Hz 落地/休眠、形状复用、最远淘汰、构造失败释放原生世界与 32 尸体压力夹具）。KINETIC 自研刚体不注册
+`ragdollPhysicsTest` 33/0（新增 20 Hz 落地/休眠、形状复用、最远淘汰、生成预算、排队爆炸补放、构造失败释放原生世界、真实方块地形与 32 尸体压力夹具）。KINETIC 自研刚体不注册
 网络消息、不在服务端建世界；服务端 MSPT 与 LAN 带宽没有因本功能增加直接成本。真实多人 Forge/GPU 仍未实机验收。
 
 `ProneAction.advance` 每个渲染帧、每个被跟踪玩家各跑一次，是动画侧最热的纯逻辑路径。

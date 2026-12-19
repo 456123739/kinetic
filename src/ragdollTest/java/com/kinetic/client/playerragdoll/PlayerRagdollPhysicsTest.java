@@ -505,6 +505,26 @@ class PlayerRagdollPhysicsTest {
                 "a constructor exception must not leak its PhysicsSystem");
     }
 
+    @Test
+    void pendingExplosionReplaySkipsTheLethalGraceWindow() {
+        assertFalse(PlayerRagdollService.shouldReplayExplosion(9, 10, 20));
+        assertFalse(PlayerRagdollService.shouldReplayExplosion(10, 10, 20));
+        assertFalse(PlayerRagdollService.shouldReplayExplosion(12, 10, 20));
+        assertTrue(PlayerRagdollService.shouldReplayExplosion(13, 10, 20));
+        assertTrue(PlayerRagdollService.shouldReplayExplosion(20, 10, 20));
+        assertFalse(PlayerRagdollService.shouldReplayExplosion(21, 10, 20));
+    }
+
+    /** 生成预算同时计入已建世界和排队死亡，避免满员时每创一具又淘汰一具。 */
+    @Test
+    void spawnBudgetCountsRunningAndQueuedCorpses() {
+        assertTrue(PlayerRagdollService.hasSpawnBudget(0, 0, 32, false));
+        assertTrue(PlayerRagdollService.hasSpawnBudget(20, 11, 32, false));
+        assertFalse(PlayerRagdollService.hasSpawnBudget(32, 0, 32, false));
+        assertFalse(PlayerRagdollService.hasSpawnBudget(20, 12, 32, false));
+        assertTrue(PlayerRagdollService.hasSpawnBudget(32, 12, 32, true));
+    }
+
     /** 超额淘汰最远的尸体，但本地玩家死亡相机正在绑定的尸体受保护。 */
     @Test
     void evictionPrefersTheFarthestUnprotectedCorpse() {

@@ -3,6 +3,8 @@ package com.kinetic.client.playerragdoll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import net.minecraft.world.phys.shapes.Shapes;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -130,10 +132,55 @@ class PlayerRagdollPerformanceTest {
         }
     }
 
+    @Test
+    void multiCorpseTerrainCreationUsesRealBlockBoxes() throws Exception {
+        List<PlayerRagdollInstance> warmup = createCorpsesWithBlocks(4);
+        try {
+            advance(warmup, 240);
+        } finally {
+            closeAll(warmup);
+        }
+        long createStart = System.nanoTime();
+        List<PlayerRagdollInstance> corpses = createCorpsesWithBlocks(CORPSES);
+        long createNanos = System.nanoTime() - createStart;
+        try {
+            long activeStart = System.nanoTime();
+            int advanced = advance(corpses, ACTIVE_FRAMES);
+            long activeNanos = System.nanoTime() - activeStart;
+            String report = String.format(java.util.Locale.ROOT,
+                    "terrainCorpses=%d%nterrainBlocksPerCorpse=25%n"
+                            + "terrainCreateMsPerCorpse=%.3f%nterrainActiveMsPerFrame=%.3f%n"
+                            + "terrainAdvanced=%d%n",
+                    CORPSES, createNanos / 1.0e6 / CORPSES,
+                    activeNanos / 1.0e6 / ACTIVE_FRAMES, advanced);
+            Files.writeString(Path.of("build", "verification", "player-ragdoll",
+                    "performance-terrain-latest.txt"), report);
+            System.out.println("[player ragdoll terrain] " + report.replace('\n', ' '));
+        } finally {
+            closeAll(corpses);
+        }
+    }
+
     private static List<PlayerRagdollInstance> createCorpses(int count) {
         List<PlayerRagdollInstance> result = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             result.add(PlayerRagdollPhysicsTest.grounded(PlayerRagdollPhysicsTest.deathPose()));
+        }
+        return result;
+    }
+
+    /** 与生产地形一致的 5×5 整方块地面：每具 25 个静态盒，而不是一块 60×60 的大盒。 */
+    private static List<PlayerRagdollInstance> createCorpsesWithBlocks(int count) {
+        List<PlayerRagdollInstance> result = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            PlayerRagdollInstance instance = PlayerRagdollPhysicsTest.instance(
+                    PlayerRagdollPhysicsTest.deathPose());
+            for (int bx = -2; bx <= 2; bx++) {
+                for (int bz = -2; bz <= 2; bz++) {
+                    PlayerRagdollTerrain.addShape(instance.simulation(), Shapes.block(), bx, -1, bz);
+                }
+            }
+            result.add(instance);
         }
         return result;
     }

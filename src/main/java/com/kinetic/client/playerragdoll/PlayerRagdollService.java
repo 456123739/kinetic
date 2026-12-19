@@ -36,6 +36,7 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -57,10 +58,10 @@ import java.util.Map;
  */
 public final class PlayerRagdollService {
     private static final Map<Integer, PlayerRagdollInstance> INSTANCES = new HashMap<>();
-    /** 已捕获但还没创建 Jolt 世界的死亡；FIFO 分摊集中死亡的生成尖刺。 */
+    /** 已捕获但还没创建 Jolt 世界的死亡；普通尸体 FIFO，本地玩家的尸体优先创建。 */
     private static final Map<Integer, PendingSpawn> PENDING = new LinkedHashMap<>();
     private static final Map<Integer, Long> EXPIRY_TICK = new HashMap<>();
-    /** 生成瞬间的游戏 tick；同 tick 的爆炸包不能再算一次（致死爆炸已由 deathKickVelocity 算过）。 */
+    /** 死亡瞬间的游戏 tick；爆炸包用它判断致死爆炸是否已由 deathKickVelocity 算过。 */
     private static final Map<Integer, Long> SPAWN_TICK = new HashMap<>();
     private static final IntOpenHashSet HANDLED = new IntOpenHashSet();
     /** 致死爆炸的死亡踢来自同一次爆炸时，爆炸包可能晚 1~2 tick 才到；这个窗口内不重复施加。 */
@@ -73,11 +74,18 @@ public final class PlayerRagdollService {
 
     private record PendingSpawn(int entityId, String playerName, PlayerRagdollCapture.Captured captured,
                                 PlayerRagdollRig.Resolved rig, float x, float y, float z, float yaw,
-                                Vec3 initialVelocity) {
+                                Vec3 initialVelocity, long deathTick) {
     }
 
     private record FrameEntry(int entityId, PlayerRagdollInstance instance, double distanceSq) {
     }
+
+    private record ExplosionEvent(long tick, float x, float y, float z, float power) {
+    }
+
+    /** 只为尚未创建的排队尸体保留最近爆炸；正常尸体由 applyExplosion 即时处理。 */
+    private static final ArrayDeque<ExplosionEvent> RECENT_EXPLOSIONS = new ArrayDeque<>();
+    private static final int MAX_RECENT_EXPLOSIONS = 64;
 
     private static boolean ready;
     private static long lastFrameNanos;
@@ -146,7 +154,6 @@ public final class PlayerRagdollService {
         var level = Minecraft.getInstance().level;
         if (level == null) {
             clearAll();
-            HANDLED.clear();
             return;
         }
         if (!ownsPlayerDeaths()) {
@@ -167,14 +174,14 @@ public final class PlayerRagdollService {
                 continue;
             }
             if (HANDLED.add(id)) {
-                PendingSpawn pending = prepareSpawn(player);
+                PendingSpawn pending = prepareSpawn(player, now);
                 if (pending != null) {
                     PENDING.put(id, pending);
                 }
             }
         }
         HANDLED.retainAll(present);
-        drainSpawnQueue(now);
+        drainSpawnQueue();
     }
 
     private static void expiries(long now) {
@@ -207,10 +214,14 @@ public final class PlayerRagdollService {
 
     /** 死亡当刻只做轻量快照；昂贵的姿态提取与 Jolt 建世界由队列限额调用。 */
     @Nullable
-    private static PendingSpawn prepareSpawn(AbstractClientPlayer player) {
+    private static PendingSpawn prepareSpawn(AbstractClientPlayer player, long now) {
         int localId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getId() : -1;
-        if (INSTANCES.containsKey(player.getId()) || PENDING.containsKey(player.getId())
-                || (PENDING.size() >= maxRagdolls() && player.getId() != localId)) {
+        if (INSTANCES.containsKey(player.getId()) || PENDING.containsKey(player.getId())) {
+            return null;
+        }
+        // 总预算同时覆盖已经建好的世界和排队中的死亡；只查 PENDING 会让满员时继续排 32 具，
+        // 随后每创建一个都淘汰一具旧尸体，制造无意义的建世界/销毁抖动。
+        if (!hasSpawnBudget(INSTANCES.size(), PENDING.size(), maxRagdolls(), player.getId() == localId)) {
             return null;
         }
         PlayerRagdollCapture.Captured captured = PlayerRagdollCapture.capture(player);
@@ -229,7 +240,7 @@ public final class PlayerRagdollService {
             }
             return new PendingSpawn(player.getId(), player.getName().getString(), captured, rig,
                     (float) player.getX(), (float) player.getY(), (float) player.getZ(), player.yBodyRot,
-                    deathKickVelocity(player));
+                    deathKickVelocity(player), now);
         } catch (RuntimeException | LinkageError failure) {
             Kinetic.LOGGER.warn("[player ragdoll] failed to capture the player ragdoll for {}",
                     player.getName().getString(), failure);
@@ -237,24 +248,26 @@ public final class PlayerRagdollService {
         }
     }
 
-    private static void drainSpawnQueue(long now) {
+    private static void drainSpawnQueue() {
         int budget = maxSpawnsPerTick();
         var local = Minecraft.getInstance().player;
-        if (local != null) {
+        if (local != null && budget > 0) {
             PendingSpawn localDeath = PENDING.remove(local.getId());
-            if (localDeath != null && budget-- > 0) {
-                materialize(localDeath, now);
+            if (localDeath != null) {
+                materialize(localDeath);
+                budget--;
             }
         }
         Iterator<PendingSpawn> iterator = PENDING.values().iterator();
-        while (iterator.hasNext() && budget-- > 0) {
+        while (iterator.hasNext() && budget > 0) {
             PendingSpawn pending = iterator.next();
             iterator.remove();
-            materialize(pending, now);
+            budget--;
+            materialize(pending);
         }
     }
 
-    private static void materialize(PendingSpawn pending, long now) {
+    private static void materialize(PendingSpawn pending) {
         var captured = pending.captured();
         PlayerRagdollInstance instance = null;
         boolean handedOff = false;
@@ -270,10 +283,19 @@ public final class PlayerRagdollService {
             instance.simulation().setLinearVelocity((float) pending.initialVelocity().x,
                     (float) pending.initialVelocity().y, (float) pending.initialVelocity().z);
             instance.rebuildPose();
+            long now = level.getGameTime();
+            for (ExplosionEvent event : RECENT_EXPLOSIONS) {
+                // 队列期间到达的爆炸不能丢；致死同一爆炸的前 2 tick 已由初始速度覆盖。
+                if (!shouldReplayExplosion(event.tick(), pending.deathTick(), now)) {
+                    continue;
+                }
+                instance.applyExplosion(event.x(), event.y(), event.z(), event.power());
+            }
             INSTANCES.put(pending.entityId(), instance);
             handedOff = true;
-            EXPIRY_TICK.put(pending.entityId(), now + lifetimeTicks());
-            SPAWN_TICK.put(pending.entityId(), now);
+            // 存活期和爆炸保护窗口都从真正死亡的 tick 算，不因创建排队被延长/错位。
+            EXPIRY_TICK.put(pending.entityId(), pending.deathTick() + lifetimeTicks());
+            SPAWN_TICK.put(pending.entityId(), pending.deathTick());
             trimToBudget();
         } catch (RuntimeException | LinkageError failure) {
             Kinetic.LOGGER.warn("[player ragdoll] failed to spawn the player ragdoll for {}",
@@ -288,12 +310,12 @@ public final class PlayerRagdollService {
     /**
      * 死亡后收到的爆炸冲量（客户端 {@code ClientboundExplodePacket}）。
      *
-     * <p>只影响已经存在的 KINETIC 玩家布娃娃；如果这具布娃娃是同一 tick（或刚生成 2 tick 内）
-     * 由致死爆炸生成的，跳过——那次的冲击已经由 {@link #deathKickVelocity} 按 DamageSource 算过，
-     * 再来一次就重复了。
+     * <p>影响已经存在的 KINETIC 玩家布娃娃；排队中的死亡会记录最近爆炸并在创建时补放。如果这具
+     * 布娃娃是同一 tick（或刚生成 2 tick 内）由致死爆炸生成的，跳过——那次的冲击已经由
+     * {@link #deathKickVelocity} 按 DamageSource 算过，再来一次就重复了。
      */
     public static void applyExplosion(double x, double y, double z, float power) {
-        if (!ready || !ownsPlayerDeaths() || INSTANCES.isEmpty() || power <= 0f) {
+        if (!ready || !ownsPlayerDeaths() || (INSTANCES.isEmpty() && PENDING.isEmpty()) || power <= 0f) {
             return;
         }
         var level = Minecraft.getInstance().level;
@@ -301,6 +323,10 @@ public final class PlayerRagdollService {
             return;
         }
         long now = level.getGameTime();
+        RECENT_EXPLOSIONS.addLast(new ExplosionEvent(now, (float) x, (float) y, (float) z, power));
+        while (RECENT_EXPLOSIONS.size() > MAX_RECENT_EXPLOSIONS) {
+            RECENT_EXPLOSIONS.removeFirst();
+        }
         for (var entry : java.util.List.copyOf(INSTANCES.entrySet())) {
             long born = SPAWN_TICK.getOrDefault(entry.getKey(), Long.MIN_VALUE);
             if (now - born <= EXPLOSION_GRACE_TICKS) {
@@ -420,6 +446,15 @@ public final class PlayerRagdollService {
         }
     }
 
+    static boolean hasSpawnBudget(int instances, int pending, int max, boolean local) {
+        return local || instances + pending < max;
+    }
+
+    /** 排队尸体只补放死亡保护窗口之后、创建之前发生的爆炸。 */
+    static boolean shouldReplayExplosion(long eventTick, long deathTick, long now) {
+        return eventTick > deathTick + EXPLOSION_GRACE_TICKS && eventTick <= now;
+    }
+
     static int selectEviction(double[] distancesSq, int protectedIndex) {
         int result = -1;
         double farthest = Double.NEGATIVE_INFINITY;
@@ -449,6 +484,8 @@ public final class PlayerRagdollService {
         PENDING.clear();
         EXPIRY_TICK.clear();
         SPAWN_TICK.clear();
+        RECENT_EXPLOSIONS.clear();
+        HANDLED.clear();
         lastFrameNanos = 0L;
     }
 

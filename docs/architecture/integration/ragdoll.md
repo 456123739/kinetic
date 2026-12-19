@@ -56,8 +56,9 @@ KINETIC 用自己的 `TempAllocatorImpl`（32MB）与 `JobSystemSingleThreaded`�
 构造器在建世界后任何一步失败都由内部关闭半成品（调用方拿不到对象），由故障注入测试核对存活世界数不变。
 
 死后每 tick 观察 `isDeadOrDying`（客户端收不到死亡事件），第一次观察到就捕获模型、骨骼姿态、位置与致死初速度；
-昂贵的姿态提取和 Jolt 建世界进入队列，默认每 tick 最多 2 具（`MaxSpawnsPerTick`）；本地玩家优先于普通 FIFO，
-不让死亡相机排在大量远端尸体之后。存活时长与绘制距离由
+昂贵的姿态提取和 Jolt 建世界进入队列，默认每 tick 最多 2 具（`MaxSpawnsPerTick`）；普通尸体 FIFO，本地玩家优先，
+不让死亡相机排在大量远端尸体之后。队列与已建世界共用同一个保留上限；队列里的尸体在真正创建时补放它排队期间收到的爆炸冲量。
+存活时长、爆炸保护窗口与绘制距离由
 KINETIC 自己的 `PlayerRagdoll.LifetimeTicks`（默认 600）与 `PlayerRagdoll.RenderDistance`（默认 64）决定。
 刚体速度降到阈值并保持 0.75 秒后视为睡着（60 Hz 为 45 步、20 Hz 为 15 步；Jolt 自身的睡眠覆盖大多数情况，
 低速度窗口兜底）；Jolt 的睡眠只读取一次并锁存，睡着后跳过步进与逐刚体 JNI 轮询，姿态直接复用。爆炸致死时从致死 `DamageSource` 的爆心方向得到初始速度（仰角 30–60°、
@@ -71,17 +72,20 @@ KINETIC 自己的刚体速度，不改变原版伤害、方块破坏或掉落。
 ### 多人性能预算
 
 这套 15 刚体模拟完全在本地客户端执行：KINETIC 不为它注册网络消息，也不在服务端创建 `PhysicsSystem`，因此尸体数量
-不会直接增加 dedicated server MSPT 或网络 fan-out。客户端默认保留上限为 32 具（`MaxRagdolls`），超限时淘汰离观察者
-最远的尸体，本地玩家用于死亡相机的那一具受保护。每帧先按绘制距离剔除，再按相机距离排序：24 格内最多 8 具
+不会直接增加 dedicated server MSPT 或网络 fan-out。客户端默认保留上限为 32 具（`MaxRagdolls`），已建世界与排队死亡
+合计计入，超限时淘汰离观察者最远的尸体，本地玩家用于死亡相机的那一具受保护。每帧先按绘制距离剔除，再按相机距离排序：24 格内最多 8 具
 （`MaxFullRate`）保持原 60 Hz 步进；24 格外和超额尸体使用 20 Hz 粗步进，Jolt 仍做两个碰撞子步，关节限制不变。
 这不是减少近景求解精度，也不插值或改写玩法事实。离线 32 尸体压力数据见[验证台账](../../status/verification-ledger.md#3-性能)。
 
 ### 与 Ragdollified 的兼容
 
 自研玩家物理启用（Zarith 在位且 `PlayerRagdoll.Enabled`）时，Ragdollified 的玩家布娃娃必须让位：
-- `RagdollifiedConfig.isRagdollEnabledFor(...)` 对玩家返回 `false`（mixin，`require=0`，只在 isPlayer 上生效）；
-  覆盖其服务端生成、客户端死亡路径与管理器检查，怪物不受影响。
-- 服务端（未装 KINETIC）发来的玩家 `RagdollSpawnPacket` 在客户端被丢弃（mixin，`require=0`）。
+- `RagdollifiedConfig.isRagdollEnabledFor(...)` 对玩家返回 `false`（客户端 mixin，`require=0`，只在 isPlayer 上生效）；
+  覆盖客户端死亡路径与管理器检查，怪物不受影响。单机/集成服务端共用 JVM，也覆盖提供方的服务端生成；
+  **专用服务端不加载这条客户端 mixin**，仍会按 Ragdollified 自己的配置为玩家生成六刚体布娃娃，其 spawn 包由下一条丢弃。
+- 专用服务端（或未装 KINETIC 的服务器）发来的玩家 `RagdollSpawnPacket` 在客户端被丢弃（mixin，`require=0`）。
+  如果整个服务器的客户端都使用自研玩家物理，可在 Ragdollified 服务端配置把 `enablePlayerRagdolls` 设为 `false`
+  省掉这部分服务端物理与广播；否则会让没有自研物理（例如缺 Zarith）的客户端失去玩家布娃娃回退，KINETIC 不擅自改这个全局开关。
 - `RealCameraBindSource` 多一个优先的「玩家自研布娃娃」来源，早于原先的提供方布娃娃来源。
 
 任何一条 mixin 失配时只是退回旧的提供方布娃娃路径（两侧各一具玩家尸体的风险由 `require=0` 的语义承担）；

@@ -57,11 +57,18 @@ import java.util.Map;
  * 后移除。世界卸载时全部释放。
  */
 public final class PlayerRagdollService {
+    /**
+     * key 是 KINETIC 自己的单调实例号，不是实体 id。客户端的本地玩家在重生时会保留同一个
+     * 实体 id（ClientPacketListener.handleRespawn 会 setId 回旧 id），但上一具尸体还要活 600 tick；
+     * 用实体 id 当 key 会让第二次死亡被当成“已经有实例”而永远不生成。
+     */
     private static final Map<Integer, PlayerRagdollInstance> INSTANCES = new HashMap<>();
-    /** 已捕获但还没创建 Jolt 世界的死亡；普通尸体 FIFO，本地玩家的尸体优先创建。 */
+    private static int nextInstanceId;
+    /** 已捕获但还没创建 Jolt 世界的死亡；按实体 id 去重。普通尸体 FIFO，本地玩家优先。 */
     private static final Map<Integer, PendingSpawn> PENDING = new LinkedHashMap<>();
+    /** key 是实例号。 */
     private static final Map<Integer, Long> EXPIRY_TICK = new HashMap<>();
-    /** 死亡瞬间的游戏 tick；爆炸包用它判断致死爆炸是否已由 deathKickVelocity 算过。 */
+    /** 死亡瞬间的游戏 tick；key 是实例号，爆炸包用它判断致死爆炸是否已由 deathKickVelocity 算过。 */
     private static final Map<Integer, Long> SPAWN_TICK = new HashMap<>();
     private static final IntOpenHashSet HANDLED = new IntOpenHashSet();
     /** 致死爆炸的死亡踢来自同一次爆炸时，爆炸包可能晚 1~2 tick 才到；这个窗口内不重复施加。 */
@@ -77,7 +84,7 @@ public final class PlayerRagdollService {
                                 Vec3 initialVelocity, long deathTick) {
     }
 
-    private record FrameEntry(int entityId, PlayerRagdollInstance instance, double distanceSq) {
+    private record FrameEntry(int instanceId, PlayerRagdollInstance instance, double distanceSq) {
     }
 
     private record ExplosionEvent(long tick, float x, float y, float z, float power) {
@@ -146,7 +153,24 @@ public final class PlayerRagdollService {
     }
 
     public static boolean shouldYieldDeathAnimation(Player player) {
-        return player != null && INSTANCES.containsKey(player.getId());
+        return player != null && latestInstanceId(player.getId()) >= 0;
+    }
+
+    /** 同一实体 id 可能同时有旧尸体和新死亡（本地玩家 id 重生不变）；取最新的实例号。 */
+    private static int latestInstanceId(int entityId) {
+        return latestInstanceKey(INSTANCES, PlayerRagdollInstance::entityId, entityId);
+    }
+
+    static <T> int latestInstanceKey(Map<Integer, T> instances,
+                                     java.util.function.ToIntFunction<T> entityIdOf,
+                                     int entityId) {
+        int latest = -1;
+        for (var entry : instances.entrySet()) {
+            if (entityIdOf.applyAsInt(entry.getValue()) == entityId && entry.getKey() > latest) {
+                latest = entry.getKey();
+            }
+        }
+        return latest;
     }
 
     /** 客户端每 tick。 */
@@ -170,6 +194,8 @@ public final class PlayerRagdollService {
             present.add(id);
             if (!player.isDeadOrDying()) {
                 HANDLED.remove(id);
+                // 玩家已经重生：上一具还没创建的排队死亡不应再占用这个实体 id 的队列槽。
+                PENDING.remove(id);
                 continue;
             }
             if (HANDLED.add(id)) {
@@ -215,7 +241,9 @@ public final class PlayerRagdollService {
     @Nullable
     private static PendingSpawn prepareSpawn(AbstractClientPlayer player, long now) {
         int localId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getId() : -1;
-        if (INSTANCES.containsKey(player.getId()) || PENDING.containsKey(player.getId())) {
+        // 只按实体 id 去重等待中的死亡；已存在的尸体实例不阻止下一次死亡创建新实例
+        //（本地玩家重生复用实体 id，旧尸体还在时也必须能显示新尸体）。
+        if (PENDING.containsKey(player.getId())) {
             return null;
         }
         // 接纳新死亡不因已建世界满员而拒绝：创建时由 trimToBudget 淘汰最远尸体，保持
@@ -273,6 +301,7 @@ public final class PlayerRagdollService {
         var captured = pending.captured();
         PlayerRagdollInstance instance = null;
         boolean handedOff = false;
+        int instanceId = nextInstanceId++;
         try {
             var level = Minecraft.getInstance().level;
             if (level == null) {
@@ -292,11 +321,11 @@ public final class PlayerRagdollService {
                 }
                 instance.applyExplosion(event.x(), event.y(), event.z(), event.power());
             }
-            INSTANCES.put(pending.entityId(), instance);
+            INSTANCES.put(instanceId, instance);
             handedOff = true;
             // 存活期和爆炸保护窗口都从真正死亡的 tick 算，不因创建排队被延长/错位。
-            EXPIRY_TICK.put(pending.entityId(), pending.deathTick() + lifetimeTicks());
-            SPAWN_TICK.put(pending.entityId(), pending.deathTick());
+            EXPIRY_TICK.put(instanceId, pending.deathTick() + lifetimeTicks());
+            SPAWN_TICK.put(instanceId, pending.deathTick());
             trimToBudget();
         } catch (RuntimeException | LinkageError failure) {
             Kinetic.LOGGER.warn("[player ragdoll] failed to spawn the player ragdoll for {}",
@@ -421,7 +450,7 @@ public final class PlayerRagdollService {
         }
         var minecraft = Minecraft.getInstance();
         Vec3 viewer = minecraft.player != null ? minecraft.player.position() : Vec3.ZERO;
-        int protectedId = minecraft.player != null ? minecraft.player.getId() : -1;
+        int protectedInstance = minecraft.player != null ? latestInstanceId(minecraft.player.getId()) : -1;
         while (INSTANCES.size() > budget) {
             int[] ids = new int[INSTANCES.size()];
             double[] distances = new double[ids.length];
@@ -434,7 +463,7 @@ public final class PlayerRagdollService {
                 double dy = position[1] - viewer.y;
                 double dz = position[2] - viewer.z;
                 distances[i] = dx * dx + dy * dy + dz * dz;
-                if (ids[i] == protectedId) {
+                if (ids[i] == protectedInstance) {
                     protectedIndex = i;
                 }
                 i++;
@@ -468,10 +497,10 @@ public final class PlayerRagdollService {
         return result;
     }
 
-    private static void drop(int entityId) {
-        var removed = INSTANCES.remove(entityId);
-        EXPIRY_TICK.remove(entityId);
-        SPAWN_TICK.remove(entityId);
+    private static void drop(int instanceId) {
+        var removed = INSTANCES.remove(instanceId);
+        EXPIRY_TICK.remove(instanceId);
+        SPAWN_TICK.remove(instanceId);
         if (removed != null) {
             removed.close();
         }
@@ -482,6 +511,7 @@ public final class PlayerRagdollService {
             instance.close();
         }
         INSTANCES.clear();
+        nextInstanceId = 0;
         PENDING.clear();
         EXPIRY_TICK.clear();
         SPAWN_TICK.clear();
@@ -519,10 +549,9 @@ public final class PlayerRagdollService {
             double dy = instance.bodyPositions()[1] - camera.y;
             double dz = instance.bodyPositions()[2] - camera.z;
             double d2 = dx * dx + dy * dy + dz * dz;
-            // 原先把 advance 放在距离判断之前：看不见的远处尸体仍消耗完整物理。
-            if (d2 <= distanceSq) {
-                frame.add(new FrameEntry(entry.getKey(), instance, d2));
-            }
+            // 距离只决定画不画；所有保留的尸体都必须继续按预算推进物理，否则远处尸体
+            // 会停在“还没倒下”的瞬间，玩家走近时才突然开始倒（时间停止）。
+            frame.add(new FrameEntry(entry.getKey(), instance, d2));
         }
         frame.sort(Comparator.comparingDouble(FrameEntry::distanceSq));
 
@@ -540,11 +569,13 @@ public final class PlayerRagdollService {
                     }
                     instance.advance(seconds, !fullRate);
                 }
-                draw(instance, event.getPoseStack(), minecraft.renderBuffers().bufferSource(), camera);
+                if (entry.distanceSq() <= distanceSq) {
+                    draw(instance, event.getPoseStack(), minecraft.renderBuffers().bufferSource(), camera);
+                }
             } catch (RuntimeException failure) {
                 Kinetic.LOGGER.warn("[player ragdoll] rendering/stepping the player ragdoll failed; dropping it",
                         failure);
-                drop(entry.entityId());
+                drop(entry.instanceId());
             }
         }
     }
@@ -585,7 +616,7 @@ public final class PlayerRagdollService {
     /** 隐藏垂死玩家的 KINETIC 活体渲染（尸体已经由自研布娃娃接管）。 */
     private static void onRenderLiving(RenderLivingEvent.Pre<?, ?> event) {
         if (event.getEntity() instanceof Player player
-                && player.isDeadOrDying() && INSTANCES.containsKey(player.getId())) {
+                && player.isDeadOrDying() && latestInstanceId(player.getId()) >= 0) {
             event.setCanceled(true);
         }
     }
@@ -594,7 +625,8 @@ public final class PlayerRagdollService {
 
     @Nullable
     public static RealCameraBindSource.Source bindSource(Player player, float partialTick) {
-        var state = INSTANCES.get(player.getId());
+        int instanceId = latestInstanceId(player.getId());
+        var state = instanceId < 0 ? null : INSTANCES.get(instanceId);
         if (state == null) {
             return null;
         }

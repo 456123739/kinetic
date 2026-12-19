@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,909,716 |
-| sha256 | `24315b7d977f4c1b6bdc986d1c787140badfb7ee3ae7d40b4986dc61360a981f` |
-| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 33/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
+| 字节数 | 17,910,214 |
+| sha256 | `380b9df2c08b197fb779d42a0f8ea414b1cbc7485063774fd5fe9027aad15693` |
+| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 34/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
 | 构建 | JDK 17：`./gradlew test ragdollPhysicsTest build --offline` pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
@@ -117,20 +117,20 @@ Linux x64、JDK 17，Jolt 报告 AVX2。数据是单次离线同机前后对照�
 
 | 32 具尸体场景 | 优化前 | 优化后 |
 |---|---:|---:|
-| 每具集中创建 | 1.724 ms | 0.678 ms |
-| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.412 ms/帧 |
-| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.908 ms/帧 |
-| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.823 ms/帧 |
-| 其中姿态反解+extract | 0.472 ms/帧 | 0.323 ms/帧 |
+| 每具集中创建 | 1.724 ms | 0.738 ms |
+| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.440 ms/帧 |
+| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.890 ms/帧 |
+| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.781 ms/帧 |
+| 其中姿态反解+extract | 0.472 ms/帧 | 0.326 ms/帧 |
 | 睡眠后轮询（32 具合计） | 0.023 ms/帧 | 0.0036 ms/帧 |
-| 32 具 + 每具 147 个方块静态盒（全 60 Hz） | — | 8.158 ms/帧；创建 0.726 ms/具 |
+| 32 具 + 每具 147 个方块静态盒（全 60 Hz） | — | 8.182 ms/帧；创建 0.750 ms/具 |
 
 前五行的夹具每具只加一块 60×60 大地面盒，用于同夹具前后对照；最后一行用真实 `Shapes.block()` 铺生产 7×7×6 扫描在平地上会加的三层实心方块（147 个静态盒/具），
 覆盖静态盒创建与较多静态体的 broadphase 成本（不包含真实 Level 的方块扫描/`getCollisionShape`，那需要 Minecraft 运行时；夹具同时断言实际步进、落地接触）。
 两者都是离线物理+姿态成本，不含 Forge/GPU。
 
 主要收益来自微型 15 刚体世界改用 `JobSystemSingleThreaded`（不再为每次 update 付出多线程调度/屏障），不是减少关节迭代。
-多人默认预算为最多 32 具、每 tick 创建 2 具、24 格内最多 8 具全速率；远处/超额尸体 20 Hz，超绘制距离不模拟，
+多人默认预算为最多 32 具、每 tick 创建 2 具、24 格内最多 8 具全速率；远处/超额尸体 20 Hz；绘制距离只影响绘制，不停止物理（所有保留尸体继续推进），
 最远优先淘汰且保护本地玩家。地形只在骨盆换格时补扫，形状几何跨尸体缓存，同尺寸 `BoxShape` 复用；睡眠结果锁存。
 复现命令与输出：
 
@@ -142,7 +142,7 @@ Linux x64、JDK 17，Jolt 报告 AVX2。数据是单次离线同机前后对照�
 # build/verification/player-ragdoll/performance-breakdown-latest.txt
 ```
 
-`ragdollPhysicsTest` 33/0（新增 20 Hz 落地/休眠、形状复用、最远淘汰、生成预算、排队爆炸补放、构造失败释放原生世界、真实方块地形与 32 尸体压力夹具）。KINETIC 自研刚体不注册
+`ragdollPhysicsTest` 34/0（新增 20 Hz 落地/休眠、形状复用、最远淘汰、生成预算、排队爆炸补放、实例 key 复用、构造失败释放原生世界、真实方块地形与 32 尸体压力夹具）。KINETIC 自研刚体不注册
 网络消息、不在服务端建世界；服务端 MSPT 与 LAN 带宽没有因本功能增加直接成本。真实多人 Forge/GPU 仍未实机验收。
 
 `ProneAction.advance` 每个渲染帧、每个被跟踪玩家各跑一次，是动画侧最热的纯逻辑路径。
@@ -268,3 +268,5 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 - 玩家自研布娃娃物理（2026-12-18，实验分支 `exp/player-ragdoll`）：玩家死亡不再是 Ragdollified 的六刚体，而是 KINETIC 自己用 Zarith（可选前置、不打包）的 Jolt 跑 15 段刚体（骨盆/胸口/头、上臂/前臂/手、大腿/小腿/脚）+ 14 个 SixDOF 关节，重力按 1 格≈1 m 取 9.81 格/秒²。肘/膝单轴铰链，肩/髋/脊柱/颈/腕/踝用扭转+双轴摆动；关节限制取保守活动度（太大对折成团），并把限制放宽到包含死亡姿态保证首帧逐骨骼一致（`L = C⁻¹ Dp⁻¹ D C L0`）。只对相邻/相贴的刚体对禁用自碰撞（否则四肢穿入躯干）；地形为尸体周围的方块碰撞静态盒；刚体碰撞盒取最小半轴 15% 的圆角盒（近似直角盒，避免小肢体被 Jolt 默认 0.05 凸半径变成球）；接触穿透容差 0.003；出生时把捕获姿态整体平移到刚好贴地（捕获脚可低于实体原点 1.5cm），不动关节角；刚体慢到阈值 45 步视为睡着（Jolt 睡眠 + 低速度窗口兜底）；爆炸致死从 DamageSource 爆心给初速度（仰角 30–60°、10 格/秒、距离衰减），之后 `applyBlast` 按距离分配速度增量（每刚体份额 0.6–1.3）。Ragdollified 让位：`isRagdollEnabledFor` 对玩家返回 false 的 mixin、丢弃玩家 `RagdollSpawnPacket` 的 mixin（均 require=0），`PlayerRagdoll.Enabled=false` 或 Zarith 缺失时回退旧提供方路径。证据：`PlayerRagdollPhysicsTest` 7 项（首帧一致、落地并入睡、肘膝胸峰值弯曲、关节限制、爆炸与靠墙、自由飞行段按 y=c+bt+at² 拟合得 g=9.81±1、死亡后爆炸唤醒并再次落地）、`PlayerRagdollOfflineVisualTest` 4 项（无冲量/爆炸/靠墙/死亡后爆炸 CPU 深度图）；`ragdollPhysicsTest` 23/0，全量 `1032/0/0/12`。图：[无冲量侧视](figures/player-ragdoll-control-side.png)、[爆炸侧视](figures/player-ragdoll-blast-side.png)、[靠墙侧视](figures/player-ragdoll-wall-side.png)（其余视角同目录）。多轮黑盒视觉审查后修正：时间标签曾按 20 tick/s 换算（显示值=真实秒数×3，看起来像慢动作/反重力），已改 60 tick/s 并加密弹道帧、标注 `com` 质心高度与图例；墙在倒向一侧 z=−1.30，墙距按完整 OBB 支撑计算（先前误用单轴投影），终态 −0.003 即压入 3mm 贴墙，physics 测试断言终态与墙的距离 ≤1cm；爆炸为从骨盆下 0.2 格的径向分布冲量（仰角 25–60°、每刚体份额 0.6–1.3，图题标注 radial、10 格/秒），在 9.81 下顶点约 5.7m、约 2.0s 落地，落地瞬间最低角点 −0.025、10.12 回到 −0.004、10.17 −0.012，10.33 起在 −0.004 内；爆炸落地后 10.5/10.75/11/11.5/12/13s 帧显示姿态缓慢趋于静止（COM 0.379→0.325；10.33 的 up=−0.386 在 10.50 翻到 +0.444，终态 +0.345，属一次 head-first 落地后的半翻身，非大回正）。第六轮黑盒视觉审查（只看渲染图）结论为「可作为交付证据」；遗留备注：控制序列 1.0–1.4s 为双脚着地时的被动屈膝塌陷（无主动姿态控制），blast 落地瞬间 10.07 最低角点 −0.025（超出 3mm 接触容差，10.12 回到 −0.004，10.17 −0.012，为冲击瞬态），终态是贴地半折叠而非 control 式平躺；径向爆炸冲量图上只体现竖直弹道与翻滚，横向位移未单列。关节处仍可能有小范围接触穿插。边界：未启动客户端，真实 GPU/多人同步/多尸体帧时间未验收；只支持内置 Steve 15 段骨架。
 - 死亡后爆炸冲量接入（2026-12-18，`exp/player-ragdoll`）：客户端 `ClientboundExplodePacket` 通过 `ClientPacketListener.handleExplosion` 的 RETURN 注入（`require=0`）进入 `PlayerRagdollService.applyExplosion`。每具仍存在的玩家布娃娃按刚体到爆心距离施加 `2×power` 范围内线性衰减的径向速度（基准 `EXPLOSION_MAX_SPEED=10` 格/秒，仰角下限 25°，与原版 `power×2` 范围一致）；只有至少一个刚体被推动才清 `settled` 并重新步进。布娃娃生成后 2 tick 内跳过爆炸包，避免致死爆炸的 `DamageSource` 初速度与包冲量重复。新增 `PlayerRagdollPhysicsTest.explosionAfterDeathWakesAndThrowsTheCorpse`（范围外不生效、范围内唤醒、近处比远处快、抬升 >1 格、再次入睡）与 `PlayerRagdollOfflineVisualTest.explosionThrowsTheSettledCorpse`（16 帧离线深度渲染，图 `player-ragdoll-explosion-{side,front}.png`）；`ragdollPhysicsTest` 23/0，全量 `1032/0/0/12`，processorTest 11/0；JAR 见 §0。边界：未启动客户端，真实爆炸包时序/多人/GPU 未实机验收；注入失配时只是尸体不响应后续爆炸。
 - 玩家布娃娃物理源码核对后的修复（2026-12-18，`exp/player-ragdoll`）：对照 Zarith 0.4.0 源码修掉四处原有问题。① 生产路径此前从未添加地形静态盒（`addStaticBox` 只有测试调用）——新增 `PlayerRagdollTerrain`：以骨盆为中心扫 7×7×6 格方块，`BlockState.getCollisionShape` → `toAabbs()` 转静态盒（单块 >8 个 AABB 取整块包围盒；未加载区块不记已扫；总预算 320），新增累计到 64 后调用 `optimizeBroadPhase`，并随骨盆移动在每步后补扫新位置。② 释放顺序：先 `removeAllConstraints` 再关约束句柄（约束改存 `TwoBodyConstraint` 而非 `TwoBodyConstraintRef`），`removeAllBodies` + `destroyAllBodies` 后才释放形状与 `GroupFilterTable`，最后 `forgetMe()` + `PhysicsSystem.close()`；`BodyCreationSettings`/`MassProperties`/`SixDofConstraintSettings` 在用后 finally close，`create()` 失败时关闭半成品。③ 客户端不再借用 `ZarithJolt.sharedTempAllocator()`（Zarith 服务端 `PhysicsSpace` 的同一条非线程安全 `TempAllocatorImpl`），改用自己的 32MB `TempAllocatorImpl`。④ 新增 `PlayerRagdollPhysicsTest.terrainVoxelShapeBecomesStaticBoxes`（5×5 个 `Shapes.block()` 共 25 个静态盒，落地并入睡）与 `emptyVoxelShapeAddsNoBoxes`（空形状不加盒、尸体照常下落），测试也改用自有 allocator。`ragdollPhysicsTest` 25/0，全量 `1032/0/0/12`，processorTest 11/0；JAR 见 §0。边界：未启动客户端，真实 Level 的区块/方块回退路径由上述形状级测试与编译保证，未实机验收。
+
+- 玩家布娃娃连续死亡与远处时停修复（2026-12-19，`exp/player-ragdoll`）：① 本地玩家重生时客户端复用同一实体 id，旧尸体仍占用 `INSTANCES[entityId]`，第二次死亡因此被当成已有实例而消失。现改为活跃尸体按 KINETIC 单调实例号存储，实体 id 只做死亡探测/排队去重；相机绑定、活体渲染让出和本地玩家保护按该实体 id 的最新实例查找，旧尸体与新尸体可并存。② 绘制距离此前同时阻断物理步进，导致远处未倒下的尸体在玩家回来时从头开始倒。现在距离只控制绘制，所有保留尸体仍按 32 具预算推进（近景 8 具 60 Hz、其余 20 Hz），不再冻结时间。新增 `latestInstanceKeyHandlesRepeatedEntityIds`；`ragdollPhysicsTest` 34/0。边界：未启动客户端，实际多人/GPU 观感仍需实机确认。

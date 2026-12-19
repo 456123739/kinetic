@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -513,6 +515,18 @@ class PlayerRagdollPhysicsTest {
         assertTrue(PlayerRagdollService.shouldReplayExplosion(13, 10, 20));
         assertTrue(PlayerRagdollService.shouldReplayExplosion(20, 10, 20));
         assertFalse(PlayerRagdollService.shouldReplayExplosion(21, 10, 20));
+    }
+
+    /** 本地玩家重生会复用实体 id；同一实体 id 下的旧尸体不能遮住新实例的查找。 */
+    @Test
+    void latestInstanceKeyHandlesRepeatedEntityIds() {
+        Map<Integer, Integer> instances = new HashMap<>();
+        instances.put(4, 42);
+        instances.put(9, 7);
+        instances.put(7, 42);
+        assertEquals(7, PlayerRagdollService.latestInstanceKey(instances, value -> value, 42));
+        assertEquals(9, PlayerRagdollService.latestInstanceKey(instances, value -> value, 7));
+        assertEquals(-1, PlayerRagdollService.latestInstanceKey(instances, value -> value, 99));
     }
 
     /** 排队数量有上限，但已建世界满员时仍要接纳新死亡，由创建时的 trim 淘汰最远尸体。 */

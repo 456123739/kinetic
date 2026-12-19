@@ -184,7 +184,8 @@ public class ClientConfig {
         PLAYER_RAGDOLL_LIFETIME = builder.defineInRange("LifetimeTicks", 600, 20, 12000);
 
         builder.comment("Draw distance for KINETIC's own player ragdoll, in blocks.",
-                "Ragdolls outside this radius are neither drawn nor simulated.");
+                "Ragdolls outside this radius are not drawn, but their physics still advances under the",
+                "multiplayer budget; distance never freezes time.");
         PLAYER_RAGDOLL_RENDER_DISTANCE = builder.defineInRange("RenderDistance", 64.0, 8.0, 256.0);
 
         builder.comment("Maximum number of player ragdolls retained on this client. When the cap is",

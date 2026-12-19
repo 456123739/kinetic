@@ -34,6 +34,8 @@ final class PlayerRagdollInstance implements AutoCloseable {
     private static final int MAX_SUBSTEPS = 3;
     private static final int MAX_COARSE_SUBSTEPS = 2;
     private static final float MAX_FRAME_SECONDS = 0.1f;
+    /** 低速持续多久视为睡着（按实际推进的物理时间，不按渲染帧数）。 */
+    private static final float QUIET_SECONDS_TO_SETTLE = 0.75f;
 
     private final int entityId;
     private final GeoModel source;
@@ -80,7 +82,7 @@ final class PlayerRagdollInstance implements AutoCloseable {
     private float accumulator;
     private boolean poseBuilt;
     /** 连续「几乎不动」的步数；达到阈值后视为静止（Jolt 的睡眠在少数接触构型下不会触发）。 */
-    private int quietSteps;
+    private float quietSeconds;
     private boolean settled;
 
     PlayerRagdollInstance(int entityId, GeoModel source, String modelId,
@@ -309,13 +311,13 @@ final class PlayerRagdollInstance implements AutoCloseable {
                 // 尸体被撞飞/炸飞后会离开出生点的扫描范围：跟着骨盆把新的方块补成静态盒。
                 terrain.ensure(simulation, bodyPosition[0], bodyPosition[1], bodyPosition[2]);
             }
-            updateQuietWindow(coarse ? 15 : 45);
+            updateQuietWindow(fixedStep * steps);
         }
         return steps > 0;
     }
 
     /** 速度已足够低时累计静止窗口；窗口够长就当作睡着（跳过后续步进）。 */
-    private void updateQuietWindow(int requiredSteps) {
+    private void updateQuietWindow(float advancedSeconds) {
         float maxLinear = 0f;
         float maxAngular = 0f;
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
@@ -323,11 +325,11 @@ final class PlayerRagdollInstance implements AutoCloseable {
             maxAngular = Math.max(maxAngular, simulation.angularSpeed(i));
         }
         if (maxLinear < 0.15f && maxAngular < 0.7f) {
-            quietSteps++;
+            quietSeconds += advancedSeconds;
         } else {
-            quietSteps = 0;
+            quietSeconds = 0f;
         }
-        if (quietSteps >= requiredSteps) {
+        if (quietSeconds >= QUIET_SECONDS_TO_SETTLE) {
             settled = true;
         }
     }
@@ -343,7 +345,7 @@ final class PlayerRagdollInstance implements AutoCloseable {
 
     void applyBlast(float x, float y, float z, float speed) {
         settled = false;
-        quietSteps = 0;
+        quietSeconds = 0f;
         simulation.applyBlast(x, y, z, speed);
         rebuildPose();
     }
@@ -354,7 +356,7 @@ final class PlayerRagdollInstance implements AutoCloseable {
             return false;
         }
         settled = false;
-        quietSteps = 0;
+        quietSeconds = 0f;
         rebuildPose();
         return true;
     }

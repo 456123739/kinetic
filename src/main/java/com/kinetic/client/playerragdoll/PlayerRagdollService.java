@@ -157,9 +157,8 @@ public final class PlayerRagdollService {
             return;
         }
         if (!ownsPlayerDeaths()) {
-            if (!INSTANCES.isEmpty() || !PENDING.isEmpty()) {
-                clearAll();
-            }
+            // 即使实例/队列为空也要清 HANDLED 与最近爆炸，否则重新启用后旧 id 会被跳过。
+            clearAll();
             return;
         }
         long now = level.getGameTime();
@@ -181,7 +180,7 @@ public final class PlayerRagdollService {
             }
         }
         HANDLED.retainAll(present);
-        drainSpawnQueue();
+        drainSpawnQueue(now);
     }
 
     private static void expiries(long now) {
@@ -219,9 +218,9 @@ public final class PlayerRagdollService {
         if (INSTANCES.containsKey(player.getId()) || PENDING.containsKey(player.getId())) {
             return null;
         }
-        // 总预算同时覆盖已经建好的世界和排队中的死亡；只查 PENDING 会让满员时继续排 32 具，
-        // 随后每创建一个都淘汰一具旧尸体，制造无意义的建世界/销毁抖动。
-        if (!hasSpawnBudget(INSTANCES.size(), PENDING.size(), maxRagdolls(), player.getId() == localId)) {
+        // 接纳新死亡不因已建世界满员而拒绝：创建时由 trimToBudget 淘汰最远尸体，保持
+        // “新近死亡优先”的契约；排队数量另有上限，避免无限积累。
+        if (!hasSpawnBudget(PENDING.size(), maxRagdolls(), player.getId() == localId)) {
             return null;
         }
         PlayerRagdollCapture.Captured captured = PlayerRagdollCapture.capture(player);
@@ -248,13 +247,13 @@ public final class PlayerRagdollService {
         }
     }
 
-    private static void drainSpawnQueue() {
+    private static void drainSpawnQueue(long now) {
         int budget = maxSpawnsPerTick();
         var local = Minecraft.getInstance().player;
         if (local != null && budget > 0) {
             PendingSpawn localDeath = PENDING.remove(local.getId());
-            if (localDeath != null) {
-                materialize(localDeath);
+            if (localDeath != null && now - localDeath.deathTick() < lifetimeTicks()) {
+                materialize(localDeath, now);
                 budget--;
             }
         }
@@ -262,12 +261,15 @@ public final class PlayerRagdollService {
         while (iterator.hasNext() && budget > 0) {
             PendingSpawn pending = iterator.next();
             iterator.remove();
+            if (now - pending.deathTick() >= lifetimeTicks()) {
+                continue;
+            }
             budget--;
-            materialize(pending);
+            materialize(pending, now);
         }
     }
 
-    private static void materialize(PendingSpawn pending) {
+    private static void materialize(PendingSpawn pending, long now) {
         var captured = pending.captured();
         PlayerRagdollInstance instance = null;
         boolean handedOff = false;
@@ -283,7 +285,6 @@ public final class PlayerRagdollService {
             instance.simulation().setLinearVelocity((float) pending.initialVelocity().x,
                     (float) pending.initialVelocity().y, (float) pending.initialVelocity().z);
             instance.rebuildPose();
-            long now = level.getGameTime();
             for (ExplosionEvent event : RECENT_EXPLOSIONS) {
                 // 队列期间到达的爆炸不能丢；致死同一爆炸的前 2 tick 已由初始速度覆盖。
                 if (!shouldReplayExplosion(event.tick(), pending.deathTick(), now)) {
@@ -446,8 +447,8 @@ public final class PlayerRagdollService {
         }
     }
 
-    static boolean hasSpawnBudget(int instances, int pending, int max, boolean local) {
-        return local || instances + pending < max;
+    static boolean hasSpawnBudget(int pending, int max, boolean local) {
+        return local || pending < max;
     }
 
     /** 排队尸体只补放死亡保护窗口之后、创建之前发生的爆炸。 */

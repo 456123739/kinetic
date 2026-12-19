@@ -515,14 +515,13 @@ class PlayerRagdollPhysicsTest {
         assertFalse(PlayerRagdollService.shouldReplayExplosion(21, 10, 20));
     }
 
-    /** 生成预算同时计入已建世界和排队死亡，避免满员时每创一具又淘汰一具。 */
+    /** 排队数量有上限，但已建世界满员时仍要接纳新死亡，由创建时的 trim 淘汰最远尸体。 */
     @Test
-    void spawnBudgetCountsRunningAndQueuedCorpses() {
-        assertTrue(PlayerRagdollService.hasSpawnBudget(0, 0, 32, false));
-        assertTrue(PlayerRagdollService.hasSpawnBudget(20, 11, 32, false));
-        assertFalse(PlayerRagdollService.hasSpawnBudget(32, 0, 32, false));
-        assertFalse(PlayerRagdollService.hasSpawnBudget(20, 12, 32, false));
-        assertTrue(PlayerRagdollService.hasSpawnBudget(32, 12, 32, true));
+    void spawnBudgetAdmitsNewDeathsWhenTheWorldCapIsFull() {
+        assertTrue(PlayerRagdollService.hasSpawnBudget(0, 32, false));
+        assertTrue(PlayerRagdollService.hasSpawnBudget(31, 32, false));
+        assertFalse(PlayerRagdollService.hasSpawnBudget(32, 32, false));
+        assertTrue(PlayerRagdollService.hasSpawnBudget(32, 32, true));
     }
 
     /** 超额淘汰最远的尸体，但本地玩家死亡相机正在绑定的尸体受保护。 */

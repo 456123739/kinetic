@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -23,6 +24,8 @@ class PlayerRagdollPerformanceTest {
     private static final int ACTIVE_FRAMES = 180;
     private static final int SETTLE_FRAMES = 900;
     private static final int SLEEP_POLLS = 1000;
+    /** 生产 7×7×6 扫描在平地上会加 3 层实心方块：3×7×7=147 个静态盒。 */
+    private static final int TERRAIN_BLOCKS_PER_CORPSE = 3 * 7 * 7;
 
     @BeforeAll
     static void setUp() throws Exception {
@@ -147,14 +150,22 @@ class PlayerRagdollPerformanceTest {
             long activeStart = System.nanoTime();
             int advanced = advance(corpses, ACTIVE_FRAMES);
             long activeNanos = System.nanoTime() - activeStart;
+            assertTrue(advanced > 0, "the terrain fixture must actually step its corpses");
+            for (PlayerRagdollInstance corpse : corpses) {
+                float lowest = PlayerRagdollPhysicsTest.lowestCorner(corpse);
+                assertTrue(lowest > -0.06f, "terrain fixture fell through its ground: " + lowest);
+                assertTrue(lowest < 0.05f, "terrain fixture is not resting on its ground: " + lowest);
+            }
             String report = String.format(java.util.Locale.ROOT,
-                    "terrainCorpses=%d%nterrainBlocksPerCorpse=25%n"
+                    "terrainCorpses=%d%nterrainBlocksPerCorpse=%d%n"
                             + "terrainCreateMsPerCorpse=%.3f%nterrainActiveMsPerFrame=%.3f%n"
                             + "terrainAdvanced=%d%n",
-                    CORPSES, createNanos / 1.0e6 / CORPSES,
+                    CORPSES, TERRAIN_BLOCKS_PER_CORPSE, createNanos / 1.0e6 / CORPSES,
                     activeNanos / 1.0e6 / ACTIVE_FRAMES, advanced);
-            Files.writeString(Path.of("build", "verification", "player-ragdoll",
-                    "performance-terrain-latest.txt"), report);
+            Path output = Path.of("build", "verification", "player-ragdoll",
+                    "performance-terrain-latest.txt");
+            Files.createDirectories(output.getParent());
+            Files.writeString(output, report);
             System.out.println("[player ragdoll terrain] " + report.replace('\n', ' '));
         } finally {
             closeAll(corpses);
@@ -169,17 +180,26 @@ class PlayerRagdollPerformanceTest {
         return result;
     }
 
-    /** 与生产地形一致的 5×5 整方块地面：每具 25 个静态盒，而不是一块 60×60 的大盒。 */
+    /**
+     * 生产 7×7×6 扫描在平地上的 3 层实心方块（147 个静态盒/具），而不是一块 60×60 大盒。
+     * 真实 Level 的 hasChunkAt/getCollisionShape 扫描仍需 Minecraft 运行时，离线夹具只覆盖静态盒创建。
+     */
     private static List<PlayerRagdollInstance> createCorpsesWithBlocks(int count) {
         List<PlayerRagdollInstance> result = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             PlayerRagdollInstance instance = PlayerRagdollPhysicsTest.instance(
                     PlayerRagdollPhysicsTest.deathPose());
-            for (int bx = -2; bx <= 2; bx++) {
-                for (int bz = -2; bz <= 2; bz++) {
-                    PlayerRagdollTerrain.addShape(instance.simulation(), Shapes.block(), bx, -1, bz);
+            int added = 0;
+            for (int layer = 0; layer < 3; layer++) {
+                for (int bx = -3; bx <= 3; bx++) {
+                    for (int bz = -3; bz <= 3; bz++) {
+                        added += PlayerRagdollTerrain.addShape(instance.simulation(),
+                                Shapes.block(), bx, -1 - layer, bz);
+                    }
                 }
             }
+            assertEquals(TERRAIN_BLOCKS_PER_CORPSE, added,
+                    "terrain fixture must add every flat-ground block box");
             result.add(instance);
         }
         return result;

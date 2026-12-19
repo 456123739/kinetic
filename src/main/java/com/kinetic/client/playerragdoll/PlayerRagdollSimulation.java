@@ -87,14 +87,14 @@ final class PlayerRagdollSimulation implements AutoCloseable {
     /** 爆炸给尸体的最大速度（格/秒，爆心处）；沿用致死爆炸踢的基准。 */
     static final float EXPLOSION_MAX_SPEED = 10f;
 
-    private final PhysicsSystem system;
+    private PhysicsSystem system;
     private final BodyInterface bodyInterface;
     private final TempAllocator allocator;
     private final JobSystem jobSystem;
     private final Body[] bodies = new Body[PlayerRagdollRig.BODY_COUNT];
     private final int[] bodyIds = new int[PlayerRagdollRig.BODY_COUNT];
     private final List<TwoBodyConstraint> constraints = new ArrayList<>(PlayerRagdollRig.JOINTS.length);
-    private final GroupFilterTable selfFilter;
+    private GroupFilterTable selfFilter;
     private final List<BoxShape> shapes = new ArrayList<>();
     /** 相同半尺寸的地形盒共享一份原生形状；刚体仍各自独立。 */
     private final Map<StaticShapeKey, BoxShape> staticShapes = new HashMap<>();
@@ -114,38 +114,60 @@ final class PlayerRagdollSimulation implements AutoCloseable {
         this.allocator = allocator;
         this.jobSystem = jobSystem;
 
-        var layerMap = new BroadPhaseLayerInterfaceTable(2, 2);
-        layerMap.mapObjectToBroadPhaseLayer(OBJECT_LAYER_STATIC, BROAD_PHASE_STATIC);
-        layerMap.mapObjectToBroadPhaseLayer(OBJECT_LAYER_DYNAMIC, BROAD_PHASE_DYNAMIC);
-        var objectPairFilter = new ObjectLayerPairFilterTable(2);
-        objectPairFilter.enableCollision(OBJECT_LAYER_DYNAMIC, OBJECT_LAYER_DYNAMIC);
-        objectPairFilter.enableCollision(OBJECT_LAYER_DYNAMIC, OBJECT_LAYER_STATIC);
-        var broadPhaseFilter = new ObjectVsBroadPhaseLayerFilterTable(layerMap, 2, objectPairFilter, 2);
+        try {
+            var layerMap = new BroadPhaseLayerInterfaceTable(2, 2);
+            layerMap.mapObjectToBroadPhaseLayer(OBJECT_LAYER_STATIC, BROAD_PHASE_STATIC);
+            layerMap.mapObjectToBroadPhaseLayer(OBJECT_LAYER_DYNAMIC, BROAD_PHASE_DYNAMIC);
+            var objectPairFilter = new ObjectLayerPairFilterTable(2);
+            objectPairFilter.enableCollision(OBJECT_LAYER_DYNAMIC, OBJECT_LAYER_DYNAMIC);
+            objectPairFilter.enableCollision(OBJECT_LAYER_DYNAMIC, OBJECT_LAYER_STATIC);
+            var broadPhaseFilter = new ObjectVsBroadPhaseLayerFilterTable(layerMap, 2, objectPairFilter, 2);
 
-        this.system = new PhysicsSystem();
-        system.init(MAX_BODIES, 0, MAX_BODY_PAIRS, MAX_CONTACT_CONSTRAINTS,
-                layerMap, broadPhaseFilter, objectPairFilter);
-        system.setGravity(0f, -GRAVITY, 0f);
+            this.system = new PhysicsSystem();
+            system.init(MAX_BODIES, 0, MAX_BODY_PAIRS, MAX_CONTACT_CONSTRAINTS,
+                    layerMap, broadPhaseFilter, objectPairFilter);
+            system.setGravity(0f, -GRAVITY, 0f);
 
-        PhysicsSettings settings = system.getPhysicsSettings();
-        settings.setAllowSleeping(true);
-        settings.setNumVelocitySteps(16);
-        settings.setNumPositionSteps(4);
-        settings.setPenetrationSlop(0.003f);
-        system.setPhysicsSettings(settings);
+            PhysicsSettings settings = system.getPhysicsSettings();
+            settings.setAllowSleeping(true);
+            settings.setNumVelocitySteps(16);
+            settings.setNumPositionSteps(4);
+            settings.setPenetrationSlop(0.003f);
+            system.setPhysicsSettings(settings);
 
-        this.bodyInterface = system.getBodyInterfaceNoLock();
-        // 每个刚体一个子组。只关掉「直接关节相连或静止姿态本来贴在一起」的刚体对，
-        // 其余刚体之间保留碰撞——否则手臂会穿进躯干、大腿会穿进胸口（整具尸体团成一团）。
-        this.selfFilter = new GroupFilterTable(PlayerRagdollRig.BODY_COUNT);
-        for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
-            for (int j = i + 1; j < PlayerRagdollRig.BODY_COUNT; j++) {
-                if (sharesJoint(i, j) || restBoxesTouch(i, j)) {
-                    selfFilter.disableCollision(i, j);
+            this.bodyInterface = system.getBodyInterfaceNoLock();
+            // 每个刚体一个子组。只关掉「直接关节相连或静止姿态本来贴在一起」的刚体对，
+            // 其余刚体之间保留碰撞——否则手臂会穿进躯干、大腿会穿进胸口（整具尸体团成一团）。
+            this.selfFilter = new GroupFilterTable(PlayerRagdollRig.BODY_COUNT);
+            for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
+                for (int j = i + 1; j < PlayerRagdollRig.BODY_COUNT; j++) {
+                    if (sharesJoint(i, j) || restBoxesTouch(i, j)) {
+                        selfFilter.disableCollision(i, j);
+                    }
                 }
             }
+            liveSystems++;
+        } catch (RuntimeException | Error failure) {
+            // 构造器抛错时外部拿不到对象；已分配的 filter 和 PhysicsSystem 必须在内部释放。
+            if (selfFilter != null) {
+                try {
+                    selfFilter.close();
+                } catch (RuntimeException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+                selfFilter = null;
+            }
+            if (system != null) {
+                try {
+                    system.forgetMe();
+                    system.close();
+                } catch (RuntimeException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+                system = null;
+            }
+            throw failure;
         }
-        liveSystems++;
     }
 
     /**

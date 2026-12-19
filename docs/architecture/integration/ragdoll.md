@@ -60,7 +60,7 @@ KINETIC 用自己的 `TempAllocatorImpl`（32MB）与 `JobSystemSingleThreaded`�
 不让死亡相机排在大量远端尸体之后。队列与已建世界共用同一个保留上限；队列里的尸体在真正创建时补放它排队期间收到的爆炸冲量。
 存活时长、爆炸保护窗口与绘制距离由
 KINETIC 自己的 `PlayerRagdoll.LifetimeTicks`（默认 600）与 `PlayerRagdoll.RenderDistance`（默认 64）决定。
-刚体速度降到阈值并保持 0.75 秒后视为睡着（60 Hz 为 45 步、20 Hz 为 15 步；Jolt 自身的睡眠覆盖大多数情况，
+刚体速度降到阈值并保持 0.75 秒的**实际推进物理时间**后视为睡着（不按渲染帧次数计；Jolt 自身的睡眠覆盖大多数情况，
 低速度窗口兜底）；Jolt 的睡眠只读取一次并锁存，睡着后跳过步进与逐刚体 JNI 轮询，姿态直接复用。爆炸致死时从致死 `DamageSource` 的爆心方向得到初始速度（仰角 30–60°、
 基准 10 格/秒、按距离衰减）。死亡后收到的方块爆炸由客户端 `ClientboundExplodePacket` 接入：
 `ClientPacketListener.handleExplosion` 的 RETURN 注入（`require=0`）读取爆心与 `power`，对每具仍存在的

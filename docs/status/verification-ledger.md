@@ -8,8 +8,8 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,909,508 |
-| sha256 | `8d8414e2f665c9786f10435c7163a74c852660ea15170802920624ab9314c28f` |
+| 字节数 | 17,909,716 |
+| sha256 | `24315b7d977f4c1b6bdc986d1c787140badfb7ee3ae7d40b4986dc61360a981f` |
 | 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 33/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
 | 构建 | JDK 17：`./gradlew test ragdollPhysicsTest build --offline` pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
@@ -117,16 +117,16 @@ Linux x64、JDK 17，Jolt 报告 AVX2。数据是单次离线同机前后对照�
 
 | 32 具尸体场景 | 优化前 | 优化后 |
 |---|---:|---:|
-| 每具集中创建 | 1.724 ms | 0.708 ms |
-| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.460 ms/帧 |
-| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.944 ms/帧 |
-| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.752 ms/帧 |
-| 其中姿态反解+extract | 0.472 ms/帧 | 0.320 ms/帧 |
-| 睡眠后轮询（32 具合计） | 0.023 ms/帧 | 0.0031 ms/帧 |
-| 32 具 + 每具 25 个方块静态盒（全 60 Hz） | — | 8.266 ms/帧；创建 0.452 ms/具 |
+| 每具集中创建 | 1.724 ms | 0.678 ms |
+| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.412 ms/帧 |
+| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.908 ms/帧 |
+| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.823 ms/帧 |
+| 其中姿态反解+extract | 0.472 ms/帧 | 0.323 ms/帧 |
+| 睡眠后轮询（32 具合计） | 0.023 ms/帧 | 0.0036 ms/帧 |
+| 32 具 + 每具 147 个方块静态盒（全 60 Hz） | — | 8.158 ms/帧；创建 0.726 ms/具 |
 
-前五行的夹具每具只加一块 60×60 大地面盒，用于同夹具前后对照；最后一行用真实 `Shapes.block()` 铺 5×5 地面，
-覆盖静态盒创建与较多静态体的 broadphase 成本（不包含真实 Level 的方块扫描/`getCollisionShape`，那需要 Minecraft 运行时）。
+前五行的夹具每具只加一块 60×60 大地面盒，用于同夹具前后对照；最后一行用真实 `Shapes.block()` 铺生产 7×7×6 扫描在平地上会加的三层实心方块（147 个静态盒/具），
+覆盖静态盒创建与较多静态体的 broadphase 成本（不包含真实 Level 的方块扫描/`getCollisionShape`，那需要 Minecraft 运行时；夹具同时断言实际步进、落地接触）。
 两者都是离线物理+姿态成本，不含 Forge/GPU。
 
 主要收益来自微型 15 刚体世界改用 `JobSystemSingleThreaded`（不再为每次 update 付出多线程调度/屏障），不是减少关节迭代。

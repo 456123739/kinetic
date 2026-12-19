@@ -31,6 +31,9 @@ public class ClientConfig {
     public static ForgeConfigSpec.BooleanValue PLAYER_RAGDOLL_PHYSICS;
     public static ForgeConfigSpec.IntValue PLAYER_RAGDOLL_LIFETIME;
     public static ForgeConfigSpec.DoubleValue PLAYER_RAGDOLL_RENDER_DISTANCE;
+    public static ForgeConfigSpec.IntValue PLAYER_RAGDOLL_MAX_RAGDOLLS;
+    public static ForgeConfigSpec.IntValue PLAYER_RAGDOLL_MAX_FULL_RATE;
+    public static ForgeConfigSpec.IntValue PLAYER_RAGDOLL_MAX_SPAWNS_PER_TICK;
     public static ForgeConfigSpec.BooleanValue WOUNDS_ENABLED;
     public static ForgeConfigSpec.BooleanValue WOUNDS_THIRD_PARTY_MODELS;
     public static ForgeConfigSpec.ConfigValue<String> WOUNDS_COLOR;
@@ -180,8 +183,21 @@ public class ClientConfig {
         builder.comment("How long KINETIC keeps its own player ragdoll before removing it, in ticks.");
         PLAYER_RAGDOLL_LIFETIME = builder.defineInRange("LifetimeTicks", 600, 20, 12000);
 
-        builder.comment("Draw distance for KINETIC's own player ragdoll, in blocks.");
+        builder.comment("Draw distance for KINETIC's own player ragdoll, in blocks.",
+                "Ragdolls outside this radius are neither drawn nor simulated.");
         PLAYER_RAGDOLL_RENDER_DISTANCE = builder.defineInRange("RenderDistance", 64.0, 8.0, 256.0);
+
+        builder.comment("Maximum number of player ragdolls retained on this client. When the cap is",
+                "exceeded, the farthest corpse is removed first; the local player's corpse is protected.");
+        PLAYER_RAGDOLL_MAX_RAGDOLLS = builder.defineInRange("MaxRagdolls", 32, 1, 128);
+
+        builder.comment("Maximum number of nearby ragdolls simulated at the full 60 Hz per frame.",
+                "Distant ragdolls and those over this budget use a stable 20 Hz coarse step.");
+        PLAYER_RAGDOLL_MAX_FULL_RATE = builder.defineInRange("MaxFullRate", 8, 1, 32);
+
+        builder.comment("Maximum number of captured deaths converted into real Jolt worlds per client tick.",
+                "The death pose is captured immediately; only the expensive construction is queued.");
+        PLAYER_RAGDOLL_MAX_SPAWNS_PER_TICK = builder.defineInRange("MaxSpawnsPerTick", 2, 1, 8);
         builder.pop();
 
         builder.push("RealCamera");

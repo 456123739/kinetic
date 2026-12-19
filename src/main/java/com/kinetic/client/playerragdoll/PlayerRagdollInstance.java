@@ -30,7 +30,9 @@ import org.joml.Vector3f;
 final class PlayerRagdollInstance implements AutoCloseable {
     private static final int ATTR = AnimatedGeoModel.BONE_ATTRIBUTE_COUNT;
     private static final float FIXED_STEP = 1f / 60f;
+    private static final float COARSE_STEP = 1f / 20f;
     private static final int MAX_SUBSTEPS = 3;
+    private static final int MAX_COARSE_SUBSTEPS = 2;
     private static final float MAX_FRAME_SECONDS = 0.1f;
 
     private final int entityId;
@@ -89,33 +91,68 @@ final class PlayerRagdollInstance implements AutoCloseable {
                           PlayerRagdollRig.Resolved rig,
                           TempAllocator allocator, JobSystem jobSystem,
                           @Nullable Level level) {
-        this.entityId = entityId;
-        this.source = source;
-        this.modelId = modelId;
-        this.widthScale = widthScale;
-        this.heightScale = heightScale;
-        this.texture = texture;
-        this.rig = rig;
+        this(entityId, source, modelId, capturedAttributes, widthScale, heightScale, texture,
+                originX, originY, originZ, bodyYawDegrees, rig, allocator, jobSystem, level, false);
+    }
 
-        this.base = capturedAttributes.clone();
-        this.model = new AnimatedGeoModel(source);
-        this.attributes = model.getBoneAttributes();
-        System.arraycopy(base, 0, attributes, 0, Math.min(base.length, attributes.length));
+    /** 最后一个参数只供包内故障注入测试：在正常路径恒为 false。 */
+    PlayerRagdollInstance(int entityId, GeoModel source, String modelId,
+                          float[] capturedAttributes,
+                          float widthScale, float heightScale,
+                          @Nullable ResourceLocation texture,
+                          float originX, float originY, float originZ, float bodyYawDegrees,
+                          PlayerRagdollRig.Resolved rig,
+                          TempAllocator allocator, JobSystem jobSystem,
+                          @Nullable Level level, boolean failAfterSimulationForTest) {
+        PlayerRagdollSimulation createdSimulation = null;
+        try {
+            this.entityId = entityId;
+            this.source = source;
+            this.modelId = modelId;
+            this.widthScale = widthScale;
+            this.heightScale = heightScale;
+            this.texture = texture;
+            this.rig = rig;
 
-        this.baseRotation.rotationY((180f - bodyYawDegrees) * Mth.DEG_TO_RAD);
+            this.base = capturedAttributes.clone();
+            this.model = new AnimatedGeoModel(source);
+            this.attributes = model.getBoneAttributes();
+            System.arraycopy(base, 0, attributes, 0, Math.min(base.length, attributes.length));
 
-        float[] spawnPositions = new float[PlayerRagdollRig.BODY_COUNT * 3];
-        float[] spawnRotations = new float[PlayerRagdollRig.BODY_COUNT * 4];
-        computeSpawnPose(originX, originY, originZ, spawnPositions, spawnRotations);
+            this.baseRotation.rotationY((180f - bodyYawDegrees) * Mth.DEG_TO_RAD);
 
-        this.simulation = PlayerRagdollSimulation.create(rig, spawnPositions, spawnRotations,
-                null, null, allocator, jobSystem);
-        this.terrain = level == null ? null : new PlayerRagdollTerrain(level);
+            float[] spawnPositions = new float[PlayerRagdollRig.BODY_COUNT * 3];
+            float[] spawnRotations = new float[PlayerRagdollRig.BODY_COUNT * 4];
+            computeSpawnPose(originX, originY, originZ, spawnPositions, spawnRotations);
 
-        rebuildPose();
-        if (terrain != null) {
-            // 第一帧前就把尸体脚下的地形静态盒建好：否则第一步会直接穿过脚下的地面。
-            terrain.ensure(simulation, bodyPosition[0], bodyPosition[1], bodyPosition[2]);
+            createdSimulation = PlayerRagdollSimulation.create(rig, spawnPositions, spawnRotations,
+                    null, null, allocator, jobSystem);
+            this.simulation = createdSimulation;
+            this.terrain = level == null ? null : new PlayerRagdollTerrain(level);
+            if (failAfterSimulationForTest) {
+                throw new IllegalStateException("injected player ragdoll construction failure");
+            }
+
+            rebuildPose();
+            if (terrain != null) {
+                // 第一帧前就把尸体脚下的地形静态盒建好：否则第一步会直接穿过脚下的地面。
+                terrain.ensure(simulation, bodyPosition[0], bodyPosition[1], bodyPosition[2]);
+            }
+        } catch (RuntimeException | Error failure) {
+            // 构造器抛错时调用方拿不到 this；必须在内部关闭已经建成的原生世界。
+            if (createdSimulation != null) {
+                try {
+                    createdSimulation.close();
+                } catch (RuntimeException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            try {
+                renderState.close();
+            } catch (RuntimeException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
         }
     }
 
@@ -244,17 +281,26 @@ final class PlayerRagdollInstance implements AutoCloseable {
      * @return 本帧是否真的推进过（位姿已重建）
      */
     boolean advance(float seconds) {
+        return advance(seconds, false);
+    }
+
+    /**
+     * @param coarse 多人预算下的 20 Hz 远距/超额模式；Jolt 仍做两个碰撞子步，近景路径不变
+     */
+    boolean advance(float seconds, boolean coarse) {
         if (settled) {
             return false;
         }
+        float fixedStep = coarse ? COARSE_STEP : FIXED_STEP;
+        int maxSubsteps = coarse ? MAX_COARSE_SUBSTEPS : MAX_SUBSTEPS;
         accumulator += Math.min(seconds, MAX_FRAME_SECONDS);
         int steps = 0;
-        while (accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS) {
-            simulation.step(FIXED_STEP);
-            accumulator -= FIXED_STEP;
+        while (accumulator >= fixedStep && steps < maxSubsteps) {
+            simulation.step(fixedStep);
+            accumulator -= fixedStep;
             steps++;
         }
-        if (steps == MAX_SUBSTEPS) {
+        if (steps == maxSubsteps) {
             accumulator = 0f;
         }
         if (steps > 0) {
@@ -263,13 +309,13 @@ final class PlayerRagdollInstance implements AutoCloseable {
                 // 尸体被撞飞/炸飞后会离开出生点的扫描范围：跟着骨盆把新的方块补成静态盒。
                 terrain.ensure(simulation, bodyPosition[0], bodyPosition[1], bodyPosition[2]);
             }
-            updateQuietWindow();
+            updateQuietWindow(coarse ? 15 : 45);
         }
         return steps > 0;
     }
 
     /** 速度已足够低时累计静止窗口；窗口够长就当作睡着（跳过后续步进）。 */
-    private void updateQuietWindow() {
+    private void updateQuietWindow(int requiredSteps) {
         float maxLinear = 0f;
         float maxAngular = 0f;
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
@@ -281,13 +327,18 @@ final class PlayerRagdollInstance implements AutoCloseable {
         } else {
             quietSteps = 0;
         }
-        if (quietSteps >= 45) {
+        if (quietSteps >= requiredSteps) {
             settled = true;
         }
     }
 
     boolean asleep() {
-        return settled || simulation.allAsleep();
+        // Jolt 的睡眠结果只读取一次并锁存；之前每帧会对 15 个刚体重复做 JNI isActive 查询。
+        // 爆炸冲量会清 settled，因此之后仍能重新唤醒。
+        if (!settled && simulation.allAsleep()) {
+            settled = true;
+        }
+        return settled;
     }
 
     void applyBlast(float x, float y, float z, float speed) {

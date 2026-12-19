@@ -3,10 +3,13 @@ package com.kinetic.client.playerragdoll;
 import com.kinetic.geckolib3.geo.render.built.GeoModel;
 import com.kinetic.geckolib3.model.AnimatedGeoModel;
 import com.kinetic.natives.render.NativeModelState;
+import com.github.stephengold.joltjni.JobSystem;
+import com.github.stephengold.joltjni.JobSystemSingleThreaded;
 import com.github.stephengold.joltjni.TempAllocator;
 import com.github.stephengold.joltjni.TempAllocatorImpl;
 import com.raiiiden.zarith.core.jolt.ZarithJolt;
 import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -29,12 +32,14 @@ class PlayerRagdollPhysicsTest {
     private static PlayerRagdollRig.Resolved rig;
     /** 与生产同构：KINETIC 用自己的 TempAllocator，不借 Zarith 服务端的 shared 那个。 */
     private static TempAllocator allocator;
+    private static JobSystem jobSystem;
 
     @BeforeAll
     static void setUp() throws Exception {
         ZarithJolt.setGameDirectory(Path.of("build", "jolt-test-dir"));
         assertTrue(ZarithJolt.load(), "Jolt native should load: " + ZarithJolt.failureReason());
         allocator = new TempAllocatorImpl(32 << 20);
+        jobSystem = new JobSystemSingleThreaded(2048);
         model = com.kinetic.format.parser.RagdollModelFixture.load(STEVE_MODEL);
         animated = new AnimatedGeoModel(model);
         rig = PlayerRagdollRig.resolve(animated);
@@ -69,7 +74,7 @@ class PlayerRagdollPhysicsTest {
 
     static PlayerRagdollInstance instance(float[] captured) {
         return new PlayerRagdollInstance(1, model, "misc/2_steve", captured, 1f, 1f, null,
-                0f, 0f, 0f, 0f, rig, allocator, ZarithJolt.sharedJobSystem(), null);
+                0f, 0f, 0f, 0f, rig, allocator, jobSystem, null);
     }
 
     static PlayerRagdollInstance grounded(float[] captured) {
@@ -445,6 +450,8 @@ class PlayerRagdollPhysicsTest {
             }
         }
         assertEquals(25, added, "every full block should become one static box");
+        assertEquals(1, instance.simulation().staticShapeCount(),
+                "equal block extents must share one native BoxShape");
         run(instance, 240);
         assertTrue(lowestCorner(instance) > -0.06f,
                 "voxel-shape terrain should stop the corpse: " + lowestCorner(instance));
@@ -462,5 +469,48 @@ class PlayerRagdollPhysicsTest {
         run(instance, 120);
         assertTrue(lowestCorner(instance) < -1f, "without terrain the corpse must fall: " + lowestCorner(instance));
         instance.close();
+    }
+
+    /** 多人预算的 20 Hz 粗模式仍按现实时间落地、保持接触并睡着。 */
+    @Test
+    void coarseSimulationSettlesAtTwentyHertz() {
+        var instance = grounded(deathPose());
+        for (int frame = 0; frame < 900; frame++) {
+            instance.advance(1f / 60f, true);
+        }
+        assertTrue(lowestCorner(instance) > -0.06f,
+                "coarse simulation must not fall through the ground: " + lowestCorner(instance));
+        assertTrue(instance.asleep(), "the coarse corpse should settle");
+        instance.close();
+    }
+
+    /** 地形形状几何在所有尸体间按 VoxelShape identity 复用。 */
+    @Test
+    void voxelShapeGeometryIsShared() {
+        VoxelShape shape = Shapes.box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0);
+        float[] first = PlayerRagdollTerrain.shapeGeometry(shape);
+        float[] second = PlayerRagdollTerrain.shapeGeometry(shape);
+        assertSame(first, second, "the same collision shape must not be unpacked again");
+        assertEquals(6, first.length);
+        assertEquals(0.25f, first[4], 1.0e-6f);
+    }
+
+    /** 构造器在建好 Jolt 世界后失败，也必须由自己销毁半成品；调用方拿不到 instance 代劳。 */
+    @Test
+    void failedConstructorReleasesTheNativeWorld() {
+        int before = PlayerRagdollSimulation.liveSystemCount();
+        assertThrows(IllegalStateException.class, () -> new PlayerRagdollInstance(99, model, "misc/2_steve",
+                deathPose(), 1f, 1f, null, 0f, 0f, 0f, 0f, rig, allocator, jobSystem, null, true));
+        assertEquals(before, PlayerRagdollSimulation.liveSystemCount(),
+                "a constructor exception must not leak its PhysicsSystem");
+    }
+
+    /** 超额淘汰最远的尸体，但本地玩家死亡相机正在绑定的尸体受保护。 */
+    @Test
+    void evictionPrefersTheFarthestUnprotectedCorpse() {
+        double[] distances = {4.0, 100.0, 25.0, 9.0};
+        assertEquals(2, PlayerRagdollService.selectEviction(distances, 1));
+        assertEquals(1, PlayerRagdollService.selectEviction(distances, -1));
+        assertEquals(-1, PlayerRagdollService.selectEviction(new double[]{100.0}, 0));
     }
 }

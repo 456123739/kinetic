@@ -12,6 +12,8 @@ import com.kinetic.natives.render.NativeRenderer;
 import com.kinetic.natives.render.RenderContextType;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.raiiiden.zarith.core.jolt.ZarithJolt;
+import com.github.stephengold.joltjni.JobSystem;
+import com.github.stephengold.joltjni.JobSystemSingleThreaded;
 import com.github.stephengold.joltjni.TempAllocator;
 import com.github.stephengold.joltjni.TempAllocatorImpl;
 import net.minecraft.client.Minecraft;
@@ -34,8 +36,12 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -45,14 +51,16 @@ import java.util.Map;
  * 6 刚体玩家布娃娃（见 {@link PlayerRagdollSimulation}）。Ragdollified 仍可照常处理其它生物；
  * 玩家侧由 {@code RagdollifiedConfig} 的 mixin 让它让位（见 {@code RagdollifiedConfigMixin}）。
  *
- * <p>生命周期：死亡当刻观察 {@code isDeadOrDying}（客户端收不到 LivingDeathEvent），创建实例并
- * 隐藏垂死玩家的活体渲染；实例在自己模拟的刚体睡眠后停止推进；达到 {@code PlayerRagdoll.LifetimeTicks}
+ * <p>生命周期：死亡当刻观察 {@code isDeadOrDying}（客户端收不到 LivingDeathEvent），捕获快照并按
+ * 生成预算创建实例，随后隐藏垂死玩家的活体渲染；实例在自己模拟的刚体睡眠后停止推进；达到 {@code PlayerRagdoll.LifetimeTicks}
  * 后移除。世界卸载时全部释放。
  */
 public final class PlayerRagdollService {
     private static final Map<Integer, PlayerRagdollInstance> INSTANCES = new HashMap<>();
+    /** 已捕获但还没创建 Jolt 世界的死亡；FIFO 分摊集中死亡的生成尖刺。 */
+    private static final Map<Integer, PendingSpawn> PENDING = new LinkedHashMap<>();
     private static final Map<Integer, Long> EXPIRY_TICK = new HashMap<>();
-    /** 生成瞬间的游戏 tick；同 tick 的爆炸包不能再算一次（致死爆炸已由 applyDeathKick 算过）。 */
+    /** 生成瞬间的游戏 tick；同 tick 的爆炸包不能再算一次（致死爆炸已由 deathKickVelocity 算过）。 */
     private static final Map<Integer, Long> SPAWN_TICK = new HashMap<>();
     private static final IntOpenHashSet HANDLED = new IntOpenHashSet();
     /** 致死爆炸的死亡踢来自同一次爆炸时，爆炸包可能晚 1~2 tick 才到；这个窗口内不重复施加。 */
@@ -60,6 +68,16 @@ public final class PlayerRagdollService {
 
     /** 爆炸致死时的初速度基准（格/秒）。 */
     private static final float BLAST_SPEED = 10f;
+    /** 超过这个距离即使还有全速率名额也用 20 Hz；近景永远优先。 */
+    private static final double FULL_RATE_DISTANCE = 24.0;
+
+    private record PendingSpawn(int entityId, String playerName, PlayerRagdollCapture.Captured captured,
+                                PlayerRagdollRig.Resolved rig, float x, float y, float z, float yaw,
+                                Vec3 initialVelocity) {
+    }
+
+    private record FrameEntry(int entityId, PlayerRagdollInstance instance, double distanceSq) {
+    }
 
     private static boolean ready;
     private static long lastFrameNanos;
@@ -69,6 +87,11 @@ public final class PlayerRagdollService {
      * 不同线程上同时 update 同一个 allocator——Jolt 的 TempAllocatorImpl 不是线程安全的。
      */
     private static TempAllocator allocator;
+    /**
+     * 每具布娃娃只有 15 个刚体，并行求解的调度比求解本身还贵；客户端主线程直接执行
+     * Jolt jobs，也不与 Zarith 服务端共享线程池。
+     */
+    private static JobSystem jobSystem;
 
     private PlayerRagdollService() {
     }
@@ -127,7 +150,7 @@ public final class PlayerRagdollService {
             return;
         }
         if (!ownsPlayerDeaths()) {
-            if (!INSTANCES.isEmpty()) {
+            if (!INSTANCES.isEmpty() || !PENDING.isEmpty()) {
                 clearAll();
             }
             return;
@@ -144,10 +167,14 @@ public final class PlayerRagdollService {
                 continue;
             }
             if (HANDLED.add(id)) {
-                spawn(player, now);
+                PendingSpawn pending = prepareSpawn(player);
+                if (pending != null) {
+                    PENDING.put(id, pending);
+                }
             }
         }
         HANDLED.retainAll(present);
+        drainSpawnQueue(now);
     }
 
     private static void expiries(long now) {
@@ -171,15 +198,26 @@ public final class PlayerRagdollService {
         return allocator;
     }
 
-    private static void spawn(AbstractClientPlayer player, long now) {
-        if (INSTANCES.containsKey(player.getId())) {
-            return;
+    private static JobSystem jobSystem() {
+        if (jobSystem == null) {
+            jobSystem = new JobSystemSingleThreaded(2048);
+        }
+        return jobSystem;
+    }
+
+    /** 死亡当刻只做轻量快照；昂贵的姿态提取与 Jolt 建世界由队列限额调用。 */
+    @Nullable
+    private static PendingSpawn prepareSpawn(AbstractClientPlayer player) {
+        int localId = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getId() : -1;
+        if (INSTANCES.containsKey(player.getId()) || PENDING.containsKey(player.getId())
+                || (PENDING.size() >= maxRagdolls() && player.getId() != localId)) {
+            return null;
         }
         PlayerRagdollCapture.Captured captured = PlayerRagdollCapture.capture(player);
         if (captured == null) {
             Kinetic.LOGGER.debug("[player ragdoll] no KINETIC model for {} at death; skipping",
                     player.getName().getString());
-            return;
+            return null;
         }
         try {
             var animatedModel = new com.kinetic.geckolib3.model.AnimatedGeoModel(captured.source());
@@ -187,19 +225,63 @@ public final class PlayerRagdollService {
             if (rig == null) {
                 Kinetic.LOGGER.debug("[player ragdoll] the model of {} has no player-ragdoll skeleton mapping; "
                         + "skipping", player.getName().getString());
+                return null;
+            }
+            return new PendingSpawn(player.getId(), player.getName().getString(), captured, rig,
+                    (float) player.getX(), (float) player.getY(), (float) player.getZ(), player.yBodyRot,
+                    deathKickVelocity(player));
+        } catch (RuntimeException | LinkageError failure) {
+            Kinetic.LOGGER.warn("[player ragdoll] failed to capture the player ragdoll for {}",
+                    player.getName().getString(), failure);
+            return null;
+        }
+    }
+
+    private static void drainSpawnQueue(long now) {
+        int budget = maxSpawnsPerTick();
+        var local = Minecraft.getInstance().player;
+        if (local != null) {
+            PendingSpawn localDeath = PENDING.remove(local.getId());
+            if (localDeath != null && budget-- > 0) {
+                materialize(localDeath, now);
+            }
+        }
+        Iterator<PendingSpawn> iterator = PENDING.values().iterator();
+        while (iterator.hasNext() && budget-- > 0) {
+            PendingSpawn pending = iterator.next();
+            iterator.remove();
+            materialize(pending, now);
+        }
+    }
+
+    private static void materialize(PendingSpawn pending, long now) {
+        var captured = pending.captured();
+        PlayerRagdollInstance instance = null;
+        boolean handedOff = false;
+        try {
+            var level = Minecraft.getInstance().level;
+            if (level == null) {
                 return;
             }
-            var instance = new PlayerRagdollInstance(player.getId(), captured.source(), captured.modelId(),
+            instance = new PlayerRagdollInstance(pending.entityId(), captured.source(), captured.modelId(),
                     captured.attributes(), captured.widthScale(), captured.heightScale(), captured.texture(),
-                    (float) player.getX(), (float) player.getY(), (float) player.getZ(),
-                    player.yBodyRot, rig, allocator(), ZarithJolt.sharedJobSystem(), player.level());
-            INSTANCES.put(player.getId(), instance);
-            EXPIRY_TICK.put(player.getId(), now + lifetimeTicks());
-            SPAWN_TICK.put(player.getId(), now);
-            applyDeathKick(instance, player);
+                    pending.x(), pending.y(), pending.z(), pending.yaw(), pending.rig(),
+                    allocator(), jobSystem(), level);
+            instance.simulation().setLinearVelocity((float) pending.initialVelocity().x,
+                    (float) pending.initialVelocity().y, (float) pending.initialVelocity().z);
+            instance.rebuildPose();
+            INSTANCES.put(pending.entityId(), instance);
+            handedOff = true;
+            EXPIRY_TICK.put(pending.entityId(), now + lifetimeTicks());
+            SPAWN_TICK.put(pending.entityId(), now);
+            trimToBudget();
         } catch (RuntimeException | LinkageError failure) {
             Kinetic.LOGGER.warn("[player ragdoll] failed to spawn the player ragdoll for {}",
-                    player.getName().getString(), failure);
+                    pending.playerName(), failure);
+        } finally {
+            if (instance != null && !handedOff) {
+                instance.close();
+            }
         }
     }
 
@@ -207,7 +289,7 @@ public final class PlayerRagdollService {
      * 死亡后收到的爆炸冲量（客户端 {@code ClientboundExplodePacket}）。
      *
      * <p>只影响已经存在的 KINETIC 玩家布娃娃；如果这具布娃娃是同一 tick（或刚生成 2 tick 内）
-     * 由致死爆炸生成的，跳过——那次的冲击已经由 {@link #applyDeathKick} 按 DamageSource 算过，
+     * 由致死爆炸生成的，跳过——那次的冲击已经由 {@link #deathKickVelocity} 按 DamageSource 算过，
      * 再来一次就重复了。
      */
     public static void applyExplosion(double x, double y, double z, float power) {
@@ -238,12 +320,9 @@ public final class PlayerRagdollService {
      * <p>爆炸踢的算法与以前提供方那套一致：从爆心指向尸体，仰角限制在 25°~60°，
      * 距离越近速度越大。这里不读提供方配置，常数写在本地。
      */
-    private static void applyDeathKick(PlayerRagdollInstance instance, AbstractClientPlayer player) {
+    private static Vec3 deathKickVelocity(AbstractClientPlayer player) {
         Vec3 movement = player.getDeltaMovement();
-        float vx = (float) movement.x * 20f;
-        float vy = (float) movement.y * 20f;
-        float vz = (float) movement.z * 20f;
-        instance.simulation().setLinearVelocity(vx, vy, vz);
+        Vec3 velocity = new Vec3(movement.x * 20f, movement.y * 20f, movement.z * 20f);
 
         DamageSource source = player.getLastDamageSource();
         if (source != null && source.is(DamageTypeTags.IS_EXPLOSION)) {
@@ -260,11 +339,11 @@ public final class PlayerRagdollService {
                         (float) Math.atan2(dy, Math.max(horizontal, 0.05f))));
                 float speed = BLAST_SPEED * (1f - 0.4f * Math.min(distance / 8f, 1f));
                 float horizontalSpeed = (float) Math.cos(elevation) * speed;
-                instance.simulation().setLinearVelocity(hx * horizontalSpeed,
-                        (float) Math.sin(elevation) * speed, hz * horizontalSpeed);
+                velocity = new Vec3(hx * horizontalSpeed, (float) Math.sin(elevation) * speed,
+                        hz * horizontalSpeed);
             }
         }
-        instance.rebuildPose();
+        return velocity;
     }
 
     private static int lifetimeTicks() {
@@ -283,8 +362,79 @@ public final class PlayerRagdollService {
         }
     }
 
+    private static int maxRagdolls() {
+        try {
+            return ClientConfig.PLAYER_RAGDOLL_MAX_RAGDOLLS.get();
+        } catch (RuntimeException ignored) {
+            return 32;
+        }
+    }
+
+    private static int maxFullRate() {
+        try {
+            return ClientConfig.PLAYER_RAGDOLL_MAX_FULL_RATE.get();
+        } catch (RuntimeException ignored) {
+            return 8;
+        }
+    }
+
+    private static int maxSpawnsPerTick() {
+        try {
+            return ClientConfig.PLAYER_RAGDOLL_MAX_SPAWNS_PER_TICK.get();
+        } catch (RuntimeException ignored) {
+            return 2;
+        }
+    }
+
+    /** 总数超预算时先淘汰离观察者最远的尸体；本地玩家的死亡相机尸体不淘汰。 */
+    private static void trimToBudget() {
+        int budget = maxRagdolls();
+        if (INSTANCES.size() <= budget) {
+            return;
+        }
+        var minecraft = Minecraft.getInstance();
+        Vec3 viewer = minecraft.player != null ? minecraft.player.position() : Vec3.ZERO;
+        int protectedId = minecraft.player != null ? minecraft.player.getId() : -1;
+        while (INSTANCES.size() > budget) {
+            int[] ids = new int[INSTANCES.size()];
+            double[] distances = new double[ids.length];
+            int i = 0;
+            int protectedIndex = -1;
+            for (var entry : INSTANCES.entrySet()) {
+                ids[i] = entry.getKey();
+                float[] position = entry.getValue().bodyPositions();
+                double dx = position[0] - viewer.x;
+                double dy = position[1] - viewer.y;
+                double dz = position[2] - viewer.z;
+                distances[i] = dx * dx + dy * dy + dz * dz;
+                if (ids[i] == protectedId) {
+                    protectedIndex = i;
+                }
+                i++;
+            }
+            int evict = selectEviction(distances, protectedIndex);
+            if (evict < 0) {
+                return;
+            }
+            drop(ids[evict]);
+        }
+    }
+
+    static int selectEviction(double[] distancesSq, int protectedIndex) {
+        int result = -1;
+        double farthest = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < distancesSq.length; i++) {
+            if (i != protectedIndex && distancesSq[i] > farthest) {
+                farthest = distancesSq[i];
+                result = i;
+            }
+        }
+        return result;
+    }
+
     private static void drop(int entityId) {
         var removed = INSTANCES.remove(entityId);
+        EXPIRY_TICK.remove(entityId);
         SPAWN_TICK.remove(entityId);
         if (removed != null) {
             removed.close();
@@ -296,6 +446,7 @@ public final class PlayerRagdollService {
             instance.close();
         }
         INSTANCES.clear();
+        PENDING.clear();
         EXPIRY_TICK.clear();
         SPAWN_TICK.clear();
         lastFrameNanos = 0L;
@@ -323,23 +474,39 @@ public final class PlayerRagdollService {
         var camera = event.getCamera().getPosition();
         double distance = renderDistance();
         double distanceSq = distance * distance;
-        for (var entry : java.util.List.copyOf(INSTANCES.entrySet())) {
+        List<FrameEntry> frame = new ArrayList<>(INSTANCES.size());
+        for (var entry : INSTANCES.entrySet()) {
             PlayerRagdollInstance instance = entry.getValue();
+            double dx = instance.bodyPositions()[0] - camera.x;
+            double dy = instance.bodyPositions()[1] - camera.y;
+            double dz = instance.bodyPositions()[2] - camera.z;
+            double d2 = dx * dx + dy * dy + dz * dz;
+            // 原先把 advance 放在距离判断之前：看不见的远处尸体仍消耗完整物理。
+            if (d2 <= distanceSq) {
+                frame.add(new FrameEntry(entry.getKey(), instance, d2));
+            }
+        }
+        frame.sort(Comparator.comparingDouble(FrameEntry::distanceSq));
+
+        int fullRateUsed = 0;
+        int fullRateBudget = maxFullRate();
+        double fullRateDistanceSq = FULL_RATE_DISTANCE * FULL_RATE_DISTANCE;
+        for (FrameEntry entry : frame) {
+            PlayerRagdollInstance instance = entry.instance();
             try {
                 if (!instance.asleep()) {
-                    instance.advance(seconds);
-                }
-                double dx = instance.bodyPositions()[0] - camera.x;
-                double dy = instance.bodyPositions()[1] - camera.y;
-                double dz = instance.bodyPositions()[2] - camera.z;
-                if (dx * dx + dy * dy + dz * dz > distanceSq) {
-                    continue;
+                    boolean fullRate = entry.distanceSq() <= fullRateDistanceSq
+                            && fullRateUsed < fullRateBudget;
+                    if (fullRate) {
+                        fullRateUsed++;
+                    }
+                    instance.advance(seconds, !fullRate);
                 }
                 draw(instance, event.getPoseStack(), minecraft.renderBuffers().bufferSource(), camera);
             } catch (RuntimeException failure) {
                 Kinetic.LOGGER.warn("[player ragdoll] rendering/stepping the player ragdoll failed; dropping it",
                         failure);
-                drop(entry.getKey());
+                drop(entry.entityId());
             }
         }
     }

@@ -28,7 +28,9 @@ import com.github.stephengold.joltjni.enumerate.ESwingType;
 import org.joml.Quaternionf;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 玩家自研布娃娃的 Jolt 世界：15 个盒刚体 + 14 个六自由度关节 + 地形静态盒。
@@ -73,6 +75,12 @@ final class PlayerRagdollSimulation implements AutoCloseable {
         return gapX < 0.0125f && gapY < 0.0125f && gapZ < 0.0125f;
     }
     private static final int MAX_CONTACT_CONSTRAINTS = 512;
+    /** 包内诊断：验证构造失败不会留下原生世界。客户端线程单线程访问。 */
+    private static int liveSystems;
+
+    static int liveSystemCount() {
+        return liveSystems;
+    }
 
     /** 重力（格/秒²）：按 1 格 ≈ 1 m 取地球重力的 9.81。 */
     static final float GRAVITY = 9.81f;
@@ -88,6 +96,10 @@ final class PlayerRagdollSimulation implements AutoCloseable {
     private final List<TwoBodyConstraint> constraints = new ArrayList<>(PlayerRagdollRig.JOINTS.length);
     private final GroupFilterTable selfFilter;
     private final List<BoxShape> shapes = new ArrayList<>();
+    /** 相同半尺寸的地形盒共享一份原生形状；刚体仍各自独立。 */
+    private final Map<StaticShapeKey, BoxShape> staticShapes = new HashMap<>();
+    private record StaticShapeKey(float halfX, float halfY, float halfZ) {
+    }
     /** 关节锚点（格），按刚体下标；根没有锚点。 */
     private final float[] anchorX = new float[PlayerRagdollRig.BODY_COUNT];
     private final float[] anchorY = new float[PlayerRagdollRig.BODY_COUNT];
@@ -133,6 +145,7 @@ final class PlayerRagdollSimulation implements AutoCloseable {
                 }
             }
         }
+        liveSystems++;
     }
 
     /**
@@ -290,6 +303,11 @@ final class PlayerRagdollSimulation implements AutoCloseable {
         system.optimizeBroadPhase();
     }
 
+    /** 测试用：相同地形尺寸应只持有一份原生形状。 */
+    int staticShapeCount() {
+        return staticShapes.size();
+    }
+
     /** 读出 15 个刚体的世界位置与朝向。 */
     void readTransforms(float[] positions, float[] rotations) {
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
@@ -418,8 +436,13 @@ final class PlayerRagdollSimulation implements AutoCloseable {
     int addStaticBox(float centreX, float centreY, float centreZ,
                      float halfX, float halfY, float halfZ) {
         float radius = Math.min(halfX, Math.min(halfY, halfZ)) * 0.4f;
-        var shape = new BoxShape(new Vec3(halfX, halfY, halfZ), radius);
-        shapes.add(shape);
+        var key = new StaticShapeKey(halfX, halfY, halfZ);
+        BoxShape shape = staticShapes.get(key);
+        if (shape == null) {
+            shape = new BoxShape(new Vec3(halfX, halfY, halfZ), radius);
+            staticShapes.put(key, shape);
+            shapes.add(shape);
+        }
         var settings = new BodyCreationSettings(shape,
                 new RVec3(centreX, centreY, centreZ), Quat.sIdentity(), EMotionType.Static, OBJECT_LAYER_STATIC);
         try {
@@ -461,8 +484,10 @@ final class PlayerRagdollSimulation implements AutoCloseable {
             shape.close();
         }
         shapes.clear();
+        staticShapes.clear();
         selfFilter.close();
         system.forgetMe();
         system.close();
+        liveSystems--;
     }
 }

@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 17,899,638 |
-| sha256 | `dcc2aaa3fdb1eaa6cdcf77e5c2c42fe1cd88e439e0358ee193578699c2e15d7b` |
-| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 25/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
+| 字节数 | 17,907,753 |
+| sha256 | `4a632dc355a71693bd1aacaaa082be94d35b512de803710f94c6bdc97e48ca8c` |
+| 测试 | 1032 tests / 0 failures / 0 errors / 12 skipped；专用 `ragdollPhysicsTest` 30/0；processorTest 11/0；TaCZ 服务端自检（上轮）96 PASS / 0 FAIL |
 | 构建 | JDK 17：`./gradlew test ragdollPhysicsTest build --offline` pass |
 | 文档自检 | `python3 docs/tools/check_docs.py` → OK |
 
@@ -109,6 +109,37 @@ find todo/gun-lod/src -name "*.java" -exec cat {} + | wc -l                     
 
 ## 3. 性能
 
+### 玩家布娃娃多人压力（2026-12-19，`exp/player-ragdoll`）
+
+`PlayerRagdollPerformanceTest` 同时创建 32 具真实 Steve 15 刚体布娃娃，预热后测量 180 帧活跃期、后续落地休眠、
+1000 帧睡眠轮询；另拆分纯 Jolt update 与姿态反解/native extract。诊断机为 Intel Xeon E5-2673 v3 @ 2.40 GHz、
+Linux x64、JDK 17，Jolt 报告 AVX2。数据是单次离线同机前后对照，不包含 Forge/GPU/其它模组，不是跨设备帧率承诺。
+
+| 32 具尸体场景 | 优化前 | 优化后 |
+|---|---:|---:|
+| 每具集中创建 | 1.724 ms | 0.700 ms |
+| 32 具全部 60 Hz，物理+姿态 | 20.112 ms/帧 | 7.448 ms/帧 |
+| 默认 8 具 60 Hz + 24 具 20 Hz | — | 3.938 ms/帧 |
+| 其中纯 Jolt（32 具全 60 Hz） | 18.082 ms/帧 | 6.701 ms/帧 |
+| 其中姿态反解+extract | 0.472 ms/帧 | 0.317 ms/帧 |
+| 睡眠后轮询（32 具合计） | 0.023 ms/帧 | 0.0034 ms/帧 |
+
+主要收益来自微型 15 刚体世界改用 `JobSystemSingleThreaded`（不再为每次 update 付出多线程调度/屏障），不是减少关节迭代。
+多人默认预算为最多 32 具、每 tick 创建 2 具、24 格内最多 8 具全速率；远处/超额尸体 20 Hz，超绘制距离不模拟，
+最远优先淘汰且保护本地玩家。地形只在骨盆换格时补扫，形状几何跨尸体缓存，同尺寸 `BoxShape` 复用；睡眠结果锁存。
+复现命令与输出：
+
+```bash
+./gradlew ragdollPhysicsTest --offline -I gradle/dev/local-repo-init.gradle --no-build-cache \
+  --tests 'com.kinetic.client.playerragdoll.PlayerRagdollPerformanceTest'
+# build/verification/player-ragdoll/performance-latest.txt
+# build/verification/player-ragdoll/performance-scheduled-latest.txt
+# build/verification/player-ragdoll/performance-breakdown-latest.txt
+```
+
+`ragdollPhysicsTest` 30/0（新增 20 Hz 落地/休眠、形状复用、最远淘汰、构造失败释放原生世界与 32 尸体压力夹具）。KINETIC 自研刚体不注册
+网络消息、不在服务端建世界；服务端 MSPT 与 LAN 带宽没有因本功能增加直接成本。真实多人 Forge/GPU 仍未实机验收。
+
 `ProneAction.advance` 每个渲染帧、每个被跟踪玩家各跑一次，是动画侧最热的纯逻辑路径。
 `ProneActionThroughputTest` 用 20 万次预热 + 100 万次计时量出单次成本：
 
@@ -197,7 +228,7 @@ KINETIC_BENCH_MOLANG=1 ./gradlew test --offline --tests "*MolangEvaluationBenchm
 | 第一人称手臂 / 背景渲染 | `RenderArmEvent` 与背景层调用仍被注释；启用必须实机验证 |
 | Curios worker 路径 | 已加线程门，但 worker 上"条件为 false"的观感没有实机验证 |
 | 动画求值的事务性 | 控制器级已隔离，但被跳过的那一帧仍是"部分更新"（同帧更早的控制器写入不回滚） |
-| 玩家布娃娃 Jolt 后端与真实客户端观感 | 离线夹具只运行提供方 JBullet 后端；Jolt 原生库不在测试类路径，真实 GPU/Forge 多尸体帧时间未测 |
+| 玩家布娃娃 Jolt 后端与真实客户端观感 | 自研 15 刚体 Jolt 已有真实离线物理与 32 尸体压力夹具；提供方旧路径仍是 JBullet 夹具。真实 GPU、多人同步与 Forge 端到端帧时间未测 |
 | 自定义同名骨架与非单位缩放的布娃娃 | 当前验证对象是内置 Steve 骨骼；宏父链存在非单位静止旋转或高度缩放不为 1 时的精确对齐仍是已知边界 |
 
 ## 6. 本轮执行记录（2026-11-28）

@@ -25,9 +25,10 @@
 
 同一具布娃娃内部只有「直接相连的关节对」与「静止姿态本来贴着」的刚体对之间禁用碰撞，其余刚体正常互撞；
 否则手臂能穿进胸口、大腿能穿进躯干。地形碰撞是尸体周围方块的碰撞形状（`BlockState.getCollisionShape` → `toAabbs`）静态盒：
-死亡时以骨盆为中心扫 7×7×6 的方块，之后随骨盆移动在每步后继续扫新位置的方块（扫过的方块记集合、不重复添加）；
-单块最多拆 8 个 AABB（超出取该形状的整块包围盒），总预算 320 个静态盒，未加载的区块跳过、加载后再补；
-新增累计到 64 个后调用 `optimizeBroadPhase`。
+死亡时以骨盆为中心扫 7×7×6 的方块，之后只有骨盆跨入新的方块格才立即补扫（扫过的方块记集合、不重复添加）；
+同格遇到未加载区块时每 20 个物理步最多重试一次，不再每帧遍历同一批方块。单块最多拆 8 个 AABB（超出取该形状的
+整块包围盒），总预算 320 个静态盒；`VoxelShape` 拆出的只读几何按 identity 在尸体之间共享，同半尺寸的原生
+`BoxShape` 在一具尸体内复用。新增累计到 64 个后调用 `optimizeBroadPhase`。
 
 ### 死亡姿态继承与姿态反解
 
@@ -48,20 +49,32 @@
 
 ### 生命周期与冲击
 
-KINETIC 用自己的 `TempAllocatorImpl`（32MB）与 Zarith 的共享 `JobSystem`，不借用 `ZarithJolt.sharedTempAllocator()`——
-那个 32MB `TempAllocatorImpl` 是给 Zarith 服务端 `PhysicsSpace` 单线程用的，客户端与服务端会并发 update 同一个非线程安全对象。
+KINETIC 用自己的 `TempAllocatorImpl`（32MB）与 `JobSystemSingleThreaded`，两个 Zarith shared 对象都不借用：
+共享 TempAllocator 是 Zarith 服务端 `PhysicsSpace` 的单线程对象，跨线程 update 并不安全；而每具布娃娃只有 15 个刚体，
+多线程 JobSystem 的提交/屏障成本大于并行收益，因此 Jolt jobs 直接在客户端主线程执行。
 销毁按 Jolt 的释放顺序：`removeAllConstraints` → 关闭约束句柄 → `removeAllBodies` + `destroyAllBodies` → 关闭形状与自碰撞过滤器 → `PhysicsSystem.close()`。
+构造器在建世界后任何一步失败都由内部关闭半成品（调用方拿不到对象），由故障注入测试核对存活世界数不变。
 
-死后每 tick 观察 `isDeadOrDying`（客户端收不到死亡事件），第一次观察到就建立实例；存活时长与绘制距离由
+死后每 tick 观察 `isDeadOrDying`（客户端收不到死亡事件），第一次观察到就捕获模型、骨骼姿态、位置与致死初速度；
+昂贵的姿态提取和 Jolt 建世界进入队列，默认每 tick 最多 2 具（`MaxSpawnsPerTick`）；本地玩家优先于普通 FIFO，
+不让死亡相机排在大量远端尸体之后。存活时长与绘制距离由
 KINETIC 自己的 `PlayerRagdoll.LifetimeTicks`（默认 600）与 `PlayerRagdoll.RenderDistance`（默认 64）决定。
-刚体速度降到阈值并保持 45 步后视为睡着（Jolt 自身的睡眠覆盖大多数情况，少数接触构型不会触发，用低速度窗口兜底）；
-睡着后跳过步进，姿态直接复用。爆炸致死时从致死 `DamageSource` 的爆心方向得到初始速度（仰角 30–60°、
+刚体速度降到阈值并保持 0.75 秒后视为睡着（60 Hz 为 45 步、20 Hz 为 15 步；Jolt 自身的睡眠覆盖大多数情况，
+低速度窗口兜底）；Jolt 的睡眠只读取一次并锁存，睡着后跳过步进与逐刚体 JNI 轮询，姿态直接复用。爆炸致死时从致死 `DamageSource` 的爆心方向得到初始速度（仰角 30–60°、
 基准 10 格/秒、按距离衰减）。死亡后收到的方块爆炸由客户端 `ClientboundExplodePacket` 接入：
 `ClientPacketListener.handleExplosion` 的 RETURN 注入（`require=0`）读取爆心与 `power`，对每具仍存在的
 玩家布娃娃按刚体到爆心的距离施加 `2×power` 范围内线性衰减的径向速度（基准 10 格/秒，仰角下限 25°）；
 只有真的推动到刚体才重新唤醒并重新步进。布娃娃生成后 2 tick 内跳过爆炸包，避免同一次致死爆炸既走
 `DamageSource` 又走包重复施加。`applyBlast` 保留给固定速度分布冲量的测试。该注入只读爆炸包、只改
 KINETIC 自己的刚体速度，不改变原版伤害、方块破坏或掉落。
+
+### 多人性能预算
+
+这套 15 刚体模拟完全在本地客户端执行：KINETIC 不为它注册网络消息，也不在服务端创建 `PhysicsSystem`，因此尸体数量
+不会直接增加 dedicated server MSPT 或网络 fan-out。客户端默认保留上限为 32 具（`MaxRagdolls`），超限时淘汰离观察者
+最远的尸体，本地玩家用于死亡相机的那一具受保护。每帧先按绘制距离剔除，再按相机距离排序：24 格内最多 8 具
+（`MaxFullRate`）保持原 60 Hz 步进；24 格外和超额尸体使用 20 Hz 粗步进，Jolt 仍做两个碰撞子步，关节限制不变。
+这不是减少近景求解精度，也不插值或改写玩法事实。离线 32 尸体压力数据见[验证台账](../../status/verification-ledger.md#3-性能)。
 
 ### 与 Ragdollified 的兼容
 
